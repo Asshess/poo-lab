@@ -77,6 +77,7 @@ Regla: nadie es dueño exclusivo de una carpeta. El rol decide **quién responde
 | `16-mecanicas-extra.md` | Ruido, sobrecarga, mutadores, líder marcado y más, con la compuerta "se siente arcade" y playtest A/B. |
 | `mapgen_prototype.py` | Especificación ejecutable del generador (Python). Se corre con `--seed` o `--bench`. |
 | `12-arranque-f0.md` | Poms listos, `GameConfig`, mapa inicial 31×19 verificado y primeros 12 issues. |
+| `AGENTS.md` + `CLAUDE.md` | **No van en `docs/plan/`: copiarlos a la RAÍZ de `proyecto-final/`.** Reglas del proyecto para las IAs del equipo (Claude Code, Copilot, Cursor, Codex, Gemini…). `CLAUDE.md` solo importa a `AGENTS.md`. |
 
 ## 7. Reglas de oro del equipo
 
