@@ -1,0 +1,119 @@
+%% UML v1 (F0) — Clases del dominio (core).
+%% Debe coincidir con el código: si cambia una clase pública, se actualiza este
+%% diagrama en la misma PR (regla de AGENTS.md). F2 agrega el protocolo y la
+%% World; F3 las guardias; F4 las habilidades.
+classDiagram
+    direction LR
+
+    class GameConfig {
+        <<constantes de balance>>
+        +int TILE_SIZE$
+        +int TICK_RATE$
+        +int SNAPSHOT_RATE$
+        +int MATCH_SECONDS$
+        +int FINAL_COUNTDOWN_SECONDS$
+        +int CRYSTALS_TO_WIN$
+        +float WEIGHT_COEFFICIENT$
+        +float GLOW_BASE$
+        +float GLOW_PER_CRYSTAL$
+        +float DETECT_BASE$
+        +float DETECT_PER_CRYSTAL$
+        +float CRYSTAL_SPAWN_SECONDS$
+        +int MAX_LOOSE_CRYSTALS$
+        +float RESPAWN_SECONDS$
+        +float SPAWN_INVULNERABLE_SECONDS$
+        +float BONUS_DROP_CHANCE$
+        +effectiveSpeed(base, crystals)$ float
+        +glowRadius(crystals)$ float
+        +detectRadius(crystals)$ float
+    }
+
+    class Vec2 {
+        <<record inmutable>>
+        -float x
+        -float y
+        +Vec2()$ Vec2
+        +plus(o) Vec2
+        +minus(o) Vec2
+        +times(k) Vec2
+        +length() float
+        +distanceTo(o) float
+        +normalized() Vec2
+    }
+
+    class Rect {
+        <<record inmutable>>
+        -float x
+        -float y
+        -float width
+        -float height
+        +contains(px, py) boolean
+        +intersects(o) boolean
+        +center() Vec2
+    }
+
+    class Direction {
+        <<enumeration: 8 direcciones>>
+        NORTH
+        NORTH_EAST
+        EAST
+        SOUTH_EAST
+        SOUTH
+        SOUTH_WEST
+        WEST
+        NORTH_WEST
+        +dx() int
+        +dy() int
+        +isCardinal() boolean
+        +opposite() Direction
+    }
+
+    class Tile {
+        <<enumeration: tipos de casilla>>
+        WALL
+        FLOOR
+        CRATE
+        CORE
+        ZONE_1
+        ZONE_2
+        ZONE_3
+        +isWalkable() boolean
+        +isDestructible() boolean
+        +fromChar(c)$ Tile
+        +isTileChar(c)$ boolean
+    }
+
+    class WorldMap {
+        +width() int
+        +height() int
+        +inBounds(col, row) boolean
+        +tileAt(col, row) Tile
+        +core() Vec2
+        +spawn(player) Vec2
+        +zoneCells(player) List~Vec2~
+        +guardSpawns() List~Vec2~
+        +crateCount() int
+        +isWalkable(col, row) boolean
+    }
+
+    class MapLoader {
+        <<utilidad estática>>
+        +String VAULT01$
+        +load(source)$ WorldMap
+        +loadVault01()$ WorldMap
+    }
+
+    class MapIntegrityException {
+        <<excepción de dominio>>
+    }
+
+    class ProtocolException {
+        <<excepción de dominio (red)>>
+    }
+
+    WorldMap o-- Tile : retícula
+    WorldMap o-- Vec2 : núcleo, spawns, zonas
+    MapLoader ..> WorldMap : crea
+    MapLoader ..> MapIntegrityException : lanza si es inválido
+    Rect ..> Vec2 : center()
+    Vec2 ..> Vec2 : plus/minus/normalized

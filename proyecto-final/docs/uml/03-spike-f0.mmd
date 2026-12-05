@@ -1,0 +1,65 @@
+%% UML v1 (F0) — Infraestructura del spike (server + client).
+%% Es código provisional: F2 reemplaza el relay por salas + game loop y mueve
+%% el framing a core.net con mensajes tipados; F1 convierte el spike en menú.
+classDiagram
+    direction LR
+
+    class ServerMain {
+        <<punto de entrada (server)>>
+        +main(args)$
+        +parsePort(args)$ int
+    }
+
+    class SpikeRelay {
+        <<relay TCP del spike>>
+        +SpikeRelay(port)
+        +port() int
+        +start()
+        +await()
+        +awaitClients(n, timeout) boolean
+        +stop()
+        +close()
+    }
+
+    class SpikeProtocol {
+        <<utilidad estática>>
+        +int MAX_MESSAGE_BYTES$
+        +writeFrame(out, message)$
+        +readFrame(in)$ String
+    }
+
+    class SpikeClient {
+        <<sonda manual (server)>>
+        +main(args)$
+    }
+
+    class ProtocolException {
+        <<excepción de dominio (core.net)>>
+    }
+
+    class DesktopLauncher {
+        <<punto de entrada (client)>>
+        +main(args)$
+    }
+
+    class LauncherConfig {
+        +String host
+        +int port
+        +String name
+        +parse(args)$ LauncherConfig
+    }
+
+    class SpikeGame {
+        <<ApplicationListener libGDX>>
+        +create()
+        +render()
+        +dispose()
+    }
+
+    ServerMain ..> SpikeRelay : levanta
+    SpikeRelay ..> SpikeProtocol : framing por cliente
+    SpikeProtocol ..> ProtocolException : lanza si el frame es inválido
+    SpikeClient ..> SpikeProtocol : framing
+    SpikeClient ..> ProtocolException : maneja
+    DesktopLauncher ..> LauncherConfig : parsea argumentos
+    DesktopLauncher ..> SpikeGame : contenido de la ventana

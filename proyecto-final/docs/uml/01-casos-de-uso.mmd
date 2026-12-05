@@ -1,0 +1,39 @@
+%% UML v1 (F0) — Casos de uso.
+%% Responsable: D (F0, versión final en F5). Fuente: docs/plan/02 sección 7.
+%% El servidor es autoritativo: el jugador emite intenciones, el servidor decide.
+flowchart LR
+    Jugador(["Jugador (humano)"])
+    Servidor(["Servidor (autoritativo)"])
+    Guardia(["Guardia (IA del servidor)"])
+
+    subgraph Sistema["Crystal Heist 2D"]
+        UC01["Conectarse a una sala"]
+        UC02["Elegir clase"]
+        UC03["Moverse por el mapa"]
+        UC04["Disparar"]
+        UC05["Usar habilidad de clase"]
+        UC06["Recolectar cristales del Núcleo"]
+        UC07["Depositar cristales en su Zona de Escape"]
+        UC08["Recibir snapshots y eventos"]
+        UC09["Patrullar el mapa"]
+        UC10["Persecución (estado alerta)"]
+        UC11["Atacar al jugador detectado"]
+    end
+
+    Jugador --> UC01
+    Jugador --> UC02
+    Jugador --> UC03
+    Jugador --> UC04
+    Jugador --> UC05
+    Jugador --> UC06
+    Jugador --> UC07
+    UC01 -- "«include»" --> UC08
+    UC03 -- "«include»" --> UC08
+    UC04 -- "«include»" --> UC08
+    UC06 -- "«include»" --> UC03
+    UC07 -- "«extend» cuando lleva 10 cristales" --> UC06
+    UC05 -- "«extend» cuando el cooldown está listo" --> UC04
+    UC09 -- "«extend» al detectar un jugador" --> UC10
+    UC10 -- "«include»" --> UC11
+    Guardia --> UC09
+    Servidor --> UC08
