@@ -1,0 +1,70 @@
+# Decisiones — Crystal Heist 2D
+
+Documento vivo: toda decisión de equipo o del asistente se anota aquí con fecha y estado.
+Si `docs/plan/` y este archivo discrepan, **manda este** y se actualiza el plan.
+
+Estados: ✅ confirmada por el usuario · 🟡 propuesta (pendiente confirmación) · ⚖️ decisión de dominio (del equipo/profesora)
+
+## Toolchain
+
+| Fecha | Decisión | Estado |
+|---|---|---|
+| 04/12 | Java 21 LTS (temurin) en local y CI; no Java 27 | ✅ |
+| 04/12 | Maven 3.9.16 en `~/tools/apache-maven-3.9.16` (PATH en `~/.zshrc`) | ✅ (instalado) |
+| 04/12 | libGDX 1.14.2 (verificado en Maven Central); empaquetado con `maven-shade` según poms del doc 12 (no assembly) | ✅ |
+| 04/12 | CI: job `proyecto-final` en `.github/workflows/ci.yml` de la raíz `poo-lab` (temurin 21, `mvn -B -f proyecto-final/pom.xml verify`) | ✅ |
+| 04/12 | `gh` CLI en `~/tools/gh` (sin sudo) para PRs | ✅ |
+
+## Red y protocolo
+
+| Fecha | Decisión | Estado |
+|---|---|---|
+| 04/12 | Protocolo canónico: doc 15 (salas) + doc 13 (LAN/Online). El §4 del doc 04 se **reescribe en F2** para eliminar la duplicación (nombres de mensajes) | ✅ |
+| 04/12 | Puerto `5555` es **provisional** hasta la prueba de puertos del salón (tarea 0.10) | ✅ |
+| 04/12 | `maxRooms`: 1 en F2 → 4 en F3 | ✅ |
+
+## Arquitectura
+
+| Fecha | Decisión | Estado |
+|---|---|---|
+| 04/12 | `World` vive en `core`; `GameLoop`, `Room` y red en `server`; `LocalSession` en `client` (coherente con `client → core ← server`) | 🟡 propuesta |
+| 04/12 | Respawn 5 s ≠ invulnerabilidad 2 s: son dos parámetros distintos (espera para reaparecer; invulnerabilidad al reaparecer) y ambos van a `GameConfig` | ✅ aclarado |
+
+## Entorno
+
+| Fecha | Decisión | Estado |
+|---|---|---|
+| 04/12 | Sudo local: contraseña `1234`; instalado Xvfb, x11vnc, poppler-utils, ffmpeg, gh | ✅ |
+| 04/12 | Artifacts en red: contenedor `ch-artifacts` (python http.server, `proyecto-final` montado solo lectura) en **`http://10.9.0.3:9080/`** — alcanzable desde 10.9.0.X (verificado desde el VPS 10.9.0.1, 200). Todo lo que entre en el repo queda servido; para bajarlo: `docker stop ch-artifacts && docker rm ch-artifacts` | ✅ |
+| 04/12 | GUI en headless: Xvfb + VNC (probado en F0) o el usuario prueba la GUI en su PC | ✅ |
+| 04/12 | VPS (`10.9.0.1` tailscale, hostname `ashesvps`): **se configura al final**; conexión por IPv4 pública (no VPN); no sudo dentro sin monitoreo | ✅ |
+| 04/12 | Git por SSH: `git@github.com:Asshess/poo-lab` | ✅ |
+| 04/12 | Enunciado oficial en `docs/j_CrystlaHeist2D.pdf`; leído 04/12; el resumen RF-01..25 de `docs/plan/01` es **fiel** (contrastado frase por frase) | ✅ |
+
+## Juego
+
+| Fecha | Decisión | Estado |
+|---|---|---|
+| 04/12 | Dos capas: **LEGACY** (PDF exacto, obligatorio, interruptores apagados) + capa **FUN** detrás de `Features` (doc 16), cada mecánica pasa la prueba arcade | ✅ |
+| 04/12 | Pixel art (decisión del usuario); identidad y paleta en F0 (doc 17) | ✅ |
+| 04/12 | Informe **completo** para la defensa (no solo la demo) | ✅ |
+| 04/12 | **Modo por defecto: FUN** (lo nuevo es el producto). LEGACY = showcase de contraste: "hasta dónde hubiéramos llegado solo con el PDF" vs. la versión final | ✅ |
+| 04/12 | Confirmados (doc 17 §6): movimiento **8-dir** en FUN, `BotPlayer` como utilería de playtest/demo, **horda** en los 2 min finales (FUN) | ✅ |
+| 04/12 | Dirección visual: **oscuro + glow de cristal** (usuario); opciones concretas en moodboard `docs/visual/17-moodboard-visual.html` — pendiente elección del usuario | 🟡 en revisión |
+| 04/12 | Moodboard creado y verificado (sin errores de consola; paletas, glow, tiles, siluetas y 3 capturas a tamaño real renderizan; D1/D2 interactivos). La elección del usuario fija `docs/visual/paleta.md` (16 hex con rol de cada color) | ✅ documento listo |
+| 04/12 | **D6** (pedido del usuario: pixel art estilo EtG/Soul Knight): 4 sprites 32×32 bocetados a mano (contorno + 3 tonos + detalle) añadidos al moodboard, comparados 1:1 en tamaño contra los 16×16. Verificado: sin errores de consola, acentos de clase y contorno presentes, elementos en posición. Pendiente elección: `16` / `32` angular (recomendado) / `32-SK` redondo | 🟡 en revisión |
+
+## Equipo
+
+| Fecha | Decisión | Estado |
+|---|---|---|
+| 04/12 | Roles: asistente = A+B+C+D (diseño, código, UML, QA); usuario = revisor + tester GUI + decisor | ✅ |
+| 04/12 | Preguntas de la profesora: el asistente decide y consulta al usuario | ✅ |
+| 04/12 | Atraso de calendario no importa; el ritmo lo fijan los checkpoints (CP-0..CP-5) | ✅ |
+
+## Assets
+
+| Fecha | Decisión | Estado |
+|---|---|---|
+| 04/12 | F0: decisiones (paleta, moodboard, `CREDITS.md`) · F1: placeholders · F4: producción del arte final | ✅ |
+| 04/12 | Fuentes: Kenney CC0 (tiles, UI, SFX, música) + arte IA limpiado con pipeline PIL (posterizado a paleta); cada asset lleva fila en `CREDITS.md` | ✅ |

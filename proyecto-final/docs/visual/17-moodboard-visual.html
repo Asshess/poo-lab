@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crystal Heist 2D — Decisión visual</title>
+<style>
+:root{
+  --bg:#0b0e13; --bg2:#0f131a; --line:#232b38; --line2:#33405a;
+  --txt:#c8d3e0; --dim:#7c8a9d; --acc:#46e0ff;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 var(--sans)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px 90px}
+header{padding:40px 0 22px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.kicker{font:11px var(--mono);color:var(--acc);letter-spacing:.18em;text-transform:uppercase;margin-bottom:14px}
+h1{font-size:26px;margin:0 0 10px;letter-spacing:-.01em}
+.sub{color:var(--dim);max-width:860px;margin:0}
+section{margin:48px 0}
+h2{font-size:19px;margin:0 0 4px}
+h2 .code{font:12px var(--mono);color:var(--acc);border:1px solid var(--line2);padding:2px 7px;border-radius:3px;margin-right:10px}
+.lede{color:var(--dim);font-size:13.5px;margin:0 0 18px;max-width:900px}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(auto-fill,minmax(420px,1fr))}
+.g3{grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:5px;padding:14px;position:relative}
+.card .opt{position:absolute;top:12px;left:12px;z-index:2;font:700 11px var(--mono);color:#0b0e13;background:var(--acc);padding:1px 7px;border-radius:3px}
+.card .rec{position:absolute;top:12px;right:12px;z-index:2;font:10px var(--mono);color:var(--acc);border:1px solid var(--line2);padding:1px 7px;border-radius:3px}
+.card h3{font-size:14px;margin:2px 0 4px}
+.card p{font-size:12.5px;color:var(--dim);margin:6px 0 0}
+.swatches{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;margin-top:12px}
+.sw{height:26px;border-radius:2px;border:1px solid rgba(255,255,255,.08)}
+canvas{display:block;width:100%;image-rendering:pixelated;background:#05070a;border-radius:3px}
+.note{font:12px var(--mono);color:var(--dim);border-left:2px solid var(--line2);padding:8px 12px;margin:14px 0;background:var(--bg2)}
+.pick{margin-top:44px;border:1px solid var(--line2);border-radius:5px;padding:18px;background:var(--bg2)}
+.pick code{font:13px var(--mono);color:var(--acc)}
+.gaps li{margin:8px 0;font-size:13.5px;color:var(--txt)}
+.gaps b{color:var(--acc)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="kicker">Crystal Heist 2D · Fase 0 · Dirección de arte</div>
+  <h1>Decisión visual</h1>
+  <p class="sub">Identidad fijada: <b>pixel art 16 colores, mundo oscuro, glow de cristal</b>. Este documento fija lo que aún no está decidido: el matiz del cristal, el estilo del brillo, el estilo de tiles y las siluetas. Todo se renderiza en canvas con la paleta real de 16 colores — lo que ves es lo que se ve en el juego (mismo escalado entero 3×). Al final hay un resumen de selección: responde con los códigos.</p>
+  <p class="sub" style="margin-top:8px">Las <b>capturas de la pantalla final</b> (sección 5) son bocetos a tamaño real para dirección de arte y para ver qué le falta al juego antes de programarlo.</p>
+</header>
+
+<!-- ===== D1 PALETA ===== -->
+<section id="d1">
+  <h2><span class="code">D1</span>Color del cristal</h2>
+  <p class="lede">El cristal es la mecánica estrella (más botín = más brillo). Su color define toda la identidad. Restricción dura: el <b>guardia es rojo</b>, así que un cristal rojo puro se confunde con el enemigo. Cada paleta de abajo son 16 colores completos (fondo, suelo, paredes, muro, cristal, glow, guardia, UI) — no solo el acento.</p>
+  <div class="grid g2" id="pal-grid"></div>
+  <div class="note">Nota de legibilidad: en un mundo oscuro, el contraste cristal↔fondo manda. Rojo (E) es dramático pero compite con el guardia; cian (A) y esmeralda (C) son los más legibles a 32 px. El matiz exacto es tuyo; las paletas B–F son alternativas honestas, no variaciones del A.</div>
+</section>
+
+<!-- ===== D2 GLOW ===== -->
+<section id="d2">
+  <h2><span class="code">D2</span>Estilo del brillo (glow)</h2>
+  <p class="lede">El glow es <b>la</b> mecánica visual: delata al jugador y escala con el botín. Se implementa con blending aditivo en libGDX, y en pixel art se ve limpio si el halo no se sale de la paleta (se posteriza). Cuatro estilos, del más cinematográfico al más plano. El cuarto es LEGACY: es lo que vería un observador con los interruptores apagados.</p>
+  <div class="grid g3" id="glow-grid"></div>
+  <div class="note">G3 convierte una regla del juego en legibilidad: <b>no hace falta mirar la UI para saber quién es peligroso</b>. Es el estilo que recomiendo para FUN; G4 queda reservado para LEGACY y para el contraste del showcase ("esto es lo que pedía el PDF" vs. "esto es lo que construimos encima").</div>
+</section>
+
+<!-- ===== D3 TILES ===== -->
+<section id="d3">
+  <h2><span class="code">D3</span>Estilo de tiles (muro, suelo, caja)</h2>
+  <p class="lede">El mapa es retícula: los tiles son el 80 % de la pantalla. La prioridad es legibilidad a 32 px (saber en 100 ms qué es muro, qué es suelo y qué caja se puede romper). Cada muestra está dibujada con la paleta D1 que elijas: los preview se actualizan al cambiar de paleta.</p>
+  <div class="grid g3" id="tile-grid"></div>
+  <div class="note">Recomendación: <b>T2 para muros</b> (el bisel da profundidad sin textura cara) y <b>T1 para suelo</b> (plano con borde de 1 px: el más legible y el más barato de producir). T3 queda para el suelo del Núcleo (marca el "centro" del mapa) y T4 solo si el resto se ve soso.</div>
+</section>
+
+<!-- ===== D4 SILUETAS ===== -->
+<section id="d4">
+  <h2><span class="code">D4</span>Siluetas de clases</h2>
+  <p class="lede">Sprites 16×16 a 3×. La silueta debe leerse a 1× sin etiquetas: el Tirador es esbelto y alargado, el Tanque es ancho y bajo, el Saboteador lleva capucha, el guardia es un cuadrado rojo con linterna. Colores: cada clase lleva su acento sobre cuerpo neutro oscuro (el color de clase es el que el ojo captura primero en la oscuridad). Revisión: si dos siluetas se confunden a 1×, se arregla la forma, no el color.</p>
+  <div class="grid g3" id="sil-grid"></div>
+  <div class="note">Las siluetas son boceto: el arte final (F4) las redibuja sobre esta base, con el pipeline PIL (posterizado a la paleta + alineado a celda). Si una silueta te gusta pero con otro color de clase, se anota como D4-B. En LEGACY las siluetas son las mismas (el PDF no pide otro arte): solo cambia el glow (D2-G4).</div>
+</section>
+
+<!-- ===== CAPTURAS FINALES ===== -->
+<section id="d5">
+  <h2><span class="code">D5</span>Capturas del juego terminado (boceto a tamaño real)</h2>
+  <p class="lede">Tres pantallas dibujadas con la paleta y los estilos elegidos (se actualizan si cambias D1–D4 en el resumen de abajo). Sirven para dos cosas: fijar la dirección de arte de F4, y detectar <b>ahora</b> lo que va a fallar en vez de en el playtest.</p>
+  <div class="grid g2" style="grid-template-columns:1fr">
+    <div class="card"><div class="opt">S1</div><div class="rec">FUN · partida</div><h3>Partida en curso (FUN)</h3><canvas id="m1" width="768" height="448"></canvas><p>Núcleo con cristales, 3 jugadores (cada uno con su zona de escape), guardia en patrullaje con cono de visión, HUD: cristales depositados, barra de vida, semilla del mapa.</p></div>
+    <div class="card"><div class="opt">S2</div><div class="rec">FUN · tensión</div><h3>Momento de tensión: cuenta regresiva + robo en la zona rival</h3><canvas id="m2" width="768" height="448"></canvas><p>Últimos 10 s: un jugador con 9 cristales entra en la zona del rival (10 depositados); timer grande arriba, borde rojo pulsante, evento "¡ROBO!" a pantalla completa, kill feed a la derecha. Esta es la escena que se recuerda al contar la partida: si no se lee a 100 m, el drama se pierde.</p></div>
+    <div class="card"><div class="opt">S3</div><div class="rec">lobby</div><h3>Lobby de sala</h3><canvas id="m3" width="768" height="448"></canvas><p>Tres slots de jugador (clase + nombre), vista previa del mapa generado por semilla, código de sala, botón INICIAR. El lobby es lo primero que ve la profesora: debe verse hecho a propósito, no "placeholder que se quedó".</p></div>
+  </div>
+
+  <div class="pick" style="margin-top:22px">
+    <h3 style="margin:0 0 10px;font-size:15px">Lo que le falta al juego (huecos que estos bocetos exponen)</h3>
+    <ul class="gaps">
+      <li><b>Niebla de guerra (RF-20):</b> no existe en el PDF como "visión limitada del jugador" — el jugador ve el mapa completo. Decidir: ¿el jugador ve todo y solo el glow delata (más simple, más legible) o hay niebla real (más tensión, más costo de render y de comunicación servidor→cliente)? <b>Recomendación: sin niebla real; el cono del guardia + el glow del botín ya crean la asimetría de información.</b> Se anota como decisión pendiente de la profesora si se pregunta.</li>
+      <li><b>Cono de visión del guardia a 32 px:</b> un cono suave sobre un mundo oscuro compite con el glow. En S1 se ve a duras penas. Opción: cono más saturado con borde, o cono solo cuando el guardia está en Persecución (estado visible en el sprite). <b>Recomendación: cono tenue en patrullaje, intenso + rojo en persecución.</b></li>
+      <li><b>HUD jerarquía:</b> los 3 HUD en los bocetos son improvisados. Fijar en F1: cristal propio (arriba-izq), cristales del rival (arriba-der, solo el depositado), vida (abajo-izq, pequeña), timer (arriba-centro, grande solo en los últimos 30 s). Si no se fija en F1, en F4 cada uno hace el suyo.</li>
+      <li><b>Escalado de cámara:</b> a 32 px/celda la cámara ve ~24×14 celdas; el mapa completo no cabe. Decidir: ¿cámara fija (todo el mapa, celdas de 16 px) o cámara que sigue al jugador (celdas de 32 px, más inmersivo, pero hay que diseñar el "dónde están los otros")? <b>Recomendación: cámara fija en F1–F3 (simple, legible, el mapa es la identidad), cámara local en FUN si el playtest pide inmersión.</b></li>
+      <li><b>Estado del cristal en el suelo:</b> el cristal en el Núcleo vs. en el suelo vs. en el inventario deben leerse distinto (tamaño, animación, glow). No está en el PDF; se decide en F4, pero la paleta ya debe tener 3 tonos de cristal (cristal, glow, glow fuerte) — todas las de D1 los tienen.</li>
+      <li><b>Identidad de la Zona de Escape:</b> en S1 se ve como "cuadrado con borde". Con 3 zonas + 3 colores de clase, el borde de la zona debe ser el color de la clase de su dueño (se lee quién es de dónde). Fijar en F1.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ===== D6 SPRITES 32x32 ===== -->
+<section id="d6">
+  <h2><span class="code">D6</span>Píxel art: ¿16×16 o 32×32? (EtG / Soul Knight)</h2>
+  <p class="lede">Izquierda: la silueta actual a 16×16 (ampliada 4×). Derecha: el mismo personaje redibujado a 32×32, con contorno negro, sombreado de 3 tonos y detalles (visor, rifle, hombreras, daga, linterna) — ambos a los mismos 64 px en pantalla para comparar de verdad. El sprite 32×32 ocupa <b>exactamente una celda del mapa</b> (los tiles de la sección 5 son de 32 px): el personaje deja de verse «pequeño sobre el mapa». Estilo del bocete: <b>angular (Enter the Gungeon)</b>. La vía <b>Soul Knight</b> no es otra resolución: son los mismos 32×32 con silueta más redonda, menos contorno y más frames de animación.</p>
+  <div class="grid g2" id="d6-grid"></div>
+  <div class="note"><b>Qué cuesta el upgrade a 32×32</b> — Producción por personaje: 1 idle + 2 walk × 8 direcciones + ataque + daño + muerte ≈ 20–24 frames (a 16×16 serían 16–20, pero cada frame 4× más chico y sin detalle). <b>Animación mínima viable</b> (lo que propondría para el 18/12): idle 2 frames + walk 2 frames × 4 cardinales (las diagonales reusan el cardinal más cercano; el 8-dir completo es FUN) + 1 frame de ataque + 1 de daño ≈ 10 frames por personaje. <b>Paleta:</b> la misma de 16 colores basta (el sombreado usa <code>b[0..2]</code> que ya existen). Si se quiere más profundidad se puede crecer a 20 (4 tonos de cuerpo), pero no es necesario. <b>Si eliges 32×32</b>, las capturas de la sección 5 se re-renderizan con estos sprites (mismo layout) y los 16×16 quedan como «versión mini» para minimapa y kill feed. En LEGACY (PDF exacto) se usarían 16×16: el contraste del showcase gana. <b>Recomendación: 32×32 angular.</b></div>
+</section>
+
+<!-- ===== SELECCIÓN ===== -->
+<section id="pick">
+  <h2><span class="code">OK</span>Tu selección</h2>
+  <p class="lede">Responde con los códigos (por ejemplo: <code>D1=A · D2=G3 · D3=T2 · D4=ok</code>). Hacer clic en una tarjeta de D1 o D2 re-renderiza todo el documento con esa elección (los bocetos de la sección 5 usan la paleta y el glow elegidos). Si quieres un matiz a mitad entre dos paletas, dilo y se genera una mezcla exacta antes de fijar.</p>
+  <div class="pick">
+    <p style="margin:0"><b>D1</b> paleta: <code>A Cryo</code> · <code>B Violeta</code> · <code>C Esmeralda</code> · <code>D Ámbar</code> · <code>E Rubí</code> · <code>F Perla</code><br>
+    <b>D2</b> glow: <code>G1 halo duro</code> · <code>G2 halo suave</code> · <code>G3 pulso por botín</code> (recomendado) · <code>G4 sin glow</code><br>
+    <b>D3</b> tiles: <code>T1 plano</code> · <code>T2 bisel</code> (recomendado muro) · <code>T3 ruido</code> · <code>T4 rejilla</code><br>
+    <b>D4</b> siluetas: <code>ok</code> (aprobar las 4) o <code>D4-B</code> (cambiar color de clase) o <code>D4-C</code> (cambiar forma, decir cuál)<br>
+    <b>D6</b> sprite: <code>16</code> (mantener) · <code>32</code> angular (recomendado) · <code>32-SK</code> redondo Soul Knight</p>
+  </div>
+  <p class="note">Al confirmar: se anota en <code>docs/decisiones.md</code> (estado ✅), se fijan los 16 hexadecimales en un <code>docs/visual/paleta.md</code> con el nombre de cada color y su rol, y F1 parte de ahí. El pipeline PIL posteriza todo el arte final a esa lista exacta; un color fuera de la lista es bug visual.</p>
+</section>
+
+</div>
+<script>
+/* ============ motor de render (pixel, paleta fija) ============ */
+window.__CH = window.__CH || {};
+const CH = window.__CH;
+CH.sel = { pal: "A" };
+
+const PAL = {
+ A:{n:"A · Cryo (cian)",b:["#0a0e14","#10161f","#161d28"],wall:"#2c3e57",wallHi:"#3d5474",floor:"#223047",floorAlt:"#1c2940",crate:"#7a5c3e",crystal:"#46e0ff",glow:"#a8f3ff",guard:"#ff4d5e",guardHi:"#ff8b95",orange:"#ff9a3d",violet:"#b07cff",white:"#e8f4ff",black:"#05070a"},
+ B:{n:"B · Violeta",b:["#0b0a12","#110f1c","#171426"],wall:"#3a3158",wallHi:"#4d4177",floor:"#2a2340",floorAlt:"#221d36",crate:"#6e5a45",crystal:"#c86bff",glow:"#e2b3ff",guard:"#ff5d6c",guardHi:"#ff98a0",orange:"#ffa14d",violet:"#8f5bff",white:"#f2eaff",black:"#07060b"},
+ C:{n:"C · Esmeralda",b:["#08100d","#0d1512","#121c17"],wall:"#2e4a3c",wallHi:"#3d634f",floor:"#20362b",floorAlt:"#1a2c23",crate:"#7a6a45",crystal:"#3dffb0",glow:"#a4ffdb",guard:"#ff5d5d",guardHi:"#ff9a8c",orange:"#ffa14d",violet:"#9d7bff",white:"#eafff4",black:"#060a08"},
+ D:{n:"D · Ámbar",b:["#100d08","#17130c","#1e1810"],wall:"#4a3a24",wallHi:"#5f4c30",floor:"#33291a",floorAlt:"#2b2215",crate:"#6e5638",crystal:"#ffb84d",glow:"#ffe0a3",guard:"#ff4d5e",guardHi:"#ff9098",orange:"#ff8b2e",violet:"#b07cff",white:"#fff4e2",black:"#0b0906"},
+ E:{n:"E · Rubí",b:["#100a0c","#170e11","#1e1216"],wall:"#4a2c36",wallHi:"#5f3a47",floor:"#332029",floorAlt:"#2b1a21",crate:"#6e5540",crystal:"#ff5d8f",glow:"#ffb3c9",guard:"#e8402f",guardHi:"#ff9080",orange:"#ffa14d",violet:"#c77dff",white:"#ffeef1",black:"#0b0608"},
+ F:{n:"F · Perla",b:["#0c0e10","#111418","#161a1f"],wall:"#37414d",wallHi:"#485665",floor:"#232c35",floorAlt:"#1d252e",crate:"#75654a",crystal:"#eaf6ff",glow:"#ffffff",guard:"#ff5d5d",guardHi:"#ff9a9a",orange:"#ffb26b",violet:"#9fb6d9",white:"#f4f9ff",black:"#06080a"}
+};
+const ROLES = ["fondo","fondo","fondo","muro","muro claro","suelo","suelo alt","caja","cristal","glow","guardia","guardia claro","clase tanque","clase saboteur","blanco","negro"];
+const roleColor = (p,k)=>({b0:p.b[0],b1:p.b[1],b2:p.b[2],wall:p.wall,wallHi:p.wallHi,floor:p.floor,floorAlt:p.floorAlt,crate:p.crate,crystal:p.crystal,glow:p.glow,guard:p.guard,guardHi:p.guardHi,orange:p.orange,violet:p.violet,white:p.white,black:p.black})[k];
+const roleKey = ["b0","b1","b2","wall","wallHi","floor","floorAlt","crate","crystal","glow","guard","guardHi","orange","violet","white","black"];
+
+function rng(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
+function mk(w,h){const c=document.createElement("canvas");c.width=w;c.height=h;c.style.width="100%";return c;}
+function px(x,cx,cy,w,h,col){x.fillStyle=col;x.fillRect(cx,cy,w,h);}
+
+/* ---- siluetas 16x16 (comunes a D1 preview, D4 y capturas) ---- */
+const SIL = {
+ s:["................",".....kkkkkk.....","....kbbbbbbk....","....kccccccck...","....kbbbbbbk....",".....kbbbbk.....","....kbbbbbbk....","...kbkbbbbkbk...","..ckkbbbbbbkkc..","...kbkbbbbkbk...",".....kbbbbk.....",".....kb..bk.....",".....kb..bk.....","....kk....kk....","................","................"],
+ t:["................","....kkkkkkkk....","...kbbbbbbbbk...","...kbssssssbk...","...kbbbbbbbbk...","..kkbbbbbbbbkk..",".koookbbbbbkooo.",".koookbbbbbkooo.","..kkbbbbbbbbkk..","....kbbbbbbbbk..","....kbbk..kbbk..","....kbbk..kbbk..","...kkkk....kkkk.","................","................","................"],
+ h:["................",".....kkkkkk.....","....kppppppk....","...kppppppppk...","...kpkkkkkkpk...","...kpwwwwwwkpk...","...kpkkkkkkpk...","...kppppppppk...","....kppppppk....","....kpkkkkpk....","....kpk..kpk....","....kpk..kpk....","...kkk....kkk...","................","................","................"],
+ g:["................",".....kkkkkk.....","....kggggggk....","....kggggggk....","....kgkkkkkg....","....kggggggk....","...kggggggggk...","...kggggggggk...","..kggggggggggk..","..kggkggggkggk..","..kggk....kggk..","..kkk......kkk..","................","................","................","................"]
+};
+
+/* ---- 32x32 sprites (D6: EtG/Soul Knight) ---- */
+const SIL32 = {"s":["................................","................................","................................","..........kkkkkkkkkkkk..........","..........kddddddddddk..........","..........kddddddddddk..........","..........kddddddddddk..........","..........kddddddddddk..........","..........kdwwwwwwwwdk..........","..........kdcccccccckd..........","..........kdcccccccckd..........","..........kdbbbbbbbbdk..........","..........kdbbbbbbbbdk..........","..........kkbbbbbbbbkk..........",".........kcbbbbbbbbbck..........","..........kbbbbbbbbbbk..........","......mmmmmmmmmmmmmmmmmmmmm.....","......mmMmmmmmmmmmmmmmmmmmm.....","......mmmmmmmmmmmmmmmmmmmmm.....","..........kbbbbbbbbbbk..........","..........kbbccccccbbk..........","..........kbbbbbbbbbbk..........","..........kddddddddddk..........","...........kbbk..kbbk...........","...........kbbk..kbbk...........","...........kbbk..kbbk...........","...........kddk..kddk...........","...........kkkk..kkkk...........","...........kkkk..kkkk...........","................................","................................","................................"],"t":["................................","................................","................................","............kkkkkkkk............","............kddddddk............","............kddddddk............","............kdwwwwdk............","............kddddddk............","............kkddddkk............","............kkbbbbkk............",".......koobbbbbbbbbbbbboo.......",".......kobbbbbbbbbbbbbboo.......",".......kobbbbbbbbbbbbbboo.......",".......kobbbbddddddbbbbok.......",".......kobbbbddddddbbbbok.......",".......kobbbbbbbbbbbbbboo.......",".......kobbbbbbbbbbbbbboo.......",".......kobbbbbbbbbbbbbboo.......",".......kobbbbbbbbbbbbbboo.......",".......kobbbbbbbbbbbbbboo.......",".......kobbbbbbbbbbbbbboo.......",".......koodddddddddddoook.......",".........kbbbk....kbbbk.........",".........kbbbk....kbbbk.........",".........kbbbk....kbbbk.........",".........kdddk....kdddk.........",".........kkkkk....kkkkk.........",".........kkkkk....kkkkk.........",".........kkkkk....kkkkk.........","................................","................................","................................"],"h":["................................","................................","................................","..........kkkkkkkkkkkk..........","..........kvvvvvvvvvvk..........","..........kvvvvvvvvvvk..........","..........kvvvvvvvvvvk..........","..........kvvddddddvvk..........","..........kvvdwddwdvvk..........","..........kvvdwddwdvvk..........","..........kvvddddddvvk..........","..........kvvvvvvvvvvk..........","..........kvvvvvvvvvvk..........","..........kkvvvvvvvvkk..........","..........kvvbbbbbbbvk..........","..........kbbbbbbbbbbk..........","..........kbbbbbbbbbbk..........","..........kbbbbbbbbbbkM.........","..........kbbbbbbbbbbkmm........","..........kbbbbbbbbbbkM.........","..........kbvvvvvvvvbk..........","..........kbbbbbbbbbbk..........","..........kddddddddddk..........","...........kbbk..kbbk...........","...........kbbk..kbbk...........","...........kbbk..kbbk...........","...........kddk..kddk...........","...........kkkk..kkkk...........","...........kkkk..kkkk...........","................................","................................","................................"],"g":["................................","................................","...............hh...............","...............kk...............","........kkkkkkkkkkkkkkkk........","........kggggggggggggggk........","........kggggggggggggggk........","........kggggggggggggggk........","........kghhhhhhhhhhhhgk........","........kghhhhhhhhhhhhgk........","........kggggggggggggggk........","........kggggggggggggggk........","........kggggggggggggggk........","........kddddddddddddddk........","........kddddddddddddddk........","........kggggggggggggggk........","........kggggggggggggggk........","........kggggggggggggggk........","........kggggggggggggggk........","........kggggggggggggggk........","........kggggggggggggggk........","........kkkkkkkkkkkkkkkk........","...........kkkk..kkkk...........","...........kkkk..kkkk...........","................................","................................","................................","................................","................................","................................","................................","................................"]};
+function drawSil32(x, spr, ox, oy, p, s){
+  const m={k:p.black,d:p.b[0],b:p.b[1],w:p.white,c:p.crystal,o:p.orange,v:p.violet,g:p.guard,h:p.guardHi,m:p.wall,M:p.wallHi};
+  for(let j=0;j<32;j++)for(let i=0;i<32;i++){const c=spr[j]&&spr[j][i];if(c&&c!=='.'&&m[c])px(x,ox+i*s,oy+j*s,s,s,m[c]);}
+}
+const D6S=[
+ {k:"s",n:"Tirador",d:"Esbelto, visor cian de dos filas, rifle de 21 px que sobresale del cuerpo, cinturón cian. A 32 px reales se lee la postura y el arma; a 16×16 el rifle era una línea."},
+ {k:"t",n:"Tanque",d:"Casco con visor, hombreras naranjas de 2 px, placa oscura en el pecho, piernas gruesas. La masa se mantiene: sigue siendo el muro que camina."},
+ {k:"h",n:"Saboteador",d:"Capucha violeta, cara oscura con 2 ojos blancos, daga en la mano derecha. El detalle de la daga solo cabe a 32×32 — a 16×16 era invisible."},
+ {k:"g",n:"Guardia",d:"Bloque casi cuadrado con visor rojo encendido, linterna en la antena, placa oscura en el pecho. El cono de visión sigue dibujándose aparte (hueco #2)."}
+];
+const d6grid=document.getElementById("d6-grid");
+for(const s of D6S){
+  const card=document.createElement("div");
+  card.className="card";
+  card.innerHTML=`<div class="opt">D6</div><h3>${s.n}</h3><canvas width="140" height="76" style="width:140px;flex:none"></canvas><p>${s.d}</p>`;
+  d6grid.appendChild(card);
+  CH.d6cv=CH.d6cv||{}; CH.d6cv[s.k]=card.querySelector('canvas');
+}
+function paintD6(){
+  const p=PAL[CH.sel.pal];
+  for(const s of D6S){
+    const cv=CH.d6cv[s.k], x=cv.getContext('2d');
+    x.fillStyle=p.black; x.fillRect(0,0,140,76);
+    for(let j=0;j<4;j++)for(let i=0;i<4;i++) px(x,2+i*16,4+j*16,16,16,(i+j)%2?p.floor:p.floorAlt);
+    drawSilScaled(x,SIL[s.k],2,4,p,4);
+    for(let j=0;j<2;j++)for(let i=0;i<2;i++) px(x,74+i*32,4+j*32,32,32,(i+j)%2?p.floor:p.floorAlt);
+    drawSil32(x,SIL32[s.k],74,4,p,2);
+    px(x,72,4,2,64,p.wallHi);
+    x.font='9px monospace'; x.fillStyle=p.white; x.globalAlpha=.7;
+    x.fillText('16×16',24,73); x.fillText('32×32',96,73); x.globalAlpha=1;
+  }
+}
+/* ---- D1: tarjetas de paleta ---- */
+const PALDESC = {
+ A:"El clásico «energía» en oscuridad. Máximo contraste con el guardia rojo; el cian se lee a cualquier tamaño. La opción segura y la más cinematográfica.",
+ B:"Mundo púrpura: identidad muy marcada, pero cristal y clase Saboteur comparten familia — se distingue por forma, no por color.",
+ C:"«Bioluminiscencia»: el más legible de todos (verde sobre azul-negro). Arriesga verse a «juego de cuevas» si el muro no se separa.",
+ D:"Calidez de metal y oro: se aleja del «hacker» y va a «refinería». El cristal ámbar compite con la caja de madera: ojo.",
+ E:"El más dramático y el más arriesgado: cristal rosa-rojo frente a guardia rojo. Solo funciona si el guardia se vuelve naranja.",
+ F:"Cristal casi blanco, mundo gris-azulado: sobrio, casi clínico. El glow blanco es el más limpio; el mundo puede verse soso sin el bisel T2."
+};
+const palGrid = document.getElementById("pal-grid");
+for (const k of Object.keys(PAL)) {
+  const p = PAL[k];
+  const card = document.createElement("div");
+  card.className = "card"; card.id = "pal-"+k;
+  card.innerHTML = `<div class="opt">${k}</div>${k==="A"?'<div class="rec">recomendado</div>':""}<h3>${p.n}</h3><p>${PALDESC[k]}</p><canvas width="128" height="96"></canvas><div class="swatches"></div>`;
+  palGrid.appendChild(card);
+  const cv = card.querySelector("canvas"), x = cv.getContext("2d");
+  /* mini escena: muro, suelo, caja, guardia, cristal con glow */
+  x.fillStyle=p.black; x.fillRect(0,0,128,96);
+  for(let ty=0;ty<3;ty++)for(let tx=0;tx<8;tx++){
+    const isWall=(ty===0&&tx>=2&&tx<=5)||(tx===0&&ty>0)||(tx===7&&ty>0&&ty<2);
+    if(isWall){ px(x,tx*16,ty*16,16,16,p.wall); px(x,tx*16,ty*16,16,2,p.wallHi); px(x,tx*16,ty*16+14,16,2,p.black); }
+    else px(x,tx*16,ty*16,16,16,(tx+ty)%2?p.floor:p.floorAlt);
+  }
+  px(x,48,56,16,16,p.crate); px(x,48,56,16,2,p.white); px(x,48,70,16,2,p.black);
+  /* guardia en (64,64) */
+  for(let j=0;j<16;j++)for(let i=0;i<16;i++){const c=SIL.g[j]&&SIL.g[j][i];if(c&&c!=="."&&c!=="k")px(x,64+i,56+j,1,1,p.guard);}
+  /* cristal con glow en (96,64) */
+  const g=x.createRadialGradient(104,72,1,104,72,14); g.addColorStop(0,p.glow); g.addColorStop(1,"rgba(0,0,0,0)");
+  x.globalAlpha=.8; x.fillStyle=g; x.fillRect(88,56,32,32); x.globalAlpha=1;
+  px(x,100,64,8,14,p.crystal); px(x,101,62,6,2,p.white); px(x,102,78,4,2,p.black);
+  /* swatches 16 */
+  const sw = card.querySelector(".swatches");
+  roleKey.forEach((rk,i)=>{const d=document.createElement("div");d.className="sw";d.style.background=p[rk];d.title=ROLES[i]+" "+p[rk];sw.appendChild(d);});
+  card.addEventListener("click",()=>{CH.sel.pal=k;paintAll();});
+}
+
+/* ---- D2: estilos de glow ---- */
+const GLOWS = [
+ {k:"G1",n:"Halo duro",d:"Radial intenso, radio corto. El más cinematográfico (Lethal Company), pero a 32 px el halo tapa el sprite: el personaje se convierte en una mancha de luz.",a:.9,r:20,soft:0},
+ {k:"G2",n:"Halo suave",d:"Radial amplio y tenue. Elegante, pero delata poco: a distancia el jugador con 8 cristales se ve igual que el que no lleva ninguno.",a:.4,r:28,soft:1},
+ {k:"G3",n:"Pulso por botín",d:"La intensidad y el radio escalan con los cristales en el inventario: 0 cristales = casi invisible, 10 = faro. La regla del juego se vuelve legible. Pulso de 2 s (tick del servidor).",a:.5,r:0,soft:1},
+ {k:"G4",n:"Sin glow (LEGACY)",d:"Interruptores apagados: solo el sprite. Es el contraste del showcase: «esto es lo que pedía el PDF»."}
+];
+const glowGrid = document.getElementById("glow-grid");
+for (const gl of GLOWS) {
+  const card = document.createElement("div");
+  card.className = "card"; card.dataset.opt = gl.k;
+  card.innerHTML = `<div class="opt">${gl.k}</div>${gl.k==="G3"?'<div class="rec">recomendado</div>':""}<h3>${gl.n}</h3><canvas width="160" height="96"></canvas><p>${gl.d}</p>`;
+  glowGrid.appendChild(card);
+  CH.glowCanvas = CH.glowCanvas||{}; CH.glowCanvas[gl.k]=card.querySelector("canvas");
+}
+function paintGlow(){
+  const p = PAL[CH.sel.pal];
+  for (const gl of GLOWS) {
+    const x = CH.glowCanvas[gl.k].getContext("2d");
+    x.fillStyle=p.black; x.fillRect(0,0,160,96);
+    for(let j=0;j<6;j++)for(let i=0;i<10;i++) px(x,i*16,j*16,16,16,(i+j)%2?p.floor:p.floorAlt);
+    px(x,8,8,16,16,p.wall); px(x,8,8,16,2,p.wallHi);
+    const cx=80, cy=56;
+    /* jugador con 10 cristales (G3) o intensidad fija (G1/G2) */
+    let inten = gl.k==="G3" ? 1 : (gl.k==="G1" ? gl.a : gl.a), rad = gl.k==="G3" ? 30 : gl.r;
+    if (gl.k!=="G4") {
+      const g = x.createRadialGradient(cx,cy,2,cx,cy,rad);
+      g.addColorStop(0, p.glow); g.addColorStop(.55, p.crystal); g.addColorStop(1,"rgba(0,0,0,0)");
+      x.globalAlpha = gl.k==="G3" ? .85 : gl.a; x.globalCompositeOperation="lighter";
+      x.fillStyle=g; x.fillRect(cx-rad,cy-rad,rad*2,rad*2);
+      x.globalAlpha=1; x.globalCompositeOperation="source-over";
+    }
+    /* cristales en el inventario (G3: 10; otros: 3) */
+    const n = gl.k==="G3"?10:3;
+    for(let i=0;i<n;i++){ const a=i/n*Math.PI*2, rr=22; px(x,cx+Math.cos(a)*rr-2,cy+Math.sin(a)*rr-3,4,7,p.crystal); }
+    drawSil(x, SIL.s, cx-8, cy-8, p);
+  }
+}
+
+/* ---- D3: estilos de tiles ---- */
+const TILES = [
+ {k:"T1",n:"Plano + borde 1 px",d:"Suelo plano con un borde oscuro de 1 px. El más legible y el más barato: cada tile es 2 rectángulos. Bomberman puro."},
+ {k:"T2",n:"Bisel (pseudo-3D)",d:"Arriba claro, abajo oscuro en el muro; el muro parece tener altura. Un poco más de producción, mucha más profundidad. Recomendado para muros."},
+ {k:"T3",n:"Ruido dither",d:"Dither determinista sobre el color base (misma semilla en todo el mapa). Textura barata, pero a 32 px el ruido compite con los sprites: reservarlo para el suelo del Núcleo."},
+ {k:"T4",n:"Rejilla sutil",d:"Línea de 1 px muy tenue por celda. Enfatiza la retícula (identidad del juego), pero puede verse a «tablero» si el contraste no es mínimo."}
+];
+const tileGrid = document.getElementById("tile-grid");
+for (const t of TILES) {
+  const card = document.createElement("div");
+  card.className = "card"; card.dataset.opt = t.k;
+  card.innerHTML = `<div class="opt">${t.k}</div>${t.k==="T2"?'<div class="rec">muro</div>':""}<h3>${t.n}</h3><canvas width="128" height="96"></canvas><p>${t.d}</p>`;
+  tileGrid.appendChild(card);
+  CH.tileCanvas = CH.tileCanvas||{}; CH.tileCanvas[t.k]=card.querySelector("canvas");
+}
+function paintTiles(){
+  const p = PAL[CH.sel.pal], seed = 7;
+  for (const t of TILES) {
+    const x = CH.tileCanvas[t.k].getContext("2d"), r = rng(seed);
+    x.fillStyle=p.black; x.fillRect(0,0,128,96);
+    const T=32;
+    for(let ty=0;ty<3;ty++)for(let tx=0;tx<4;tx++){
+      const ox=tx*T, oy=ty*T, isWall=(ty===0&&tx>=1&&tx<=2)||(ty===2&&tx===0);
+      if (isWall) {
+        if (t.k==="T1") { px(x,ox,oy,T,T,p.wall); px(x,ox,oy,T,1,p.black); px(x,ox,oy,1,T,p.black); }
+        else if (t.k==="T2") { px(x,ox,oy,T,T,p.wall); px(x,ox,oy,T,4,p.wallHi); px(x,ox,oy+T-4,T,4,p.black); px(x,ox+2,oy+4,T-4,1,p.wallHi); }
+        else if (t.k==="T3") { px(x,ox,oy,T,T,p.wall); for(let j=0;j<T;j++)for(let i=0;i<T;i++) if(r()<.28) px(x,ox+i,oy+j,1,1,p.wallHi); }
+        else { px(x,ox,oy,T,T,p.wall); px(x,ox,oy,T,1,p.black); px(x,ox,oy,1,T,p.black); }
+      } else {
+        if (t.k==="T1") { px(x,ox,oy,T,T,(tx+ty)%2?p.floor:p.floorAlt); px(x,ox,oy+T-1,T,1,p.black); px(x,ox+T-1,oy,1,T,p.black); }
+        else if (t.k==="T2") { px(x,ox,oy,T,T,(tx+ty)%2?p.floor:p.floorAlt); px(x,ox,oy,T,1,p.wallHi); px(x,ox,oy+T-1,T,1,p.black); }
+        else if (t.k==="T3") { px(x,ox,oy,T,T,(tx+ty)%2?p.floor:p.floorAlt); for(let j=0;j<T;j++)for(let i=0;i<T;i++) if(r()<.18) px(x,ox+i,oy+j,1,1,p.b[1]); }
+        else { px(x,ox,oy,T,T,(tx+ty)%2?p.floor:p.floorAlt); x.fillStyle=p.b[2]; x.globalAlpha=.5; x.fillRect(ox+T-1,oy,1,T); x.fillRect(ox,oy+T-1,T,1); x.globalAlpha=1; }
+      }
+    }
+    /* una caja en (2,1) y un cristal en (1,1) */
+    px(x,64,32,T,T,p.crate); px(x,64,32,T,3,p.white); px(x,64,59,T,3,p.black); px(x,64,44,T,2,p.black);
+    const g=x.createRadialGradient(48,48,1,48,48,12); g.addColorStop(0,p.glow); g.addColorStop(1,"rgba(0,0,0,0)");
+    x.globalAlpha=.7; x.fillStyle=g; x.fillRect(36,36,24,24); x.globalAlpha=1;
+    px(x,44,42,8,12,p.crystal); px(x,45,40,6,2,p.white);
+  }
+}
+
+function drawSil(x, spr, ox, oy, p, tintMap){
+  const m = Object.assign({k:p.black,b:p.b[2],s:p.white,c:p.crystal,o:p.orange,p:p.violet,g:p.guard},tintMap||{});
+  for(let j=0;j<16;j++)for(let i=0;i<16;i++){const c=spr[j]&&spr[j][i];if(c&&c!=="."&&m[c])px(x,ox+i,oy+j,1,1,m[c]);}
+}
+function drawSilScaled(x, spr, ox, oy, p, s){
+  for(let j=0;j<16;j++)for(let i=0;i<16;i++){const c=spr[j]&&spr[j][i];if(c&&c!=="."){
+    const m={k:p.black,b:p.b[2],s:p.white,c:p.crystal,o:p.orange,p:p.violet,g:p.guard}[c]; if(m)px(x,ox+i*s,oy+j*s,s,s,m);}}
+}
+
+/* ---- D4: tarjetas de silueta ---- */
+const SILS = [
+ {k:"TIRADOR",spr:"s",c:"cyan",d:"Esbelto, visor cian, rifle horizontal. El color de clase es el del cristal (es el que más corre al Núcleo)."},
+ {k:"TANQUE",spr:"t",c:"naranja",d:"Ancho y bajo, hombreras naranjas. A 1× se lee como un muro que camina; la diferencia de masa con el Tirador es la que importa."},
+ {k:"SABOTEADOR",spr:"h",c:"violeta",d:"Capucha violeta, cara oscura, ojos blancos. La figura más «fantasma» de las tres: se pierde menos en la oscuridad."},
+ {k:"GUARDIA",spr:"g",c:"rojo",d:"Casi cuadrado, rojo. No tiene «clase»: es el peligro. El cono de visión se dibuja aparte (sección 5, hueco #2)."}
+];
+const silGrid = document.getElementById("sil-grid");
+for (const s of SILS) {
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML = `<div class="opt">${s.k}</div><h3>${s.k} <span style="color:var(--dim);font-weight:400">· ${s.c}</span></h3><div style="display:flex;gap:10px;align-items:center"><canvas width="48" height="48" id="sil3-${s.spr}" style="width:48px;flex:none"></canvas><canvas width="16" height="16" id="sil1-${s.spr}" style="width:16px;flex:none"></canvas><span style="font:11px var(--mono);color:var(--dim)">3× · 1×</span></div><p>${s.d}</p>`;
+  silGrid.appendChild(card);
+}
+function paintSil(){
+  const p = PAL[CH.sel.pal];
+  for (const s of SILS) {
+    for (const [id,scale] of [["sil3-",3],["sil1-",1]]) {
+      const cv=document.getElementById(id+s.spr), x=cv.getContext("2d");
+      x.fillStyle=p.black; x.fillRect(0,0,cv.width,cv.height);
+      const n=Math.ceil(cv.width/16);
+      for(let j=0;j<n;j++)for(let i=0;i<n;i++) px(x,i*16,j*16,16,16,(i+j)%2?p.floor:p.floorAlt);
+      drawSilScaled(x, SIL[s.spr], (cv.width-16*scale)/2, (cv.height-16*scale)/2, p, scale);
+    }
+  }
+}
+
+/* ---- mapa 24x14 (determinista, semilla inyectada) ---- */
+const MW=24, MH=14;
+function genMap(seed){
+  const r=rng(seed), g=[];
+  for(let y=0;y<MH;y++){g[y]=[];for(let x=0;x<MW;x++)g[y][x]=(x===0||y===0||x===MW-1||y===MH-1)?"#":".";}
+  const zone=(x0,y0,c)=>{for(let y=y0;y<y0+3;y++)for(let x=x0;x<x0+3;x++)g[y][x]=c;};
+  zone(1,1,"a"); zone(18,1,"b"); zone(18,10,"c");
+  for(let y=5;y<=9;y++)for(let x=9;x<=14;x++)g[y][x]=".";
+  g[7][11]="X"; g[7][12]="X";
+  for(let y=3;y<11;y++)for(let x=4;x<20;x++){
+    if(g[y][x]==="."){
+      const nearCore=(y>=5&&y<=9&&x>=9&&x<=14);
+      if(!nearCore && r()<0.13){ g[y][x]="#"; if(x+1<MW&&g[y][x+1]===".")g[y][x+1]="#"; }
+      else if(!nearCore && r()<0.06) g[y][x]="C";
+    }
+  }
+  return g;
+}
+const MAP = genMap(7);
+
+/* ---- utilidades de escena ---- */
+function glowFor(x, cx, cy, p, n){
+  const st = CH.sel.glow||"G3";
+  if (st==="G4") return;
+  let a, rad;
+  if (st==="G3"){ a=.25+.6*(n/10); rad=10+22*(n/10); }
+  else if (st==="G1"){ a=.9; rad=20; }
+  else { a=.4; rad=28; }
+  const g=x.createRadialGradient(cx,cy,2,cx,cy,rad);
+  g.addColorStop(0,p.glow); g.addColorStop(.55,p.crystal); g.addColorStop(1,"rgba(0,0,0,0)");
+  x.globalAlpha=a; x.globalCompositeOperation="lighter"; x.fillStyle=g;
+  x.fillRect(cx-rad,cy-rad,rad*2,rad*2);
+  x.globalAlpha=1; x.globalCompositeOperation="source-over";
+}
+function drawCrystal(x,cx,cy,p,s){
+  px(x,cx-2*s,cy-2*s,4*s,7*s,p.crystal); px(x,cx-1*s,cy-3*s,2*s,s,p.white); px(x,cx,cy+5*s,2*s,s,p.black);
+}
+function drawGuard(x,cx,cy,p,ang,chase){
+  const R=64, steps=14;
+  for(let i=1;i<=steps;i++){
+    const a=ang+(i/steps-0.5)*1.1, d=R*i/steps;
+    px(x,Math.round(cx+Math.cos(a)*d)-1,Math.round(cy+Math.sin(a)*d)-1,2,2,chase?p.guardHi:p.guard);
+  }
+  x.globalAlpha=chase?.5:.22; x.fillStyle=chase?p.guard:p.guardHi;
+  x.beginPath(); x.moveTo(cx,cy);
+  x.arc(cx,cy,R,ang-0.55,ang+0.55); x.closePath(); x.fill(); x.globalAlpha=1;
+  drawSil(x,SIL.g,cx-8,cy-8,p);
+}
+function drawWorld(x, p, T){
+  for(let y=0;y<MH;y++)for(let cx=0;cx<MW;cx++){
+    const c=MAP[y][cx], ox=cx*T, oy=y*T;
+    if(c==="#"){ px(x,ox,oy,T,T,p.wall); px(x,ox,oy,T,4,p.wallHi); px(x,ox,oy+T-4,T,4,p.black); }
+    else if(c==="X"){ px(x,ox,oy,T,T,p.b[2]);
+      const g=x.createRadialGradient(ox+T/2,oy+T/2,2,ox+T/2,oy+T/2,T*1.2);
+      g.addColorStop(0,p.glow); g.addColorStop(1,"rgba(0,0,0,0)");
+      x.globalAlpha=.55; x.fillStyle=g; x.fillRect(ox-T,oy-T,T*3,T*3); x.globalAlpha=1;
+      px(x,ox+8,oy+8,T-16,T-16,p.crystal); px(x,ox+10,oy+10,T-20,T-20,p.glow);
+    }
+    else {
+      const zc={a:p.crystal,b:p.orange,c:p.violet}[c];
+      px(x,ox,oy,T,T,(cx+y)%2?p.floor:p.floorAlt);
+      if(zc){ px(x,ox,oy,T,2,zc); px(x,ox,oy+T-2,T,2,zc); px(x,ox,oy,2,T,zc); px(x,ox+T-2,oy,2,T,zc);
+        if(cx===1&&y===1||cx===18&&y===1||cx===18&&y===10) px(x,ox+T/2-2,oy+T/2-6,4,12,zc); }
+      if(c==="C"){ px(x,ox+2,oy+2,T-4,T-4,p.crate); px(x,ox+2,oy+2,T-4,3,p.white); px(x,ox+2,oy+T-5,T-4,3,p.black); px(x,ox+2,oy+T/2,T-4,2,p.black); }
+    }
+  }
+}
+function vignette(x,w,h){
+  const g=x.createRadialGradient(w/2,h/2,h*0.45,w/2,h/2,h*0.85);
+  g.addColorStop(0,"rgba(0,0,0,0)"); g.addColorStop(1,"rgba(0,0,0,.55)");
+  x.fillStyle=g; x.fillRect(0,0,w,h);
+}
+function hud(x,p,w){
+  x.fillStyle=p.black; x.globalAlpha=.75; x.fillRect(0,0,w,22); x.globalAlpha=1;
+  x.font="11px monospace"; x.textBaseline="middle";
+  x.fillStyle=p.crystal; x.fillText("TIRADOR 3/10",8,12);
+  x.fillStyle=p.white; x.fillText("SEED 7 · 04:32",w/2-34,12);
+  x.fillStyle=p.orange; x.textAlign="right"; x.fillText("TANQUE 2  ·  SAB 0",w-8,12); x.textAlign="left";
+}
+
+/* ---- S1: partida en curso (FUN) ---- */
+function scene1(){
+  const cv=document.getElementById("m1"), x=cv.getContext("2d"), p=PAL[CH.sel.pal], T=32;
+  x.fillStyle=p.black; x.fillRect(0,0,768,448);
+  drawWorld(x,p,T);
+  drawCrystal(x,13*T+16,6*T+16,p,1);
+  drawCrystal(x,9*T+16,9*T+16,p,1);
+  glowFor(x,2*T+16,2*T+16,p,3);  drawSilScaled(x,SIL.s,2*T+8,2*T+8,p,1);
+  glowFor(x,10*T+16,5*T+16,p,5); drawSilScaled(x,SIL.t,10*T+8,5*T+8,p,1);
+  glowFor(x,14*T+16,9*T+16,p,0); drawSilScaled(x,SIL.h,14*T+8,9*T+8,p,1);
+  drawGuard(x,9*T+16,7*T+16,p,Math.PI*0.5,false);
+  drawGuard(x,14*T+16,5*T+16,p,Math.PI,false);
+  vignette(x,768,448); hud(x,p,768);
+}
+
+/* ---- S2: cuenta regresiva + robo en zona rival ---- */
+function scene2(){
+  const cv=document.getElementById("m2"), x=cv.getContext("2d"), p=PAL[CH.sel.pal], T=32;
+  x.fillStyle=p.black; x.fillRect(0,0,768,448);
+  drawWorld(x,p,T);
+  drawCrystal(x,13*T+16,6*T+16,p,1);
+  /* Tirador (dueño de la zona a) escapando, 3 cristales */
+  glowFor(x,3*T+16,3*T+16,p,3); drawSilScaled(x,SIL.s,3*T+8,3*T+8,p,1);
+  /* Tanque dentro de la zona rival con 9 cristales: faro */
+  glowFor(x,2*T+16,2*T+16,p,9); drawSilScaled(x,SIL.t,2*T+8,2*T+8,p,1);
+  /* Guardia en persecución, cono intenso hacia la zona */
+  drawGuard(x,9*T+16,7*T+16,p,Math.PI,true);
+  drawGuard(x,14*T+16,9*T+16,p,-Math.PI*0.5,false);
+  vignette(x,768,448);
+  /* borde rojo pulsante (fotograma del pulso) */
+  x.globalAlpha=.55; x.strokeStyle=p.guard; x.lineWidth=4; x.strokeRect(2,2,764,444); x.globalAlpha=1;
+  /* HUD de tensión */
+  x.fillStyle=p.black; x.globalAlpha=.8; x.fillRect(0,0,768,26); x.globalAlpha=1;
+  x.font="bold 11px monospace"; x.textBaseline="middle";
+  x.fillStyle=p.crystal; x.fillText("TIRADOR 10/10",8,14);
+  x.fillStyle=p.guardHi; x.textAlign="center"; x.font="bold 20px monospace"; x.fillText("00:07",384,14); x.textAlign="left";
+  x.fillStyle=p.orange; x.font="bold 11px monospace"; x.textAlign="right"; x.fillText("TANQUE 9  ·  SAB 0",760,14); x.textAlign="left";
+  /* banner de robo */
+  x.font="bold 14px monospace"; x.textAlign="center"; x.fillStyle=p.guardHi;
+  x.fillText("¡ROBO EN TU ZONA DE ESCAPE!",384,44); x.textAlign="left";
+  /* kill feed */
+  x.fillStyle=p.black; x.globalAlpha=.7; x.fillRect(588,58,172,44); x.globalAlpha=1;
+  x.strokeStyle=p.line||p.wallHi; x.strokeRect(588.5,58.5,171,43);
+  x.font="10px monospace"; x.fillStyle=p.white; x.fillText("TANQUE roba en zona",596,70);
+  x.fillStyle=p.dim||p.b[1]; x.fillText("de TIRADOR",596,82);
+  x.fillStyle=p.crystal; x.fillText("TIRADOR: 10/10 ✓",596,94);
+}
+
+/* ---- S3: lobby ---- */
+function scene3(){
+  const cv=document.getElementById("m3"), x=cv.getContext("2d"), p=PAL[CH.sel.pal];
+  x.fillStyle=p.b[0]; x.fillRect(0,0,768,448);
+  x.globalAlpha=.35; x.strokeStyle=p.b[2];
+  for(let i=0;i<768;i+=32){x.beginPath();x.moveTo(i,0);x.lineTo(i,448);x.stroke();}
+  for(let i=0;i<448;i+=32){x.beginPath();x.moveTo(0,i);x.lineTo(768,i);x.stroke();}
+  x.globalAlpha=1;
+  x.font="bold 22px monospace"; x.textAlign="center"; x.fillStyle=p.crystal;
+  x.fillText("CRYSTAL HEIST",384,48);
+  x.font="10px monospace"; x.fillStyle=p.white; x.globalAlpha=.6;
+  x.fillText("MODO EXTRACCIÓN · 3 JUGADORES",384,68); x.globalAlpha=1;
+  /* slots */
+  const players=[["s","TIRADOR","ANA"],["t","TANQUE","BEN"],["h","SABOTEADOR","CARO"]];
+  players.forEach((pl,i)=>{
+    const y=100+i*92;
+    x.fillStyle=p.b[1]; x.fillRect(40,y,220,76);
+    x.strokeStyle=p.crystal; x.strokeRect(40.5,y+.5,219,75);
+    for(let j=0;j<3;j++)for(let k=0;k<3;k++) px(x,56+k*16,y+8+j*16,16,16,(k+j)%2?p.floor:p.floorAlt);
+    drawSilScaled(x,SIL[pl[0]],56,y+8,p,1);
+    x.font="bold 13px monospace"; x.textAlign="left"; x.fillStyle=p.white;
+    x.fillText(pl[2],112,y+24);
+    x.font="10px monospace"; x.fillStyle=p.crystal; x.fillText(pl[1],112,y+42);
+    x.fillStyle=p.glow; x.fillText("LISTO",112,y+58);
+  });
+  /* preview del mapa */
+  const T2=12, ox=320, oy=110;
+  x.fillStyle=p.b[1]; x.fillRect(ox-8,oy-8,MW*T2+16,MH*T2+16);
+  x.strokeStyle=p.wallHi; x.strokeRect(ox-7.5,oy-7.5,MW*T2+15,MH*T2+15);
+  for(let yy=0;yy<MH;yy++)for(let xx=0;xx<MW;xx++){
+    const c=MAP[yy][xx];
+    if(c==="#") px(x,ox+xx*T2,oy+yy*T2,T2,T2,p.wall);
+    else if(c==="X") px(x,ox+xx*T2,oy+yy*T2,T2,T2,p.crystal);
+    else if(c==="C") px(x,ox+xx*T2,oy+yy*T2,T2,T2,p.crate);
+    else if("abc".includes(c)) px(x,ox+xx*T2,oy+yy*T2,T2,T2,{a:p.crystal,b:p.orange,c:p.violet}[c]);
+    else px(x,ox+xx*T2,oy+yy*T2,T2,T2,(xx+yy)%2?p.floor:p.floorAlt);
+  }
+  x.font="10px monospace"; x.textAlign="center"; x.fillStyle=p.white; x.globalAlpha=.7;
+  x.fillText("MAPA · SEED 7",ox+MW*T2/2,oy+MH*T2+24); x.globalAlpha=1;
+  /* sala */
+  x.textAlign="left"; x.font="bold 16px monospace"; x.fillStyle=p.white; x.fillText("SALA A7K3",648,124);
+  x.font="11px monospace"; x.fillStyle=p.glow; x.fillText("3/3 JUGADORES",648,148);
+  x.fillStyle=p.white; x.globalAlpha=.6; x.fillText("PROTOCOLO v1",648,172); x.fillText("PUERTO 5555",648,190); x.globalAlpha=1;
+  /* botón */
+  x.fillStyle=p.b[1]; x.fillRect(304,376,160,44);
+  x.strokeStyle=p.crystal; x.lineWidth=2; x.strokeRect(304,376,160,44); x.lineWidth=1;
+  x.font="bold 16px monospace"; x.textAlign="center"; x.fillStyle=p.white; x.fillText("INICIAR",384,398);
+  x.font="10px monospace"; x.fillStyle=p.white; x.globalAlpha=.5; x.fillText("F1 AYUDA · F2 PANTALLA COMPLETA",384,436); x.globalAlpha=1;
+}
+
+/* ---- orquestación ---- */
+function paintAll(){
+  paintGlow(); paintTiles(); paintSil(); paintD6(); scene1(); scene2(); scene3();
+  for (const k of Object.keys(PAL)) {
+    const c=document.getElementById("pal-"+k);
+    c.style.borderColor = (k===CH.sel.pal) ? PAL[k].crystal : "";
+    c.style.boxShadow = (k===CH.sel.pal) ? "0 0 12px "+PAL[k].crystal+"44" : "";
+  }
+}
+document.querySelectorAll("#glow-grid .card").forEach(c=>{
+  c.addEventListener("click",()=>{ CH.sel.glow=c.dataset.opt; paintAll();
+    document.querySelectorAll("#glow-grid .card").forEach(o=>o.style.borderColor="");
+    c.style.borderColor=PAL[CH.sel.pal].crystal; });
+});
+CH.sel.glow="G3";
+paintAll();
+</script>
+</body>
+</html>
