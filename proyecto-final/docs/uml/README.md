@@ -9,7 +9,7 @@ cambia una clase pública, actualiza el `.mmd` correspondiente en la misma PR.
 | Archivo | Diagrama | Fase |
 |---|---|---|
 | `01-casos-de-uso.mmd` | Casos de uso (v1; versión final en F5) | F0 |
-| `02-clases-dominio-f0.mmd` | Clases del dominio `core` (estado F0) | F0, se actualiza cada fase |
+| `02-clases-dominio-f0.mmd` | Clases del dominio `core` (estado F1 fase 2: combate y habilidades) | F0, se actualiza cada fase |
 | `03-spike-f0.mmd` | Infraestructura del spike (server/client, provisional) | F0 |
 
 Faltan (según `docs/plan/02`, sección 7):

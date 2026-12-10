@@ -1,7 +1,7 @@
-%% UML v2 (F1, 10/12) — Clases del dominio (core).
+%% UML v3 (F1 fase 2, 10/12) — Clases del dominio (core).
 %% Debe coincidir con el código: si cambia una clase pública, se actualiza este
 %% diagrama en la misma PR (regla de AGENTS.md). F2 agrega el protocolo; F3
-%% las guardias; la fase 2 de F1 las habilidades.
+%% las guardias.
 classDiagram
     direction LR
 
@@ -27,10 +27,28 @@ classDiagram
         +int CRATE_HP$
         +int SHOOTER_MAX_HP$
         +float SHOOTER_BASE_SPEED$
+        +int SHOOTER_PRIMARY_DAMAGE$
+        +float SHOOTER_FIRE_RATE$
+        +int SHOOTER_ABILITY_COOLDOWN_SECONDS$
         +int TANK_MAX_HP$
         +float TANK_BASE_SPEED$
+        +int TANK_PRIMARY_DAMAGE$
+        +float TANK_FIRE_RATE$
+        +int TANK_ABILITY_COOLDOWN_SECONDS$
         +int SABOTEUR_MAX_HP$
         +float SABOTEUR_BASE_SPEED$
+        +int SABOTEUR_PRIMARY_DAMAGE$
+        +float SABOTEUR_FIRE_RATE$
+        +int SABOTEUR_ABILITY_COOLDOWN_SECONDS$
+        +float PROJECTILE_SPEED$
+        +float PROJECTILE_SIZE$
+        +int PIERCE_DAMAGE$
+        +int PIERCE_MAX_BLOCKS$
+        +float SHIELD_DURATION_SECONDS$
+        +int SHIELD_ABSORB$
+        +float CHARGE_DURATION_SECONDS$
+        +float CHARGE_SPEED_MULT$
+        +int MAX_ARTIFICIAL_WALLS$
         +effectiveSpeed(base, crystals)$ float
         +glowRadius(crystals)$ float
         +detectRadius(crystals)$ float
@@ -57,6 +75,7 @@ classDiagram
         -float height
         +contains(px, py) boolean
         +intersects(o) boolean
+        +intersectsSegment(x0, y0, x1, y1) boolean
         +center() Vec2
     }
 
@@ -110,6 +129,7 @@ classDiagram
         +core() Vec2
         +spawn(player) Vec2
         +spawnCenter(player) Vec2
+        +spawnCount() int
         +zoneCells(player) List~Vec2~
         +guardSpawns() List~Vec2~
         +crateCount() int
@@ -154,22 +174,65 @@ classDiagram
         -int maxHp
         -float baseSpeed
         -int hp
+        -Shield shield
         +maxHp() int
         +hp() int
         +baseSpeed() float
         +isAlive() boolean
         +takeDamage(damage) boolean
+        +shield() Shield
+        +setShield(s)
+        +tickTimers(dt)
+    }
+
+    class Shield {
+        <<escudo temporal (RF-06b)>>
+        -int absorbCapacity
+        -int absorbLeft
+        -float secondsLeft
+        +Shield(capacity, duration)
+        +isActive() boolean
+        +absorb(damage) int
+        +tick(dt)
+        +absorbCapacity() int
+        +absorbLeft() int
+        +secondsLeft() float
+    }
+
+    class Cooldown {
+        <<reloj del mundo (regla 4)>>
+        -float durationSeconds
+        -float readyAtSeconds
+        +Cooldown(duration)
+        +isReady(now) boolean
+        +start(now)
+        +remainingAt(now) float
+        +durationSeconds() float
     }
 
     class Hero {
         <<abstract>>
         -HeroClass heroClass
         -String name
+        -SpecialAbility ability
+        -Cooldown attackCooldown
+        -Cooldown abilityCooldown
         -Vec2 moveIntent
+        -Vec2 facing
+        -float chargeSecondsLeft
         +heroClass() HeroClass
         +name() String
+        +facing() Vec2
         +moveIntent() Vec2
         +setMoveIntent(d)
+        +speedMultiplier() float
+        +isCharging() boolean
+        +setCharge(seconds)
+        +attackCooldown() Cooldown
+        +abilityCooldown() Cooldown
+        +tryBeginAttack(now) boolean
+        +useAbility(world) boolean
+        +tickTimers(dt)
         +bounds() Rect
         +update(dt, world)
     }
@@ -180,6 +243,7 @@ classDiagram
 
     class Tank {
         +Tank(id, name, position)
+        +update(dt, world)
     }
 
     class Saboteur {
@@ -203,8 +267,68 @@ classDiagram
         +create(id, name, heroClass, position)$ Hero
     }
 
+    class SpecialAbility {
+        <<interface (Strategy, RF-06)>>
+        +type() AbilityType
+        +activate(hero, world) boolean*
+    }
+
+    class AbilityType {
+        <<enumeration>>
+        PIERCING_SHOT
+        TANK_SHIELD
+        ARTIFICIAL_WALL
+    }
+
+    class PiercingShot {
+        <<Tirador (RF-06a)>>
+    }
+
+    class TankShield {
+        <<Tanque (RF-06b)>>
+    }
+
+    class ArtificialWallAbility {
+        <<Saboteador (RF-06c)>>
+    }
+
+    class Projectile {
+        -int ownerId
+        -int damage
+        -int pierceLeft
+        -boolean alive
+        +Projectile(id, position, direction, ownerId, damage, pierceLeft)
+        +isAlive() boolean
+        +ownerId() int
+        +damage() int
+        +pierceLeft() int
+        +bounds() Rect
+        +update(dt, world)
+    }
+
     class GameEvent {
         <<interface: eventos del World (doc 02 §6)>>
+    }
+
+    class HeroDamaged {
+        -int heroId
+        -int damage
+    }
+
+    class BlockDestroyed {
+        -int col
+        -int row
+    }
+
+    class AbilityUsed {
+        -int heroId
+        -AbilityType type
+    }
+
+    class WallRejected {
+        -int heroId
+        -int col
+        -int row
     }
 
     class World {
@@ -212,17 +336,29 @@ classDiagram
         +map() WorldMap
         +random() Random
         +tickCount() long
+        +now() float
         +addHero(hero)
         +heroes() List~Hero~
         +hero(id) Hero
         +setMoveIntent(id, direction)
+        +shoot(heroId, direction) boolean
+        +spawnProjectile(owner, direction, damage, pierceLeft) Projectile
+        +projectiles() List~Projectile~
+        +activateAbility(heroId) boolean
         +tick(dt)
         +drainEvents() List~GameEvent~
+        +emitEvent(event)
         +tileAt(col, row) Tile
         +placeTile(col, row, tile)
         +isWalkable(col, row) boolean
         +resolveMovement(from, delta) Vec2
         +collides(area) boolean
+        +heroOnSegment(x0, y0, x1, y1, excludeId) Hero
+        +breakDestructibleBlocksIn(area)
+        +wallTargetCell(hero) Vec2
+        +tryPlaceArtificialWall(cell) boolean
+        +countArtificialWalls() int
+        +connected(from, to) boolean
     }
 
     FloorTile --|> Tile
@@ -245,13 +381,40 @@ classDiagram
     HeroFactory ..> Saboteur : crea
     Hero ..> World : update()
     Hero ..> GameConfig : HERO_SIZE
+    Hero --> SpecialAbility : habilidad (Strategy)
+    Hero --> Cooldown : cooldowns (disparo y habilidad)
+
+    Character --> Shield : escudo activo
+    TankShield ..> Shield : instala
+
+    SpecialAbility --> AbilityType : type()
+    PiercingShot --|> SpecialAbility
+    TankShield --|> SpecialAbility
+    ArtificialWallAbility --|> SpecialAbility
+    PiercingShot ..> World : spawnProjectile
+    ArtificialWallAbility ..> World : tryPlaceArtificialWall
+    ArtificialWallAbility ..> WallRejected : emite si se rechaza
+
+    Projectile --|> Entity
+    Projectile ..> Character : takeDamage a héroes
+    Projectile ..> Tile : onHit a bloques
+    Projectile ..> GameConfig : PROJECTILE_SPEED, PROJECTILE_SIZE
+
+    HeroDamaged --|> GameEvent
+    BlockDestroyed --|> GameEvent
+    AbilityUsed --|> GameEvent
+    WallRejected --|> GameEvent
+    AbilityUsed --> AbilityType
 
     World o-- Hero : contiene
+    World o-- Projectile : proyectiles en vuelo
     World o-- Tile : retícula mutable
     World --> WorldMap : mapa de origen
     World --> Random : semilla inyectada
     World ..> GameEvent : emite
-    World ..> GameConfig : HERO_SIZE
+    World ..> GameConfig : HERO_SIZE, MAX_ARTIFICIAL_WALLS
+    World ..> ArtificialWall : muros del Saboteur
+    World ..> Cooldown : now() como reloj
 
     WorldMap o-- Tile : retícula
     WorldMap o-- Vec2 : núcleo, spawns, zonas
