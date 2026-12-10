@@ -1,7 +1,7 @@
-%% UML v1 (F0) — Clases del dominio (core).
+%% UML v2 (F1, 10/12) — Clases del dominio (core).
 %% Debe coincidir con el código: si cambia una clase pública, se actualiza este
-%% diagrama en la misma PR (regla de AGENTS.md). F2 agrega el protocolo y la
-%% World; F3 las guardias; F4 las habilidades.
+%% diagrama en la misma PR (regla de AGENTS.md). F2 agrega el protocolo; F3
+%% las guardias; la fase 2 de F1 las habilidades.
 classDiagram
     direction LR
 
@@ -23,6 +23,14 @@ classDiagram
         +float RESPAWN_SECONDS$
         +float SPAWN_INVULNERABLE_SECONDS$
         +float BONUS_DROP_CHANCE$
+        +float HERO_SIZE$
+        +int CRATE_HP$
+        +int SHOOTER_MAX_HP$
+        +float SHOOTER_BASE_SPEED$
+        +int TANK_MAX_HP$
+        +float TANK_BASE_SPEED$
+        +int SABOTEUR_MAX_HP$
+        +float SABOTEUR_BASE_SPEED$
         +effectiveSpeed(base, crystals)$ float
         +glowRadius(crystals)$ float
         +detectRadius(crystals)$ float
@@ -55,13 +63,9 @@ classDiagram
     class Direction {
         <<enumeration: 8 direcciones>>
         NORTH
-        NORTH_EAST
         EAST
-        SOUTH_EAST
         SOUTH
-        SOUTH_WEST
         WEST
-        NORTH_WEST
         +dx() int
         +dy() int
         +isCardinal() boolean
@@ -69,27 +73,43 @@ classDiagram
     }
 
     class Tile {
-        <<enumeration: tipos de casilla>>
-        WALL
-        FLOOR
-        CRATE
-        CORE
-        ZONE_1
-        ZONE_2
-        ZONE_3
+        <<interface: tipos de casilla>>
         +isWalkable() boolean
         +isDestructible() boolean
+        +onHit(damage) Tile
         +fromChar(c)$ Tile
-        +isTileChar(c)$ boolean
+    }
+
+    class FloorTile {
+        <<valor inmutable>>
+        +FloorTile$
+    }
+
+    class IndestructibleWall {
+        <<valor inmutable>>
+        +IndestructibleWall$
+    }
+
+    class DestructibleBlock {
+        -int hp
+        +DestructibleBlock(hp)
+        +hp() int
+    }
+
+    class ArtificialWall {
+        <<valor inmutable>>
+        +ArtificialWall$
     }
 
     class WorldMap {
         +width() int
         +height() int
         +inBounds(col, row) boolean
+        +grid() Tile[][]
         +tileAt(col, row) Tile
         +core() Vec2
         +spawn(player) Vec2
+        +spawnCenter(player) Vec2
         +zoneCells(player) List~Vec2~
         +guardSpawns() List~Vec2~
         +crateCount() int
@@ -111,9 +131,132 @@ classDiagram
         <<excepción de dominio (red)>>
     }
 
+    class GameObject {
+        <<abstract>>
+        -int id
+        -Vec2 position
+        +id() int
+        +position() Vec2
+        +setPosition(p)
+        +bounds()* Rect
+    }
+
+    class Entity {
+        <<abstract>>
+        -Vec2 velocity
+        +velocity() Vec2
+        +setVelocity(v)
+        +update(dt, world)*
+    }
+
+    class Character {
+        <<abstract>>
+        -int maxHp
+        -float baseSpeed
+        -int hp
+        +maxHp() int
+        +hp() int
+        +baseSpeed() float
+        +isAlive() boolean
+        +takeDamage(damage) boolean
+    }
+
+    class Hero {
+        <<abstract>>
+        -HeroClass heroClass
+        -String name
+        -Vec2 moveIntent
+        +heroClass() HeroClass
+        +name() String
+        +moveIntent() Vec2
+        +setMoveIntent(d)
+        +bounds() Rect
+        +update(dt, world)
+    }
+
+    class Shooter {
+        +Shooter(id, name, position)
+    }
+
+    class Tank {
+        +Tank(id, name, position)
+    }
+
+    class Saboteur {
+        +Saboteur(id, name, position)
+    }
+
+    class HeroClass {
+        <<enumeration: stats de clase>>
+        SHOOTER
+        TANK
+        SABOTEUR
+        +maxHp() int
+        +baseSpeed() float
+        +primaryDamage() int
+        +fireRate() float
+        +abilityCooldownSeconds() int
+    }
+
+    class HeroFactory {
+        <<fábrica (patrón Factory)>>
+        +create(id, name, heroClass, position)$ Hero
+    }
+
+    class GameEvent {
+        <<interface: eventos del World (doc 02 §6)>>
+    }
+
+    class World {
+        +World(map, random)
+        +map() WorldMap
+        +random() Random
+        +tickCount() long
+        +addHero(hero)
+        +heroes() List~Hero~
+        +hero(id) Hero
+        +setMoveIntent(id, direction)
+        +tick(dt)
+        +drainEvents() List~GameEvent~
+        +tileAt(col, row) Tile
+        +placeTile(col, row, tile)
+        +isWalkable(col, row) boolean
+        +resolveMovement(from, delta) Vec2
+        +collides(area) boolean
+    }
+
+    FloorTile --|> Tile
+    IndestructibleWall --|> Tile
+    DestructibleBlock --|> Tile
+    ArtificialWall --|> Tile
+    DestructibleBlock ..> FloorTile : onHit al romperse
+    Tile ..> GameConfig : CRATE_HP
+
+    Entity --|> GameObject
+    Character --|> Entity
+    Hero --|> Character
+    Shooter --|> Hero
+    Tank --|> Hero
+    Saboteur --|> Hero
+    Hero --> HeroClass : su clase
+    HeroClass ..> GameConfig : stats
+    HeroFactory ..> Shooter : crea
+    HeroFactory ..> Tank : crea
+    HeroFactory ..> Saboteur : crea
+    Hero ..> World : update()
+    Hero ..> GameConfig : HERO_SIZE
+
+    World o-- Hero : contiene
+    World o-- Tile : retícula mutable
+    World --> WorldMap : mapa de origen
+    World --> Random : semilla inyectada
+    World ..> GameEvent : emite
+    World ..> GameConfig : HERO_SIZE
+
     WorldMap o-- Tile : retícula
     WorldMap o-- Vec2 : núcleo, spawns, zonas
     MapLoader ..> WorldMap : crea
     MapLoader ..> MapIntegrityException : lanza si es inválido
+    MapLoader ..> Tile : fromChar
     Rect ..> Vec2 : center()
     Vec2 ..> Vec2 : plus/minus/normalized

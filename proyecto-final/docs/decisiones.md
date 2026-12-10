@@ -29,6 +29,18 @@ Estados: ✅ confirmada por el usuario · 🟡 propuesta (pendiente confirmació
 |---|---|---|
 | 04/12 | `World` vive en `core`; `GameLoop`, `Room` y red en `server`; `LocalSession` en `client` (coherente con `client → core ← server`) | 🟡 propuesta |
 | 04/12 | Respawn 5 s ≠ invulnerabilidad 2 s: son dos parámetros distintos (espera para reaparecer; invulnerabilidad al reaparecer) y ambos van a `GameConfig` | ✅ aclarado |
+| 10/12 | Arquitectura de la fila del 04/12 **confirmada** por el usuario: `World` en `core` (dominio puro), `GameLoop`/`Room`/red en `server` (F2), `LocalSession` en `client` (F1). El modo solo instancia `World` con el mismo código que simulará el servidor en F2 | ✅ |
+| 10/12 | `Tile` deja de ser `enum`: interfaz + subtipos `FloorTile`, `IndestructibleWall`, `DestructibleBlock` (HP propio, `onHit` polimórfico) y `ArtificialWall` (muro del Saboteador). El Núcleo y las Zonas de Escape **no son tiles**: el loader los registra como posiciones en `WorldMap` y deja su casilla como piso (misma convención que los spawns). Alinea el UML del doc 02 §3 con el código y el argumento de herencia de POO | ✅ |
+
+## Plan y fases
+
+| Fecha | Decisión | Estado |
+|---|---|---|
+| 10/12 | **La entrega pasó a enero** (usuario: "change of plans, deadline is in January. DON'T bother about time"): el ritmo lo fijan los checkpoints, no las fechas; sin recortes por plazo | ✅ |
+| 10/12 | Orden de ejecución **F1 → F2**: el núcleo jugable offline antes que la red (invierte el orden del checkpoint anterior, que ponía F2 antes) | ✅ |
+| 10/12 | F2 conserva su alcance completo del plan 03: VPS (2.10), `EmbeddedServer`/LAN (2.12–2.14), salas con `maxRooms = 1`. El protocolo de salas completo (CreateRoom/JoinRoom/QuickPlay/ListRooms + pantallas) sigue siendo F3 (3.12–3.15) | ✅ |
+| 10/12 | La fecha exacta de enero la dirá el usuario después (para agendar F4/F5) | 🟡 pendiente |
+| 10/12 | El arte lo decide el usuario en su chat de Claude Web (`docs/visual/18`); **no bloquea F1/F2** (D1–D6 pendientes). La paleta de F1 es la oscura del moodboard; F4 re-pinta con el hex del chat de arte (cambio de constantes, no de arquitectura) | ✅ |
 
 ## Entorno
 
