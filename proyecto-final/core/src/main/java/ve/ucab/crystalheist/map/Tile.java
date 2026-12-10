@@ -1,70 +1,52 @@
 package ve.ucab.crystalheist.map;
 
+import ve.ucab.crystalheist.rules.GameConfig;
+
 /**
- * Tipos de casilla del mapa. El mapa es retícula: cada celda es un tile
- * (regla de oro 6: el mapa lo genera/carga el servidor y el cliente no
- * genera mapas).
+ * Concepto de casilla de la retícula (doc 02, sección 3): se modela y no se
+ * instancia. Los subtipos son objetos de valor inmutables:
+ * <ul>
+ *   <li>{@link FloorTile} piso, pisible</li>
+ *   <li>{@link IndestructibleWall} muro fijo del mapa</li>
+ *   <li>{@link DestructibleBlock} bloque rompible (lleva su propio HP)</li>
+ *   <li>{@link ArtificialWall} muro colocado por el Saboteador</li>
+ * </ul>
  *
- * <p>Los marcadores de posición (spawns de héroe y guardia) <b>no</b> son
- * tiles: el loader los registra como posiciones y deja la casilla como
- * {@link #FLOOR}. Las zonas de escape sí son tiles, porque el jugador puede
- * pisarlas y el render las pinta distintas.</p>
+ * <p>El Núcleo de Energía y las Zonas de Escape <b>no</b> son tiles: el
+ * loader los registra como posiciones en {@link WorldMap} y deja su casilla
+ * como piso (misma convención que los marcadores de spawn).</p>
  */
-public enum Tile {
-    /** Muro indestructible: no se puede pisar ni romper. */
-    WALL(false, false),
-    /** Piso: se puede pisar. */
-    FLOOR(true, false),
-    /** Bloque destructible: obstáculo que se rompe al recibir daño y puede soltar bonus. */
-    CRATE(false, true),
-    /** Núcleo de Energía: genera cristales periódicamente. */
-    CORE(true, false),
-    /** Zona de Escape del jugador 1. */
-    ZONE_1(true, false),
-    /** Zona de Escape del jugador 2. */
-    ZONE_2(true, false),
-    /** Zona de Escape del jugador 3. */
-    ZONE_3(true, false);
-
-    private final boolean walkable;
-    private final boolean destructible;
-
-    Tile(boolean walkable, boolean destructible) {
-        this.walkable = walkable;
-        this.destructible = destructible;
-    }
+public interface Tile {
 
     /** @return true si una entidad puede ocupar esta casilla. */
-    public boolean isWalkable() {
-        return walkable;
-    }
+    boolean isWalkable();
 
     /** @return true si la casilla se puede destruir (solo bloques). */
-    public boolean isDestructible() {
-        return destructible;
-    }
+    boolean isDestructible();
 
     /**
-     * Convierte un carácter del formato de mapa en tile.
+     * Estado siguiente de la casilla tras recibir un impacto de
+     * {@code damage} puntos. Los indestructibles devuelven {@code this};
+     * un bloque dañado devuelve una copia con HP reducido, y si el daño lo
+     * destruye devuelve el piso que queda en su lugar.
      *
-     * @return el tile, o {@code null} si el carácter no es de casilla
-     *         (los marcadores de posición se resuelven aparte)
+     * @param damage puntos de daño recibidos (&ge; 0)
+     * @return el tile resultante (nunca {@code null})
      */
-    public static Tile fromChar(char c) {
+    Tile onHit(int damage);
+
+    /**
+     * Convierte un carácter del formato de mapa (doc 12, sección 7) en tile.
+     *
+     * @return el tile, o {@code null} si el carácter es un marcador de
+     *         posición (spawns, Núcleo, zonas) o no es de casilla
+     */
+    static Tile fromChar(char c) {
         return switch (c) {
-            case '#' -> WALL;
-            case '.' -> FLOOR;
-            case '+' -> CRATE;
-            case 'C' -> CORE;
-            case '1' -> ZONE_1;
-            case '2' -> ZONE_2;
-            case '3' -> ZONE_3;
+            case '#' -> IndestructibleWall.INSTANCE;
+            case '.' -> FloorTile.INSTANCE;
+            case '+' -> new DestructibleBlock(GameConfig.CRATE_HP);
             default -> null;
         };
-    }
-
-    /** @return true si el carácter es un tile de la retícula. */
-    public static boolean isTileChar(char c) {
-        return fromChar(c) != null;
     }
 }

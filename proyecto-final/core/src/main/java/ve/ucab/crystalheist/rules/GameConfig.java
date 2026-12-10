@@ -36,6 +36,31 @@ public final class GameConfig {
     public static final float SPAWN_INVULNERABLE_SECONDS = 2f;
     public static final float BONUS_DROP_CHANCE = 0.25f;
 
+    // Héroe (AABB del personaje en casillas; el enunciado no fija tamaño)
+    public static final float HERO_SIZE = 0.6f;
+
+    // Bloques destructibles: impactos de daño 1 para romperlos (playtest)
+    public static final int CRATE_HP = 3;
+
+    // Clases de héroe (enunciado, sección 4.2)
+    public static final int SHOOTER_MAX_HP = 90;
+    public static final float SHOOTER_BASE_SPEED = 4.5f;
+    public static final int SHOOTER_PRIMARY_DAMAGE = 10;
+    public static final float SHOOTER_FIRE_RATE = 3f;
+    public static final int SHOOTER_ABILITY_COOLDOWN_SECONDS = 6;
+
+    public static final int TANK_MAX_HP = 140;
+    public static final float TANK_BASE_SPEED = 3.4f;
+    public static final int TANK_PRIMARY_DAMAGE = 8;
+    public static final float TANK_FIRE_RATE = 2f;
+    public static final int TANK_ABILITY_COOLDOWN_SECONDS = 9;
+
+    public static final int SABOTEUR_MAX_HP = 100;
+    public static final float SABOTEUR_BASE_SPEED = 4.0f;
+    public static final int SABOTEUR_PRIMARY_DAMAGE = 10;
+    public static final float SABOTEUR_FIRE_RATE = 2.5f;
+    public static final int SABOTEUR_ABILITY_COOLDOWN_SECONDS = 10;
+
     /**
      * Velocidad efectiva de un héroe con cristales en el inventario:
      * {@code base / (1 + coef * n)}. Con 10 cristales queda al 40 %.

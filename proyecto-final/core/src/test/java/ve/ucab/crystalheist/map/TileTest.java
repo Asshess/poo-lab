@@ -1,0 +1,87 @@
+package ve.ucab.crystalheist.map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+import ve.ucab.crystalheist.rules.GameConfig;
+
+/**
+ * Tests de la jerarquía de tiles: el comportamiento de {@link Tile#onHit}
+ * (caso que rompe y caso que no) y las propiedades de pisodez/ruptura de
+ * cada subtipo.
+ */
+class TileTest {
+
+    // Caso que cumple: el daño parcial deja el bloque con el HP reducido.
+
+    @Test
+    void unImpactoParcialReduceElHpYDejaBloque() {
+        DestructibleBlock bloque = new DestructibleBlock(GameConfig.CRATE_HP);
+        Tile siguiente = bloque.onHit(1);
+        assertTrue(siguiente instanceof DestructibleBlock,
+                "un impacto de 1 no debería romper un bloque de " + GameConfig.CRATE_HP);
+        assertEquals(GameConfig.CRATE_HP - 1, ((DestructibleBlock) siguiente).hp());
+    }
+
+    // Caso que viola la expectativa contraria: el daño suficiente lo destruye.
+
+    @Test
+    void unImpactoSuficienteRompeElBloqueYDejaPiso() {
+        DestructibleBlock bloque = new DestructibleBlock(2);
+        Tile siguiente = bloque.onHit(2);
+        assertTrue(siguiente instanceof FloorTile,
+                "el daño igual al HP debe convertir el bloque en piso");
+        assertTrue(siguiente.isWalkable(), "la casilla rota debe quedar pisable");
+    }
+
+    @Test
+    void unDañoExcesivoTambienRompeElBloque() {
+        Tile siguiente = new DestructibleBlock(1).onHit(10);
+        assertTrue(siguiente instanceof FloorTile);
+    }
+
+    @Test
+    void losIndestructiblesDevuelvenLaMismaInstancia() {
+        assertSame(IndestructibleWall.INSTANCE, IndestructibleWall.INSTANCE.onHit(99));
+        assertSame(ArtificialWall.INSTANCE, ArtificialWall.INSTANCE.onHit(99));
+        assertSame(FloorTile.INSTANCE, FloorTile.INSTANCE.onHit(99));
+    }
+
+    @Test
+    void lasPropiedadesDePisabilidadYRupturaSonCorrectas() {
+        assertTrue(FloorTile.INSTANCE.isWalkable());
+        assertFalse(FloorTile.INSTANCE.isDestructible());
+        assertFalse(IndestructibleWall.INSTANCE.isWalkable());
+        assertFalse(IndestructibleWall.INSTANCE.isDestructible());
+        assertFalse(ArtificialWall.INSTANCE.isWalkable());
+        assertFalse(ArtificialWall.INSTANCE.isDestructible());
+        assertFalse(new DestructibleBlock(1).isWalkable());
+        assertTrue(new DestructibleBlock(1).isDestructible());
+    }
+
+    @Test
+    void unBloqueConHpCeroNoEsValido() {
+        assertThrows(IllegalArgumentException.class, () -> new DestructibleBlock(0));
+    }
+
+    // fromChar: los caracteres de casilla vs. los marcadores de posición.
+
+    @Test
+    void fromCharTraduceLosSimbolosDelFormato() {
+        assertTrue(Tile.fromChar('#') instanceof IndestructibleWall);
+        assertTrue(Tile.fromChar('.') instanceof FloorTile);
+        assertTrue(Tile.fromChar('+') instanceof DestructibleBlock);
+        assertEquals(GameConfig.CRATE_HP,
+                ((DestructibleBlock) Tile.fromChar('+')).hp(),
+                "el loader debe crear los bloques con el HP de GameConfig");
+        // Marcadores de posición (no son tiles)
+        for (char c : "C123abcG".toCharArray()) {
+            org.junit.jupiter.api.Assertions.assertNull(Tile.fromChar(c),
+                    "'" + c + "' es un marcador de posición, no un tile");
+        }
+    }
+}

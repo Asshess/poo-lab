@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import ve.ucab.crystalheist.model.Vec2;
+import ve.ucab.crystalheist.rules.GameConfig;
 
 /**
  * Tests de integridad del mapa de respaldo (los 6 del doc 12, sección 7)
@@ -77,8 +78,52 @@ class MapLoaderTest {
         if (!vault01.inBounds(col, row)) {
             return true;
         }
-        Tile t = vault01.tileAt(col, row);
-        return t == Tile.WALL || t == Tile.ZONE_1 || t == Tile.ZONE_2 || t == Tile.ZONE_3;
+        return vault01.tileAt(col, row) instanceof IndestructibleWall || esCeldaDeZona(col, row);
+    }
+
+    /** Las zonas ya no son tiles: se registran como casillas en el WorldMap. */
+    private boolean esCeldaDeZona(int col, int row) {
+        for (int p = 1; p <= 3; p++) {
+            for (Vec2 celda : vault01.zoneCells(p)) {
+                if (celda.x() == col && celda.y() == row) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // El Núcleo y las zonas se registran como posiciones y dejan piso en su casilla.
+
+    @Test
+    void elNucleoYLasZonasDejanPisoEnSuCasilla() {
+        assertTrue(vault01.tileAt((int) vault01.core().x(), (int) vault01.core().y()) instanceof FloorTile,
+                "la casilla del Núcleo debe quedar como piso");
+        for (int p = 1; p <= 3; p++) {
+            for (Vec2 celda : vault01.zoneCells(p)) {
+                Tile t = vault01.tileAt((int) celda.x(), (int) celda.y());
+                assertTrue(t instanceof FloorTile,
+                        "la casilla de zona " + p + " en " + celda + " debe quedar como piso");
+            }
+        }
+    }
+
+    // Los bloques son DestructibleBlock con el HP de GameConfig.
+
+    @Test
+    void losBloquesLlevanElHpDeConfig() {
+        int bloques = 0;
+        for (int r = 0; r < vault01.height(); r++) {
+            for (int c = 0; c < vault01.width(); c++) {
+                Tile t = vault01.tileAt(c, r);
+                if (t instanceof DestructibleBlock b) {
+                    bloques++;
+                    assertEquals(GameConfig.CRATE_HP, b.hp(),
+                            "el bloque en (" + c + "," + r + ") no lleva el HP de GameConfig");
+                }
+            }
+        }
+        assertEquals(48, bloques, "el doc 12 documenta 48 bloques");
     }
 
     // Regla 4: desde cada spawn hay camino (sin romper bloques) hasta su zona.

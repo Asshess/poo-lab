@@ -18,11 +18,12 @@ import ve.ucab.crystalheist.model.Vec2;
  * <p>Formato: una fila por línea. Símbolos:
  * <ul>
  *   <li>{@code #} muro indestructible, {@code .} piso, {@code +} bloque destructible</li>
- *   <li>{@code C} Núcleo de Energía, {@code 1}/{@code 2}/{@code 3} zonas de escape</li>
+ *   <li>{@code C} Núcleo de Energía, {@code 1}/{@code 2}/{@code 3} casillas de zona de escape</li>
  *   <li>{@code a}/{@code b}/{@code c} spawns de P1/P2/P3, {@code G} spawn de guardia</li>
  * </ul>
- * Los marcadores de posición dejan su casilla como piso; solo se registran
- * como coordenadas.</p>
+ * Los marcadores de posición (spawns, Núcleo y zonas) <b>no</b> son tiles:
+ * su casilla queda como piso y solo se registran como coordenadas en el
+ * {@link WorldMap}.</p>
  */
 public final class MapLoader {
 
@@ -74,32 +75,29 @@ public final class MapLoader {
                 Vec2 pos = new Vec2(col, row);
                 if (tile != null) {
                     grid[row][col] = tile;
-                    switch (tile) {
-                        case CORE -> {
-                            if (core != null) {
-                                throw new MapIntegrityException(
-                                        "hay dos Núcleos de Energía en (" + col + "," + row + ")");
-                            }
-                            core = pos;
-                        }
-                        case CRATE -> crateCount++;
-                        // Las zonas son tiles (pisables y pintables) y además
-                        // registran sus casillas: de las dos cosas depende el juego.
-                        case ZONE_1 -> zoneCell(zoneCells, 0, pos);
-                        case ZONE_2 -> zoneCell(zoneCells, 1, pos);
-                        case ZONE_3 -> zoneCell(zoneCells, 2, pos);
-                        default -> {
-                            // WALL y FLOOR no llevan nada más
-                        }
+                    if (tile instanceof DestructibleBlock) {
+                        crateCount++;
                     }
                     continue;
                 }
-                grid[row][col] = Tile.FLOOR;
+                grid[row][col] = FloorTile.INSTANCE;
                 switch (c) {
                     case 'a' -> requireMarker(spawns, 0, pos, "spawn de P1", col, row);
                     case 'b' -> requireMarker(spawns, 1, pos, "spawn de P2", col, row);
                     case 'c' -> requireMarker(spawns, 2, pos, "spawn de P3", col, row);
+                    case 'C' -> {
+                        if (core != null) {
+                            throw new MapIntegrityException(
+                                    "hay dos Núcleos de Energía en (" + col + "," + row + ")");
+                        }
+                        core = pos;
+                    }
                     case 'G' -> guardSpawns.add(pos);
+                    // Las zonas registran sus casillas; su tile es piso, pero
+                    // el juego y el render las tratan aparte por coordenadas.
+                    case '1' -> zoneCell(zoneCells, 0, pos);
+                    case '2' -> zoneCell(zoneCells, 1, pos);
+                    case '3' -> zoneCell(zoneCells, 2, pos);
                     default -> throw new MapIntegrityException(
                             "carácter desconocido '" + c + "' en (" + col + "," + row + ")");
                 }
