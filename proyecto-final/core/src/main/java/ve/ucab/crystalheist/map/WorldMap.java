@@ -8,9 +8,9 @@ import ve.ucab.crystalheist.model.Vec2;
  * Mapa del mundo en memoria: retícula de {@link Tile} + posiciones de los
  * puntos especiales (núcleo, spawns, zonas de escape, guardias).
  *
- * <p>Inmutable una vez construido por {@link MapLoader}; en F2 el
- * {@code World} trabajará sobre una copia mutable para aplicar el muro
- * artificial del Saboteador y los bloques rotos.</p>
+ * <p>Inmutable una vez construido por {@link MapLoader}; el
+ * {@code World} copia la retícula a un {@code Tile[][]} propio y mutable al
+ * construirse (bloques rotos y muros del Saboteador viven en esa copia).</p>
  *
  * <p>Convención de coordenadas: x = columna (0 = izquierda), y = fila
  * (0 = arriba), en unidades de casilla.</p>
@@ -36,6 +36,15 @@ public final class WorldMap {
         this.zoneCells = zoneCells;
         this.guardSpawns = List.copyOf(guardSpawns);
         this.crateCount = crateCount;
+    }
+
+    /**
+     * @return la retícula de tiles. Es para que el {@code World} haga su
+     *         copia mutable; el llamador no debe conservar ni modificar la
+     *         matriz devuelta
+     */
+    public Tile[][] grid() {
+        return grid;
     }
 
     /** Ancho en casillas. */
@@ -69,13 +78,25 @@ public final class WorldMap {
     }
 
     /**
-     * Spawn del jugador.
+     * Celda del spawn del jugador (índice de columna y fila).
      *
      * @param player 1..3
-     * @return posición del spawn
+     * @return la celda del spawn
      */
     public Vec2 spawn(int player) {
         return spawns[player - 1];
+    }
+
+    /**
+     * Posición de aparición del héroe: el centro de la celda del spawn. Los
+     * personajes se modelan con coordenadas continuas y su AABB debe quedar
+     * dentro de su celda, no en la esquina de la retícula.
+     *
+     * @param player 1..3
+     * @return el centro de la celda del spawn
+     */
+    public Vec2 spawnCenter(int player) {
+        return spawns[player - 1].plus(new Vec2(0.5f, 0.5f));
     }
 
     /**
