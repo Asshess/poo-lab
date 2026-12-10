@@ -10,6 +10,7 @@ public abstract class Character extends Entity {
     private final int maxHp;
     private final float baseSpeed;
     private int hp;
+    private Shield shield;
 
     protected Character(int id, Vec2 position, int maxHp, float baseSpeed) {
         super(id, position);
@@ -43,8 +44,8 @@ public abstract class Character extends Entity {
 
     /**
      * Aplica daño al personaje (regla de oro 5: única puerta de entrada del
-     * daño; los modulares de escudo e invulnerabilidad se resolverán aquí en
-     * F3). El HP nunca baja de 0.
+     * daño). Si hay un {@link Shield} activo, el escudo absorbe primero y el
+     * resto va al HP; el HP nunca baja de 0.
      *
      * @param damage puntos de daño (&ge; 0)
      * @return true si este daño mató al personaje
@@ -56,7 +57,41 @@ public abstract class Character extends Entity {
         if (!isAlive()) {
             return false;
         }
-        hp = Math.max(0, hp - damage);
+        int pending = damage;
+        if (shield != null) {
+            pending -= shield.absorb(damage);
+        }
+        if (pending > 0) {
+            hp = Math.max(0, hp - pending);
+        }
         return hp == 0;
+    }
+
+    /** @return el escudo activo, o {@code null} si no hay. */
+    public Shield shield() {
+        return shield;
+    }
+
+    /**
+     * Instala un escudo temporal (la habilidad del Tanque) o lo quita con
+     * {@code null}.
+     */
+    public void setShield(Shield shield) {
+        this.shield = shield;
+    }
+
+    /**
+     * Avanza los temporizadores del personaje un tick (escudo). Lo llama el
+     * {@code World} en el paso 2 de {@code tick} (doc 02 §8).
+     *
+     * @param dt duración del tick en segundos
+     */
+    public void tickTimers(float dt) {
+        if (shield != null) {
+            shield.tick(dt);
+            if (!shield.isActive()) {
+                shield = null;
+            }
+        }
     }
 }

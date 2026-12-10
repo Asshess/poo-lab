@@ -1,12 +1,19 @@
 package ve.ucab.crystalheist;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
+import ve.ucab.crystalheist.event.BlockDestroyed;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.hero.Hero;
+import ve.ucab.crystalheist.map.ArtificialWall;
+import ve.ucab.crystalheist.map.FloorTile;
 import ve.ucab.crystalheist.map.Tile;
 import ve.ucab.crystalheist.map.WorldMap;
+import ve.ucab.crystalheist.model.Projectile;
 import ve.ucab.crystalheist.model.Rect;
 import ve.ucab.crystalheist.model.Vec2;
 import ve.ucab.crystalheist.rules.GameConfig;
@@ -35,7 +42,10 @@ public final class World {
     private final List<Hero> heroes;
     private final Random random;
     private final List<GameEvent> pendingEvents = new ArrayList<>();
+    private final List<Projectile> projectiles = new ArrayList<>();
     private long tickCount;
+    private float timeSeconds;
+    private int nextProjectileId = 1;
 
     /**
      * @param map mapa cargado (el {@code World} copia su retícula y la hace
@@ -117,17 +127,83 @@ public final class World {
     }
 
     /**
-     * Avanza la simulación un tick (doc 02 §8, orden fijo). En F1 solo el
-     * paso de héroes existe; los siguientes pasos (proyectiles, guardias,
-     * recolección, victoria) se añaden en F2/F3 manteniendo el orden.
+     * Avanza la simulación un tick (doc 02 §8, orden fijo: héroes y sus
+     * temporizadores, luego proyectiles; guardias, trampas, recolección y
+     * victoria se añaden en las siguientes fases manteniendo el orden).
      *
      * @param dt duración del tick en segundos
      */
     public void tick(float dt) {
+        timeSeconds += dt;
         for (Hero hero : heroes) {
+            hero.tickTimers(dt);
             hero.update(dt, this);
         }
+        for (Projectile projectile : projectiles) {
+            projectile.update(dt, this);
+        }
+        projectiles.removeIf(p -> !p.isAlive());
         tickCount++;
+    }
+
+    /**
+     * Reloj de la partida en segundos acumulados (regla de oro 4: los
+     * cooldowns se miden contra este reloj, no contra el sistema).
+     */
+    public float now() {
+        return timeSeconds;
+    }
+
+    /**
+     * Disparo primario (RF-05): crea un proyectil si la cadencia de la
+     * clase lo permite.
+     *
+     * @param heroId    id del héroe
+     * @param direction dirección del disparo (se normaliza)
+     * @return true si el disparo se lanzó
+     */
+    public boolean shoot(int heroId, Vec2 direction) {
+        if (direction.length() == 0f) {
+            return false;
+        }
+        Hero hero = hero(heroId);
+        if (!hero.isAlive() || !hero.tryBeginAttack(now())) {
+            return false;
+        }
+        spawnProjectile(hero, direction, hero.heroClass().primaryDamage(), 0);
+        return true;
+    }
+
+    /**
+     * Crea un proyectil desde la posición de un héroe (lo usan el disparo
+     * primario y las habilidades).
+     *
+     * @param owner      héroe dueño
+     * @param direction  dirección de vuelo
+     * @param damage     daño por impacto
+     * @param pierceLeft bloques destructibles que puede atravesar
+     * @return el proyectil creado
+     */
+    public Projectile spawnProjectile(Hero owner, Vec2 direction, int damage, int pierceLeft) {
+        Projectile projectile = new Projectile(nextProjectileId++, owner.position(),
+                direction, owner.id(), damage, pierceLeft);
+        projectiles.add(projectile);
+        return projectile;
+    }
+
+    /** @return los proyectiles en vuelo (solo lectura). */
+    public List<Projectile> projectiles() {
+        return List.copyOf(projectiles);
+    }
+
+    /**
+     * Activa la habilidad especial del héroe (RF-06).
+     *
+     * @param heroId id del héroe
+     * @return true si la habilidad se activó
+     */
+    public boolean activateAbility(int heroId) {
+        return hero(heroId).useAbility(this);
     }
 
     /**
@@ -141,8 +217,46 @@ public final class World {
         return out;
     }
 
-    void emitEvent(GameEvent event) {
+    /**
+     * Emite un evento de juego (doc 02 §6). Lo llaman las entidades dentro
+     * del mundo (proyectiles, habilidades) y el propio mundo.
+     */
+    public void emitEvent(GameEvent event) {
         pendingEvents.add(event);
+    }
+
+    /**
+     * Héroe cuyo AABB toca el segmento (x0,y0)→(x1,y1) (colisión por
+     * barrido del proyectil), o {@code null}. Excluye al dueño del
+     * proyectil.
+     */
+    public Hero heroOnSegment(float x0, float y0, float x1, float y1, int excludeId) {
+        for (Hero hero : heroes) {
+            if (hero.id() != excludeId && hero.bounds().intersectsSegment(x0, y0, x1, y1)) {
+                return hero;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Rompe todos los bloques destructibles dentro del rectángulo (los
+     * convierte en piso y emite {@link BlockDestroyed}). Lo usa la
+     * embestida del Tanque para atravesarlos al contacto (RF-06b).
+     */
+    public void breakDestructibleBlocksIn(Rect area) {
+        int minCol = (int) Math.floor(area.x());
+        int maxCol = (int) Math.floor(area.x() + area.width());
+        int minRow = (int) Math.floor(area.y());
+        int maxRow = (int) Math.floor(area.y() + area.height());
+        for (int row = minRow; row <= maxRow; row++) {
+            for (int col = minCol; col <= maxCol; col++) {
+                if (map.inBounds(col, row) && grid[row][col].isDestructible()) {
+                    grid[row][col] = FloorTile.INSTANCE;
+                    emitEvent(new BlockDestroyed(col, row));
+                }
+            }
+        }
     }
 
     /** @return el tile (mutable) de la casilla; lanza si está fuera de la retícula. */
@@ -166,6 +280,129 @@ public final class World {
     /** @return true si una entidad puede ocupar la casilla (fuera de la retícula = muro). */
     public boolean isWalkable(int col, int row) {
         return map.inBounds(col, row) && grid[row][col].isWalkable();
+    }
+
+    /**
+     * Casilla objetivo del muro del Saboteador: la casilla contigua en el eje
+     * principal de la mirada del héroe (decisión 6).
+     */
+    public Vec2 wallTargetCell(Hero hero) {
+        Vec2 f = hero.facing();
+        int dx;
+        int dy;
+        if (Math.abs(f.x()) >= Math.abs(f.y())) {
+            dx = (int) Math.signum(f.x());
+            dy = 0;
+        } else {
+            dx = 0;
+            dy = (int) Math.signum(f.y());
+        }
+        if (dx == 0 && dy == 0) {
+            dx = 1;
+        }
+        return new Vec2((int) Math.floor(hero.position().x()) + dx,
+                (int) Math.floor(hero.position().y()) + dy);
+    }
+
+    /**
+     * Intenta colocar un muro artificial (RF-06c, decisión 6): la celda debe
+     * existir, estar libre y no superar el tope de muros activos; además un
+     * BFS verifica que el mapa siga conectado: cada Spawn hacia el Núcleo y
+     * el Núcleo hacia la Zona de escape de cada jugador. Si algo falla, la
+     * celda queda como estaba y se devuelve {@code false}.
+     *
+     * @param cell celda destino (coordenadas de casilla)
+     * @return true si el muro se colocó
+     */
+    public boolean tryPlaceArtificialWall(Vec2 cell) {
+        int col = (int) Math.floor(cell.x());
+        int row = (int) Math.floor(cell.y());
+        if (!map.inBounds(col, row) || !grid[row][col].isWalkable()) {
+            return false;
+        }
+        if (countArtificialWalls() >= GameConfig.MAX_ARTIFICIAL_WALLS) {
+            return false;
+        }
+        Tile previous = grid[row][col];
+        grid[row][col] = ArtificialWall.INSTANCE;
+        boolean connected = true;
+        for (int player = 1; player <= map.spawnCount() && connected; player++) {
+            connected = connected(map.spawn(player), map.core())
+                    && connectedToZone(map.core(), player);
+        }
+        if (!connected) {
+            grid[row][col] = previous;
+            return false;
+        }
+        return true;
+    }
+
+    /** @return cuántos muros artificiales hay en la retícula. */
+    public int countArtificialWalls() {
+        int count = 0;
+        for (int row = 0; row < grid.length; row++) {
+            for (int col = 0; col < grid[row].length; col++) {
+                if (grid[row][col] instanceof ArtificialWall) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    /**
+     * BFS: ¿se puede caminar de {@code from} a {@code to} por casillas
+     * pisables? (La conectividad del mapa para la validación del muro del
+     * Saboteador; los bloques cuentan como muro.)
+     */
+    public boolean connected(Vec2 from, Vec2 to) {
+        int sx = (int) Math.floor(from.x());
+        int sy = (int) Math.floor(from.y());
+        int tx = (int) Math.floor(to.x());
+        int ty = (int) Math.floor(to.y());
+        if (!map.inBounds(sx, sy) || !map.inBounds(tx, ty)) {
+            return false;
+        }
+        if (sx == tx && sy == ty) {
+            return true;
+        }
+        if (!isWalkable(sx, sy) || !isWalkable(tx, ty)) {
+            return false;
+        }
+        ArrayDeque<Vec2> queue = new ArrayDeque<>();
+        Set<Vec2> seen = new HashSet<>();
+        queue.add(new Vec2(sx, sy));
+        seen.add(new Vec2(sx, sy));
+        int[] dx = {1, -1, 0, 0};
+        int[] dy = {0, 0, 1, -1};
+        while (!queue.isEmpty()) {
+            Vec2 current = queue.poll();
+            for (int k = 0; k < 4; k++) {
+                int nc = (int) current.x() + dx[k];
+                int nr = (int) current.y() + dy[k];
+                if (nc == tx && nr == ty) {
+                    return true;
+                }
+                if (isWalkable(nc, nr) && seen.add(new Vec2(nc, nr))) {
+                    queue.add(new Vec2(nc, nr));
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @param player 1..spawnCount
+     * @return true si el núcleo llega a alguna casilla de la Zona de escape
+     *         del jugador por casillas pisables
+     */
+    private boolean connectedToZone(Vec2 core, int player) {
+        for (Vec2 zoneCell : map.zoneCells(player)) {
+            if (connected(core, zoneCell)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

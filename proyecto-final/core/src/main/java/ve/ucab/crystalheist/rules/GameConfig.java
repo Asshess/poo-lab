@@ -61,6 +61,23 @@ public final class GameConfig {
     public static final float SABOTEUR_FIRE_RATE = 2.5f;
     public static final int SABOTEUR_ABILITY_COOLDOWN_SECONDS = 10;
 
+    // Proyectiles primarios (el enunciado no fija velocidad; balance en playtest)
+    public static final float PROJECTILE_SPEED = 20f;
+    public static final float PROJECTILE_SIZE = 0.18f;
+
+    // Habilidad del Tirador (enunciado §4.2: atraviesa hasta 3 bloques, 30 daño)
+    public static final int PIERCE_DAMAGE = 30;
+    public static final int PIERCE_MAX_BLOCKS = 3;
+
+    // Habilidad del Tanque (enunciado §4.2)
+    public static final float SHIELD_DURATION_SECONDS = 2.5f;
+    public static final int SHIELD_ABSORB = 60;
+    public static final float CHARGE_DURATION_SECONDS = 0.6f;
+    public static final float CHARGE_SPEED_MULT = 2.2f;
+
+    // Habilidad del Saboteador (enunciado §4.2: hasta 3 trampas activas)
+    public static final int MAX_ARTIFICIAL_WALLS = 3;
+
     /**
      * Velocidad efectiva de un héroe con cristales en el inventario:
      * {@code base / (1 + coef * n)}. Con 10 cristales queda al 40 %.

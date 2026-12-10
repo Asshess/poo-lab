@@ -1,15 +1,38 @@
 package ve.ucab.crystalheist.hero;
 
+import ve.ucab.crystalheist.World;
+import ve.ucab.crystalheist.ability.TankShield;
+import ve.ucab.crystalheist.model.Rect;
 import ve.ucab.crystalheist.model.Vec2;
+import ve.ucab.crystalheist.rules.GameConfig;
 
 /**
- * Tanque (RF-06b): la habilidad especial —escudo temporal y embestida— se
- * conecta como {@code SpecialAbility} en la fase 2 de F1. Aquí solo aporta
- * su clase y sus stats (enunciado §4.2).
+ * Tanque (RF-06b): lento y resistente; su habilidad es el escudo temporal
+ * con embestida ({@link TankShield}).
+ *
+ * <p>Durante la embestida, los bloques destructibles que estén en el camino
+ * se rompen al contacto (tarea 1.6): se quitan antes de resolver el
+ * movimiento del tick, de modo que el tanque los atraviesa.</p>
  */
 public final class Tank extends Hero {
 
     public Tank(int id, String name, Vec2 position) {
-        super(id, name, HeroClass.TANK, position);
+        super(id, name, HeroClass.TANK, position, new TankShield());
+    }
+
+    @Override
+    public void update(float dt, World world) {
+        if (isCharging()) {
+            Vec2 direction = moveIntent();
+            if (direction.length() > 0f) {
+                float speed = baseSpeed() * speedMultiplier();
+                Vec2 step = direction.normalized().times(speed * dt);
+                Vec2 target = position().plus(step);
+                float s = GameConfig.HERO_SIZE;
+                Rect probe = new Rect(target.x() - s / 2f, target.y() - s / 2f, s, s);
+                world.breakDestructibleBlocksIn(probe);
+            }
+        }
+        super.update(dt, world);
     }
 }

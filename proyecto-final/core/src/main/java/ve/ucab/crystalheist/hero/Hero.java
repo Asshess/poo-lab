@@ -1,6 +1,9 @@
 package ve.ucab.crystalheist.hero;
 
 import ve.ucab.crystalheist.World;
+import ve.ucab.crystalheist.ability.Cooldown;
+import ve.ucab.crystalheist.ability.SpecialAbility;
+import ve.ucab.crystalheist.event.AbilityUsed;
 import ve.ucab.crystalheist.model.Character;
 import ve.ucab.crystalheist.model.Rect;
 import ve.ucab.crystalheist.model.Vec2;
@@ -8,23 +11,34 @@ import ve.ucab.crystalheist.rules.GameConfig;
 
 /**
  * Héroe controlado por un jugador (RF-04…RF-06): comparte HP, movimiento y
- * colisión con la jerarquía {@link Character} y difiere solo en su clase y,
- * desde la fase 2 de F1, en su {@code SpecialAbility} (Strategy).
+ * colisión con la jerarquía {@link Character} y difiere en su clase y en su
+ * {@link SpecialAbility} (Strategy, RF-06: cada subclase aporta la suya).
  *
  * <p>El movimiento sigue el diseño del doc 02 §8: el {@link World} aplica la
  * intención de movimiento guardada en {@link #moveIntent()} dentro de
- * {@link #update}, con colisión AABB resuelta por eje.</p>
+ * {@link #update}, con colisión AABB resuelta por eje. El disparo primario
+ * y la habilidad especial respetan sus cooldowns, que usan el reloj del
+ * mundo (regla de oro 4).</p>
  */
 public abstract class Hero extends Character {
 
     private final HeroClass heroClass;
     private final String name;
+    private final SpecialAbility ability;
+    private final Cooldown attackCooldown;
+    private final Cooldown abilityCooldown;
     private Vec2 moveIntent = Vec2.ZERO;
+    private Vec2 facing = new Vec2(1f, 0f);
+    private float chargeSecondsLeft;
 
-    protected Hero(int id, String name, HeroClass heroClass, Vec2 position) {
+    protected Hero(int id, String name, HeroClass heroClass, Vec2 position,
+            SpecialAbility ability) {
         super(id, position, heroClass.maxHp(), heroClass.baseSpeed());
         this.heroClass = heroClass;
         this.name = name;
+        this.ability = ability;
+        this.attackCooldown = new Cooldown(1f / heroClass.fireRate());
+        this.abilityCooldown = new Cooldown(heroClass.abilityCooldownSeconds());
     }
 
     /** @return la clase del héroe (Tirador, Tanque o Saboteador). */
@@ -38,9 +52,19 @@ public abstract class Hero extends Character {
     }
 
     /**
+     * Dirección a la que mira el héroe: el último movimiento no nulo,
+     * normalizado. Es la dirección del disparo y del objetivo de la
+     * habilidad si el jugador no la elige explícitamente.
+     */
+    public Vec2 facing() {
+        return facing;
+    }
+
+    /**
      * Dirección de movimiento pedida por el jugador, sin normalizar: el
      * {@link World} la normaliza para que la diagonal no sea más rápida que
-     * el cardinal (tarea 1.4).
+     * el cardinal (tarea 1.4). Un movimiento no nulo también actualiza la
+     * mirada.
      */
     public Vec2 moveIntent() {
         return moveIntent;
@@ -52,12 +76,92 @@ public abstract class Hero extends Character {
      */
     public void setMoveIntent(Vec2 direction) {
         this.moveIntent = direction;
+        if (direction.length() > 0f) {
+            facing = direction.normalized();
+        }
+    }
+
+    /**
+     * Multiplicador de velocidad por embestida activa (1 sin embestida;
+     * {@link GameConfig#CHARGE_SPEED_MULT} durante la del Tanque).
+     */
+    public float speedMultiplier() {
+        return isCharging() ? GameConfig.CHARGE_SPEED_MULT : 1f;
+    }
+
+    /** @return true si la embestida sigue activa. */
+    public boolean isCharging() {
+        return chargeSecondsLeft > 0f;
+    }
+
+    /**
+     * Inicia la embestida (la habilidad del Tanque).
+     *
+     * @param seconds duración en segundos
+     */
+    public void setCharge(float seconds) {
+        this.chargeSecondsLeft = seconds;
+    }
+
+    /**
+     * Cooldown del disparo primario (el HUD lo dibuja con
+     * {@link #attackCooldown()}).
+     */
+    public Cooldown attackCooldown() {
+        return attackCooldown;
+    }
+
+    /**
+     * Cooldown de la habilidad especial.
+     */
+    public Cooldown abilityCooldown() {
+        return abilityCooldown;
+    }
+
+    /**
+     * Reserva la cadencia del disparo primario si permite el cooldown.
+     *
+     * @param now tiempo actual del mundo en segundos
+     * @return true si el disparo está permitido
+     */
+    public boolean tryBeginAttack(float now) {
+        if (!attackCooldown.isReady(now)) {
+            return false;
+        }
+        attackCooldown.start(now);
+        return true;
+    }
+
+    /**
+     * Activa la habilidad especial (Strategy) si el cooldown venció. El
+     * cooldown se consume al intentar, incluso si la estrategia se rechaza
+     * (por ejemplo, un muro del Saboteador que desconecta el mapa).
+     *
+     * @param world el mundo
+     * @return true si la habilidad se activó
+     */
+    public boolean useAbility(World world) {
+        if (!isAlive() || !abilityCooldown.isReady(world.now())) {
+            return false;
+        }
+        abilityCooldown.start(world.now());
+        boolean ok = ability.activate(this, world);
+        if (ok) {
+            world.emitEvent(new AbilityUsed(id(), ability.type()));
+        }
+        return ok;
     }
 
     @Override
     public Rect bounds() {
         float s = GameConfig.HERO_SIZE;
         return new Rect(position().x() - s / 2f, position().y() - s / 2f, s, s);
+    }
+
+    @Override
+    public void tickTimers(float dt) {
+        super.tickTimers(dt);
+        chargeSecondsLeft = Math.max(0f, chargeSecondsLeft - dt);
     }
 
     @Override
@@ -70,8 +174,9 @@ public abstract class Hero extends Character {
             setVelocity(Vec2.ZERO);
             return;
         }
-        Vec2 step = direction.normalized().times(baseSpeed() * dt);
+        float speed = baseSpeed() * speedMultiplier();
+        Vec2 step = direction.normalized().times(speed * dt);
         setPosition(world.resolveMovement(position(), step));
-        setVelocity(direction.normalized().times(baseSpeed()));
+        setVelocity(direction.normalized().times(speed));
     }
 }

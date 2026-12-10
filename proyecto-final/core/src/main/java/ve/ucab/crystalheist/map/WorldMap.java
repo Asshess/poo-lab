@@ -119,6 +119,11 @@ public final class WorldMap {
         return crateCount;
     }
 
+    /** Número de spawns del mapa (3 en los mapas de la partida). */
+    public int spawnCount() {
+        return spawns.length;
+    }
+
     /**
      * @return true si una entidad puede ocupar la casilla
      *         (no muro ni bloque)
