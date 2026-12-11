@@ -1,0 +1,99 @@
+@startuml
+title Empresa - Tortas — Facturación (Adapter + Command)
+
+' ============================================================
+' Patrón Adapter: interfaz común para pasarelas incompatibles
+' ============================================================
+interface ProcesadorPago <<Target>> {
+  + procesarPago(monto: double): boolean
+}
+
+class TransferenciaBancariaAdapter {
+  - apiBanco: ApiBanco
+  - cuentaOrigen: String
+  - nroReferencia: String
+  + TransferenciaBancariaAdapter(cuentaOrigen: String)
+  + procesarPago(monto: double): boolean
+}
+
+class PayPalAdapter {
+  - sdkPayPal: PayPalSDK
+  - correoCliente: String
+  + PayPalAdapter(correoCliente: String)
+  + procesarPago(monto: double): boolean
+}
+
+class EfectivoProcesador {
+  + procesarPago(monto: double): boolean
+}
+
+class ApiBanco <<Adaptee>> {
+  + realizarTransferencia(cuentaOrigen: String, nroReferencia: String, monto: double): boolean
+}
+
+class PayPalSDK <<Adaptee>> {
+  + efectuarPago(correoCliente: String, monto: double): boolean
+}
+
+' ============================================================
+' Patrón Command: cada pago es un objeto ejecutable, encolable
+' y auditable de forma independiente
+' ============================================================
+interface ComandoPago <<Command>> {
+  + ejecutar(): void
+  + getDescripcion(): String
+  + getEstado(): EstadoPago
+}
+
+enum EstadoPago {
+  PENDIENTE
+  EJECUTADO
+  FALLIDO
+}
+
+class PagoCommand {
+  - procesador: ProcesadorPago
+  - monto: double
+  - idTransaccion: String
+  - estado: EstadoPago
+  + PagoCommand(procesador: ProcesadorPago, monto: double, idTransaccion: String)
+  + ejecutar(): void
+  + getDescripcion(): String
+  + getEstado(): EstadoPago
+}
+
+class ColaPagos <<Invoker>> {
+  - pendientes: Queue<ComandoPago>
+  - libroContable: LibroContable
+  + encolar(comando: ComandoPago): void
+  + procesarSiguiente(): void
+  + procesarTodos(): void
+}
+
+class LibroContable {
+  - transacciones: List<ComandoPago>
+  + registrar(comando: ComandoPago): void
+  + listarTransacciones(): List<ComandoPago>
+}
+
+class Cliente {
+  + main(args: String[]): void
+}
+
+' Relaciones — Adapter
+TransferenciaBancariaAdapter ..|> ProcesadorPago
+PayPalAdapter ..|> ProcesadorPago
+EfectivoProcesador ..|> ProcesadorPago
+TransferenciaBancariaAdapter --> ApiBanco : adapta
+PayPalAdapter --> PayPalSDK : adapta
+
+' Relaciones — Command
+PagoCommand ..|> ComandoPago
+PagoCommand --> ProcesadorPago : receiver
+ColaPagos o--> ComandoPago : encola
+ColaPagos --> LibroContable : registra
+LibroContable o--> ComandoPago : historial
+
+Cliente --> ColaPagos : usa
+Cliente --> PagoCommand : crea
+@enduml
