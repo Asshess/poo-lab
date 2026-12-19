@@ -1,8 +1,5 @@
 package safehome;
 
-/**
- * Luz controlable por el sistema.
- */
 public class Luz extends Dispositivo {
 
     private boolean encendida;
@@ -29,7 +26,7 @@ public class Luz extends Dispositivo {
             return;
         }
         this.encendida = nuevoEstado;
-        notificarCambio(encendida ? "ENCENDIDA" : "APAGADA");
+        notificarCambio(encendida ? "encendida" : "apagada");
     }
 
     public boolean isEncendida() {

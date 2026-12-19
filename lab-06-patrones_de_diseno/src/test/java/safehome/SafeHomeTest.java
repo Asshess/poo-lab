@@ -22,8 +22,8 @@ class SafeHomeTest {
         if (cerebro.getUltimaOperacionEfectuada() != null) {
             cerebro.deshacerUltimaOperacion();
         }
-        principal = new TerminalUsuario("Principal");
-        secundaria = new TerminalUsuario("Secundaria");
+        principal = new TerminalUsuario("principal");
+        secundaria = new TerminalUsuario("secundaria");
         cerebro.conectarTerminalPrincipal(principal);
         cerebro.conectarTerminalSecundaria(secundaria);
     }
@@ -54,7 +54,7 @@ class SafeHomeTest {
 
         cerebro.deshacerUltimaOperacion();
 
-        assertTrue(luz.isEncendida(), "La luz no debe cambiar: ya no es la última orden");
+        assertTrue(luz.isEncendida(), "la luz no debe cambiar: ya no es la ultima orden");
         assertEquals(22, termostato.getTemperatura());
         assertNull(cerebro.getUltimaOperacionEfectuada());
     }
@@ -65,8 +65,8 @@ class SafeHomeTest {
 
         cerebro.ejecutarOrden(new BloquearPuertaOrden(puerta));
 
-        assertEquals("Dispositivo puerta-principal -> BLOQUEADA", principal.getUltimaAlerta());
-        assertEquals("Dispositivo puerta-principal -> BLOQUEADA", secundaria.getUltimaAlerta());
+        assertEquals("dispositivo puerta-principal -> bloqueada", principal.getUltimaAlerta());
+        assertEquals("dispositivo puerta-principal -> bloqueada", secundaria.getUltimaAlerta());
     }
 
     @Test
@@ -77,8 +77,8 @@ class SafeHomeTest {
         cerebro.deshacerUltimaOperacion();
 
         assertFalse(puerta.isBloqueada());
-        assertEquals("Dispositivo puerta-principal -> DESBLOQUEADA", principal.getUltimaAlerta());
-        assertEquals("Dispositivo puerta-principal -> DESBLOQUEADA", secundaria.getUltimaAlerta());
+        assertEquals("dispositivo puerta-principal -> desbloqueada", principal.getUltimaAlerta());
+        assertEquals("dispositivo puerta-principal -> desbloqueada", secundaria.getUltimaAlerta());
     }
 
     @Test

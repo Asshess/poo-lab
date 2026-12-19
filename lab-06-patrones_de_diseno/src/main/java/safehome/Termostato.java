@@ -1,8 +1,5 @@
 package safehome;
 
-/**
- * Termostato controlable por el sistema.
- */
 public class Termostato extends Dispositivo {
 
     private int temperatura;
@@ -21,7 +18,7 @@ public class Termostato extends Dispositivo {
             return;
         }
         this.temperatura = nuevaTemperatura;
-        notificarCambio(temperatura + "°C");
+        notificarCambio(temperatura + " c");
     }
 
     public int getTemperatura() {

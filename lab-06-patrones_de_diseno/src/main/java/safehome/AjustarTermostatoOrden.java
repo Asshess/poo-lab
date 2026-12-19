@@ -9,7 +9,7 @@ public class AjustarTermostatoOrden implements Orden {
 
     public AjustarTermostatoOrden(Termostato termostato, int temperaturaObjetivo) {
         if (termostato == null) {
-            throw new IllegalArgumentException("El termostato es obligatorio");
+            throw new IllegalArgumentException("el termostato es obligatorio");
         }
         this.termostato = termostato;
         this.temperaturaObjetivo = temperaturaObjetivo;
@@ -18,7 +18,7 @@ public class AjustarTermostatoOrden implements Orden {
     @Override
     public void ejecutar() {
         if (ejecutada) {
-            throw new IllegalStateException("La orden ya fue ejecutada");
+            throw new IllegalStateException("la orden ya fue ejecutada");
         }
         temperaturaAnterior = termostato.getTemperatura();
         termostato.ajustarTemperatura(temperaturaObjetivo);
@@ -28,7 +28,7 @@ public class AjustarTermostatoOrden implements Orden {
     @Override
     public void deshacer() {
         if (!ejecutada) {
-            throw new IllegalStateException("La orden no ha sido ejecutada");
+            throw new IllegalStateException("la orden no ha sido ejecutada");
         }
         termostato.ajustarTemperatura(temperaturaAnterior);
         ejecutada = false;
@@ -36,6 +36,6 @@ public class AjustarTermostatoOrden implements Orden {
 
     @Override
     public String getDescripcion() {
-        return "Ajustar termostato " + termostato.getId() + " a " + temperaturaObjetivo + "°C";
+        return "ajustar termostato " + termostato.getId() + " a " + temperaturaObjetivo + " c";
     }
 }

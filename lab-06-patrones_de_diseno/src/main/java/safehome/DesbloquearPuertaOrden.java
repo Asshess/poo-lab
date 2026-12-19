@@ -8,7 +8,7 @@ public class DesbloquearPuertaOrden implements Orden {
 
     public DesbloquearPuertaOrden(Cerradura cerradura) {
         if (cerradura == null) {
-            throw new IllegalArgumentException("La cerradura es obligatoria");
+            throw new IllegalArgumentException("la cerradura es obligatoria");
         }
         this.cerradura = cerradura;
     }
@@ -16,7 +16,7 @@ public class DesbloquearPuertaOrden implements Orden {
     @Override
     public void ejecutar() {
         if (ejecutada) {
-            throw new IllegalStateException("La orden ya fue ejecutada");
+            throw new IllegalStateException("la orden ya fue ejecutada");
         }
         estadoAnterior = cerradura.isBloqueada();
         cerradura.desbloquear();
@@ -26,7 +26,7 @@ public class DesbloquearPuertaOrden implements Orden {
     @Override
     public void deshacer() {
         if (!ejecutada) {
-            throw new IllegalStateException("La orden no ha sido ejecutada");
+            throw new IllegalStateException("la orden no ha sido ejecutada");
         }
         cerradura.establecerBloqueada(estadoAnterior);
         ejecutada = false;
@@ -34,6 +34,6 @@ public class DesbloquearPuertaOrden implements Orden {
 
     @Override
     public String getDescripcion() {
-        return "Desbloquear puerta " + cerradura.getId();
+        return "desbloquear puerta " + cerradura.getId();
     }
 }

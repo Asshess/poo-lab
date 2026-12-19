@@ -1,32 +1,39 @@
-# Lab 06 — Patrones de Diseño: SafeHome
+# lab 06 - patrones de diseno: safehome
 
-Sistema de control para casas inteligentes que aplica los patrones **Singleton**, **Command** y **Observer** sin usar colecciones ni arreglos, respetando la restricción de memoria de 8 bits.
+sistema de control para casas inteligentes con los patrones singleton, command y observer. no usa colecciones ni arreglos.
 
-## Patrones
+## patrones
 
-| Patrón | Participantes | Requerimiento cubierto |
+| patron | clases | que cubre |
 |---|---|---|
-| Singleton | `CerebroHogar.conectarConNodoMaestro()` | Un único nodo maestro, sin duplicados. |
-| Command | `Orden`, órdenes concretas, `CerebroHogar` como invocador | Cada acción es un objeto independiente y solo se recuerda `ultimaOperacionEfectuada`, con deshacer de un nivel. |
-| Observer | `ObservadorTerminal`, `TerminalUsuario`, `CerebroHogar` como sujeto | `terminalPrincipal` y `terminalSecundaria` reciben automáticamente `recibirAlertaBinaria()` al cambiar un dispositivo. |
+| singleton | CerebroHogar, conectarConNodoMaestro() | una sola instancia central |
+| command | Orden, ordenes concretas, CerebroHogar | cada accion es un objeto y solo se recuerda ultimaOperacionEfectuada |
+| observer | ObservadorTerminal, TerminalUsuario, CerebroHogar | terminalPrincipal y terminalSecundaria reciben recibirAlertaBinaria() |
 
-La justificación completa está en [`docs/justificacion.md`](docs/justificacion.md) y el diagrama de clases en [`docs/diagrama_clases.puml`](docs/diagrama_clases.puml).
+la justificacion esta en [docs/justificacion.md](docs/justificacion.md) y el diagrama en [docs/diagrama_clases.puml](docs/diagrama_clases.puml).
 
-## Cómo ejecutar
+## ejecutar con ant
 
-Requiere JDK 27 y Maven 3.10+.
+requiere jdk 27 y ant 1.10+.
+
+```bash
+ant compile
+ant run
+```
+
+tambien se puede probar con maven:
 
 ```bash
 mvn verify
-mvn -q compile exec:java -Dexec.mainClass="safehome.Main"
 ```
 
-## Estructura
+## estructura
 
 ```text
 lab-06-patrones_de_diseno/
 ├── 04_LabPatronesDiseño.pdf
 ├── README.md
+├── build.xml
 ├── pom.xml
 ├── docs/
 │   ├── justificacion.md
@@ -36,7 +43,7 @@ lab-06-patrones_de_diseno/
     └── test/java/safehome/
 ```
 
-## Integrantes
+## integrantes
 
-- Alessandro Pérez — 31.831.783
-- Jade Salazar — 31.781.793
+- alessandro perez - 31.831.783
+- jade salazar - 31.781.793

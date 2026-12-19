@@ -8,7 +8,7 @@ public class ApagarLuzOrden implements Orden {
 
     public ApagarLuzOrden(Luz luz) {
         if (luz == null) {
-            throw new IllegalArgumentException("La luz es obligatoria");
+            throw new IllegalArgumentException("la luz es obligatoria");
         }
         this.luz = luz;
     }
@@ -16,7 +16,7 @@ public class ApagarLuzOrden implements Orden {
     @Override
     public void ejecutar() {
         if (ejecutada) {
-            throw new IllegalStateException("La orden ya fue ejecutada");
+            throw new IllegalStateException("la orden ya fue ejecutada");
         }
         estadoAnterior = luz.isEncendida();
         luz.apagar();
@@ -26,7 +26,7 @@ public class ApagarLuzOrden implements Orden {
     @Override
     public void deshacer() {
         if (!ejecutada) {
-            throw new IllegalStateException("La orden no ha sido ejecutada");
+            throw new IllegalStateException("la orden no ha sido ejecutada");
         }
         luz.establecerEstado(estadoAnterior);
         ejecutada = false;
@@ -34,6 +34,6 @@ public class ApagarLuzOrden implements Orden {
 
     @Override
     public String getDescripcion() {
-        return "Apagar luz " + luz.getId();
+        return "apagar luz " + luz.getId();
     }
 }

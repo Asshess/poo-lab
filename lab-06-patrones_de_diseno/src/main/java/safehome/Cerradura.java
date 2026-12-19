@@ -1,8 +1,5 @@
 package safehome;
 
-/**
- * Cerradura de puerta controlable por el sistema.
- */
 public class Cerradura extends Dispositivo {
 
     private boolean bloqueada;
@@ -29,7 +26,7 @@ public class Cerradura extends Dispositivo {
             return;
         }
         this.bloqueada = nueva;
-        notificarCambio(bloqueada ? "BLOQUEADA" : "DESBLOQUEADA");
+        notificarCambio(bloqueada ? "bloqueada" : "desbloqueada");
     }
 
     public boolean isBloqueada() {

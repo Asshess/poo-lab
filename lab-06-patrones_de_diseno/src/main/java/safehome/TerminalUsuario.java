@@ -1,8 +1,5 @@
 package safehome;
 
-/**
- * Terminal de usuario que recibe las alertas del CerebroHogar.
- */
 public class TerminalUsuario implements ObservadorTerminal {
 
     private final String nombre;
@@ -10,7 +7,7 @@ public class TerminalUsuario implements ObservadorTerminal {
 
     public TerminalUsuario(String nombre) {
         if (nombre == null || nombre.isBlank()) {
-            throw new IllegalArgumentException("El nombre de la terminal es obligatorio");
+            throw new IllegalArgumentException("el nombre de la terminal es obligatorio");
         }
         this.nombre = nombre;
     }
@@ -18,7 +15,7 @@ public class TerminalUsuario implements ObservadorTerminal {
     @Override
     public void recibirAlertaBinaria(String mensaje) {
         this.ultimaAlerta = mensaje;
-        System.out.println("[Terminal " + nombre + "] Alerta binaria: " + mensaje);
+        System.out.println("[terminal " + nombre + "] alerta binaria: " + mensaje);
     }
 
     public String getNombre() {
