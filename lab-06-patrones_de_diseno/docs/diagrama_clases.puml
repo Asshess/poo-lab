@@ -1,0 +1,180 @@
+@startuml
+title SafeHome — Sistema de control (Singleton + Command + Observer)
+
+' ============================================================
+' Patrón Singleton
+' ============================================================
+class CerebroHogar <<Singleton, Invoker, Subject>> {
+  - {static} instancia: CerebroHogar
+  - ultimaOperacionEfectuada: Orden
+  - terminalPrincipal: ObservadorTerminal
+  - terminalSecundaria: ObservadorTerminal
+  - CerebroHogar()
+  + {static} conectarConNodoMaestro(): CerebroHogar
+  + conectarTerminalPrincipal(terminal: ObservadorTerminal): void
+  + conectarTerminalSecundaria(terminal: ObservadorTerminal): void
+  + getTerminalPrincipal(): ObservadorTerminal
+  + getTerminalSecundaria(): ObservadorTerminal
+  + ejecutarOrden(orden: Orden): void
+  + deshacerUltimaOperacion(): void
+  + getUltimaOperacionEfectuada(): Orden
+  + notificarCambio(mensaje: String): void
+}
+
+' ============================================================
+' Patrón Command
+' ============================================================
+interface Orden <<Command>> {
+  + ejecutar(): void
+  + deshacer(): void
+  + getDescripcion(): String
+}
+
+class EncenderLuzOrden {
+  - luz: Luz
+  - estadoAnterior: boolean
+  - ejecutada: boolean
+  + EncenderLuzOrden(luz: Luz)
+  + ejecutar(): void
+  + deshacer(): void
+  + getDescripcion(): String
+}
+
+class ApagarLuzOrden {
+  - luz: Luz
+  - estadoAnterior: boolean
+  - ejecutada: boolean
+  + ApagarLuzOrden(luz: Luz)
+  + ejecutar(): void
+  + deshacer(): void
+  + getDescripcion(): String
+}
+
+class AjustarTermostatoOrden {
+  - termostato: Termostato
+  - temperaturaObjetivo: int
+  - temperaturaAnterior: int
+  - ejecutada: boolean
+  + AjustarTermostatoOrden(termostato: Termostato, temperaturaObjetivo: int)
+  + ejecutar(): void
+  + deshacer(): void
+  + getDescripcion(): String
+}
+
+class BloquearPuertaOrden {
+  - cerradura: Cerradura
+  - estadoAnterior: boolean
+  - ejecutada: boolean
+  + BloquearPuertaOrden(cerradura: Cerradura)
+  + ejecutar(): void
+  + deshacer(): void
+  + getDescripcion(): String
+}
+
+class DesbloquearPuertaOrden {
+  - cerradura: Cerradura
+  - estadoAnterior: boolean
+  - ejecutada: boolean
+  + DesbloquearPuertaOrden(cerradura: Cerradura)
+  + ejecutar(): void
+  + deshacer(): void
+  + getDescripcion(): String
+}
+
+' ============================================================
+' Receptores (dispositivos)
+' ============================================================
+abstract class Dispositivo {
+  - id: String
+  - cerebro: CerebroHogar
+  # Dispositivo(id: String, cerebro: CerebroHogar)
+  + getId(): String
+  # notificarCambio(estado: String): void
+}
+
+class Luz {
+  - encendida: boolean
+  + Luz(id: String, cerebro: CerebroHogar)
+  + Luz(id: String, cerebro: CerebroHogar, encendidaInicial: boolean)
+  + encender(): void
+  + apagar(): void
+  + establecerEstado(nuevoEstado: boolean): void
+  + isEncendida(): boolean
+}
+
+class Termostato {
+  - temperatura: int
+  + Termostato(id: String, cerebro: CerebroHogar)
+  + Termostato(id: String, cerebro: CerebroHogar, temperaturaInicial: int)
+  + ajustarTemperatura(nuevaTemperatura: int): void
+  + getTemperatura(): int
+}
+
+class Cerradura {
+  - bloqueada: boolean
+  + Cerradura(id: String, cerebro: CerebroHogar)
+  + Cerradura(id: String, cerebro: CerebroHogar, bloqueadaInicial: boolean)
+  + bloquear(): void
+  + desbloquear(): void
+  + establecerBloqueada(nueva: boolean): void
+  + isBloqueada(): boolean
+}
+
+' ============================================================
+' Patrón Observer
+' ============================================================
+interface ObservadorTerminal <<Observer>> {
+  + recibirAlertaBinaria(mensaje: String): void
+}
+
+class TerminalUsuario <<ConcreteObserver>> {
+  - nombre: String
+  - ultimaAlerta: String
+  + TerminalUsuario(nombre: String)
+  + recibirAlertaBinaria(mensaje: String): void
+  + getNombre(): String
+  + getUltimaAlerta(): String
+}
+
+' ============================================================
+' Cliente de demostración
+' ============================================================
+class Main {
+  + {static} main(args: String[]): void
+}
+
+' Relaciones — Singleton
+CerebroHogar --> CerebroHogar : instancia única
+CerebroHogar --> Orden : ultimaOperacionEfectuada
+
+' Relaciones — Command
+Orden <|.. EncenderLuzOrden
+Orden <|.. ApagarLuzOrden
+Orden <|.. AjustarTermostatoOrden
+Orden <|.. BloquearPuertaOrden
+Orden <|.. DesbloquearPuertaOrden
+EncenderLuzOrden --> Luz : receptor
+ApagarLuzOrden --> Luz : receptor
+AjustarTermostatoOrden --> Termostato : receptor
+BloquearPuertaOrden --> Cerradura : receptor
+DesbloquearPuertaOrden --> Cerradura : receptor
+
+' Relaciones — Dispositivos
+Dispositivo <|-- Luz
+Dispositivo <|-- Termostato
+Dispositivo <|-- Cerradura
+Dispositivo --> CerebroHogar : notifica cambios
+
+' Relaciones — Observer
+ObservadorTerminal <|.. TerminalUsuario
+CerebroHogar --> ObservadorTerminal : terminalPrincipal
+CerebroHogar --> ObservadorTerminal : terminalSecundaria
+
+' Relaciones — Cliente
+Main --> CerebroHogar : usa
+Main --> TerminalUsuario : crea
+Main --> Luz : crea
+Main --> Termostato : crea
+Main --> Cerradura : crea
+Main --> Orden : crea
+@enduml
