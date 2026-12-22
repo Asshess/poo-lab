@@ -119,9 +119,18 @@ public final class WorldMap {
         return crateCount;
     }
 
-    /** Número de spawns del mapa (3 en los mapas de la partida). */
+    /**
+     * @return cuántos spawns tiene el mapa (los mapas de la partida tienen
+     *         3; un mapa de prueba puede tener menos)
+     */
     public int spawnCount() {
-        return spawns.length;
+        int count = 0;
+        for (Vec2 spawn : spawns) {
+            if (spawn != null) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /**

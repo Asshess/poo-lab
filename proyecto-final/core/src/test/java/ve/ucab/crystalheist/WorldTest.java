@@ -1,6 +1,7 @@
 package ve.ucab.crystalheist;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,6 +33,18 @@ class WorldTest {
             #.....#
             #.....#
             #######
+            """;
+
+    /**
+     * Sala 8x5 con un único spawn (P1) y sin zonas: la izquierda (col 1-2)
+     * y la derecha (cols 4-6) solo se comunican por la puerta (3,2).
+     */
+    private static final String MAPA_UN_JUGADOR = """
+            ########
+            ##.#.C.#
+            #.a....#
+            ##.#...#
+            ########
             """;
 
     private static final float DT = 1f / 30f;
@@ -151,5 +164,37 @@ class WorldTest {
                 "placeTile debe cambiar la retícula del World");
         assertTrue(map.tileAt(col, row) instanceof FloorTile,
                 "el WorldMap cargado no debe mutar con la retícula del World");
+    }
+
+    // Corrección (21/12): los mapas de prueba pueden tener menos de 3
+    // spawns; la validación del muro llamaba a spawn(2) == null y caía en
+    // NPE. spawnCount cuenta los spawns existentes y la validación salta
+    // a los ausentes (una zona vacía no puede cortarse: true vacío).
+
+    @Test
+    void unMapaConUnSoloSpawnReportaUnSpawn() throws Exception {
+        WorldMap mapa = MapLoader.load(new StringReader(MAPA_UN_JUGADOR));
+        assertEquals(1, mapa.spawnCount(),
+                "spawnCount debe contar los spawns existentes, no la capacidad del arreglo");
+    }
+
+    @Test
+    void colocarMuroEnUnMapaDeUnJugadorNoRompeLaValidacion() throws Exception {
+        World mundo = new World(
+                MapLoader.load(new StringReader(MAPA_UN_JUGADOR)), new Random(42));
+        assertTrue(mundo.tryPlaceArtificialWall(new Vec2(6, 1)),
+                "un muro en piso libre que no corta la puerta hacia el núcleo es válido");
+        assertEquals(1, mundo.countArtificialWalls());
+    }
+
+    @Test
+    void unMuroQueCortaElPasoHaciaElNucleoSeRechaza() throws Exception {
+        World mundo = new World(
+                MapLoader.load(new StringReader(MAPA_UN_JUGADOR)), new Random(42));
+        assertFalse(mundo.tryPlaceArtificialWall(new Vec2(3, 2)),
+                "tapar la única puerta hacia el núcleo debe rechazar el muro");
+        assertEquals(0, mundo.countArtificialWalls());
+        assertTrue(mundo.tileAt(3, 2) instanceof FloorTile,
+                "el muro rechazado no debe quedar en la retícula");
     }
 }

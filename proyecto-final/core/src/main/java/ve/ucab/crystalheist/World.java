@@ -326,8 +326,12 @@ public final class World {
         Tile previous = grid[row][col];
         grid[row][col] = ArtificialWall.INSTANCE;
         boolean connected = true;
-        for (int player = 1; player <= map.spawnCount() && connected; player++) {
-            connected = connected(map.spawn(player), map.core())
+        for (int player = 1; player <= 3 && connected; player++) {
+            Vec2 spawn = map.spawn(player);
+            if (spawn == null) {
+                continue; // el mapa no tiene este jugador
+            }
+            connected = connected(spawn, map.core())
                     && connectedToZone(map.core(), player);
         }
         if (!connected) {
@@ -392,12 +396,17 @@ public final class World {
     }
 
     /**
-     * @param player 1..spawnCount
+     * @param player 1..3
      * @return true si el núcleo llega a alguna casilla de la Zona de escape
-     *         del jugador por casillas pisables
+     *         del jugador por casillas pisables (un jugador sin zona no
+     *         puede quedar cortado, por lo que devuelve true)
      */
     private boolean connectedToZone(Vec2 core, int player) {
-        for (Vec2 zoneCell : map.zoneCells(player)) {
+        List<Vec2> zone = map.zoneCells(player);
+        if (zone.isEmpty()) {
+            return true;
+        }
+        for (Vec2 zoneCell : zone) {
             if (connected(core, zoneCell)) {
                 return true;
             }
