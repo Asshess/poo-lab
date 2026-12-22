@@ -68,4 +68,31 @@
     <Bug pattern="EI_EXPOSE_REP" />
   </Match>
 
+  <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2 en MatchSession (campo World).
+       Decisión: el World es la simulación VIVA de la partida: el Room la
+       pasa al constructor para que MatchSession la avance, y el GameLoop
+       la consulta para leer tickCount(). Copiar World por partida no es
+       viable (es el estado, no un valor), igual que en World.random (arriba)
+       y LocalSession.world(). Por la regla de hilos (doc 04 §3, "un hilo
+       por sala") el acceso es single-threaded: nadie más la toca. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.server.MatchSession" />
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP" />
+      <Bug pattern="EI_EXPOSE_REP2" />
+    </Or>
+  </Match>
+
+  <!-- AT_NONATOMIC_64BIT_PRIMITIVE en Room.countdownStartedAt.
+       Decisión: el campo lo escribe solo el hilo de la sala (handleReady)
+       y lo lee solo ese mismo hilo (runOnce); stop() no lo toca. Por la
+       regla de hilos (doc 04 §3, "un hilo por sala") el acceso es
+       single-threaded, así que la falta de atomicidad de una escritura de
+       64 bits no importa. Hacerlo volatile solo añadiría barreras de
+       memoria sin cambiar el comportamiento. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.server.Room" />
+    <Bug pattern="AT_NONATOMIC_64BIT_PRIMITIVE" />
+  </Match>
+
 </FindBugsFilter>
