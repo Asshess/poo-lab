@@ -1,0 +1,406 @@
+package ve.ucab.crystalheist.net;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.UTFDataFormatException;
+import java.util.ArrayList;
+import java.util.List;
+import ve.ucab.crystalheist.ability.AbilityType;
+import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.model.Direction;
+
+/**
+ * Codificación del protocolo binario (doc 04 §4): cada mensaje viaja como
+ * {@code [int longitud][byte tipo][payload]}, donde la longitud es el número
+ * de bytes que siguen (el byte de tipo más el payload).
+ *
+ * <p>Se usa {@link DataOutputStream}/{@link DataInputStream} (prohibido
+ * {@link java.io.ObjectOutputStream}); el tope por mensaje es
+ * {@link Protocol#MAX_MESSAGE_BYTES}. Un tipo desconocido, una longitud
+ * inválida o un payload truncado lanzan {@link ProtocolException}.</p>
+ */
+public final class MessageCodec {
+
+    /** Código de enum ausente (clase u opción no elegida). */
+    private static final int ENUM_ABSENT = 0xFF;
+
+    private MessageCodec() {
+    }
+
+    /**
+     * Escribe un mensaje con su prefijo de longitud.
+     *
+     * @param message mensaje a enviar
+     * @param out flujo de salida del socket
+     * @throws IOException si falla el transporte
+     * @throws ProtocolException si el cuerpo excede 64 KB
+     */
+    public static void write(Message message, DataOutputStream out)
+            throws IOException, ProtocolException {
+        byte[] body = encodeBody(message);
+        if (body.length > Protocol.MAX_MESSAGE_BYTES) {
+            throw new ProtocolException("mensaje de " + body.length + " bytes excede el límite de "
+                    + Protocol.MAX_MESSAGE_BYTES);
+        }
+        out.writeInt(body.length);
+        out.write(body);
+    }
+
+    /**
+     * Lee un mensaje completo del flujo.
+     *
+     * @param in flujo de entrada del socket
+     * @return el mensaje, o {@code null} si el flujo terminó ordenadamente
+     *         antes del prefijo (desconexión limpia)
+     * @throws IOException si falla el transporte
+     * @throws ProtocolException si la longitud es inválida, el tipo es
+     *                           desconocido o el payload está truncado
+     */
+    public static Message read(DataInputStream in) throws IOException, ProtocolException {
+        int length;
+        try {
+            length = in.readInt();
+        } catch (EOFException e) {
+            return null;
+        }
+        if (length == 0) {
+            throw new ProtocolException("cuerpo de mensaje vacío (longitud 0)");
+        }
+        if (length < 0 || length > Protocol.MAX_MESSAGE_BYTES) {
+            throw new ProtocolException("longitud inválida: " + length);
+        }
+        byte[] body = new byte[length];
+        try {
+            in.readFully(body);
+        } catch (EOFException e) {
+            throw new ProtocolException("frame truncado: se esperaban " + length + " bytes", e);
+        }
+        return decodeBody(body);
+    }
+
+    // ------------------------------------------------------------------
+    // Codificación
+    // ------------------------------------------------------------------
+
+    private static byte[] encodeBody(Message message) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(64);
+        DataOutputStream d = new DataOutputStream(bos);
+        d.writeByte(message.type().ordinal());
+        switch (message) {
+            case Hello h -> {
+                d.writeInt(h.protocolVersion());
+                d.writeUTF(h.name());
+                d.writeUTF(h.serverPassword());
+            }
+            case HelloAccepted h -> d.writeInt(h.yourId());
+            case RoomJoined r -> {
+                d.writeUTF(r.code());
+                d.writeInt(r.hostId());
+                d.writeByte(r.slot());
+            }
+            case RoomUpdate r -> writeRoomUpdate(r, d);
+            case ChooseClass c -> d.writeByte(c.heroClass().ordinal());
+            case ReadyToggle r -> d.writeBoolean(r.ready());
+            case ConfigureMatch c -> {
+                d.writeByte(c.mapStyle().ordinal());
+                d.writeByte(c.mode().ordinal());
+            }
+            case MatchStart m -> writeMatchStart(m, d);
+            case MoveIntent m -> {
+                d.writeInt(m.mask());
+                d.writeInt(m.sequence());
+            }
+            case ShootIntent s -> d.writeByte(s.direction().ordinal());
+            case AbilityIntent a ->
+                    d.writeByte(a.direction() == null ? ENUM_ABSENT : a.direction().ordinal());
+            case Snapshot s -> writeSnapshot(s, d);
+            case GameEventMsg e -> writeGameEvent(e, d);
+            case MatchEnd m -> writeMatchEnd(m, d);
+            case Ping p -> d.writeLong(p.timestamp());
+            case Pong p -> d.writeLong(p.timestamp());
+            case Leave l -> {
+                // sin payload
+            }
+            case ErrorMsg e -> d.writeByte(e.code().ordinal());
+        }
+        return bos.toByteArray();
+    }
+
+    private static void writeRoomUpdate(RoomUpdate m, DataOutputStream d) throws IOException {
+        d.writeUTF(m.code());
+        d.writeByte(m.players().size());
+        for (RoomUpdate.RoomPlayer p : m.players()) {
+            d.writeInt(p.id());
+            d.writeUTF(p.name());
+            d.writeByte(p.slot());
+            d.writeByte(p.heroClass() == null ? ENUM_ABSENT : p.heroClass().ordinal());
+            d.writeBoolean(p.ready());
+            d.writeBoolean(p.isHost());
+        }
+        d.writeByte(m.mapStyle().ordinal());
+        d.writeByte(m.mode().ordinal());
+        d.writeByte(m.state().ordinal());
+    }
+
+    private static void writeMatchStart(MatchStart m, DataOutputStream d) throws IOException {
+        d.writeLong(m.seed());
+        d.writeByte(m.mapStyle().ordinal());
+        d.writeByte(m.cols());
+        d.writeByte(m.rows());
+        d.write(m.grid());
+        writeCell(m.core(), d);
+        d.writeByte(m.spawns().size());
+        for (MatchStart.Cell c : m.spawns()) {
+            writeCell(c, d);
+        }
+        d.writeByte(m.zonas().size());
+        for (List<MatchStart.Cell> zona : m.zonas()) {
+            d.writeShort(zona.size());
+            for (MatchStart.Cell c : zona) {
+                writeCell(c, d);
+            }
+        }
+        d.writeInt(m.hostId());
+    }
+
+    private static void writeCell(MatchStart.Cell c, DataOutputStream d) throws IOException {
+        d.writeShort(c.col());
+        d.writeShort(c.row());
+    }
+
+    private static void writeSnapshot(Snapshot s, DataOutputStream d) throws IOException {
+        d.writeLong(s.tick());
+        d.writeByte(s.heroes().size());
+        for (Snapshot.SnapshotHero h : s.heroes()) {
+            d.writeInt(h.id());
+            d.writeShort(h.xTenths());
+            d.writeShort(h.yTenths());
+            d.writeShort(h.hp());
+            d.writeBoolean(h.alive());
+            d.writeByte(h.state().ordinal());
+            d.writeByte(h.heroClass().ordinal());
+        }
+        d.writeByte(s.projectiles().size());
+        for (Snapshot.SnapshotProjectile p : s.projectiles()) {
+            d.writeInt(p.id());
+            d.writeShort(p.xTenths());
+            d.writeShort(p.yTenths());
+            d.writeByte(p.direction().ordinal());
+        }
+    }
+
+    private static void writeGameEvent(GameEventMsg e, DataOutputStream d) throws IOException {
+        d.writeByte(e.kind().ordinal());
+        switch (e.kind()) {
+            case HERO_DAMAGED -> {
+                d.writeInt(e.heroId());
+                d.writeInt(e.damage());
+            }
+            case ABILITY_USED -> {
+                d.writeInt(e.heroId());
+                d.writeByte(e.ability().ordinal());
+            }
+            case BLOCK_DESTROYED -> {
+                d.writeShort(e.col());
+                d.writeShort(e.row());
+            }
+            case WALL_REJECTED -> {
+                d.writeInt(e.heroId());
+                d.writeShort(e.col());
+                d.writeShort(e.row());
+            }
+        }
+    }
+
+    private static void writeMatchEnd(MatchEnd m, DataOutputStream d) throws IOException {
+        d.writeInt(m.winnerId());
+        d.writeByte(m.results().size());
+        for (MatchEnd.PlayerResult r : m.results()) {
+            d.writeInt(r.playerId());
+            d.writeInt(r.kills());
+            d.writeInt(r.crystals());
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Decodificación
+    // ------------------------------------------------------------------
+
+    private static Message decodeBody(byte[] body) throws IOException, ProtocolException {
+        DataInputStream d = new DataInputStream(new ByteArrayInputStream(body));
+        int typeCode;
+        try {
+            typeCode = d.readUnsignedByte();
+        } catch (EOFException e) {
+            throw new ProtocolException("cuerpo sin byte de tipo", e);
+        }
+        MessageType type = MessageType.fromCode(typeCode);
+        if (type == null) {
+            throw new ProtocolException("tipo de mensaje desconocido: " + typeCode);
+        }
+        try {
+            return switch (type) {
+                case HELLO -> readHello(d);
+                case CHOOSE_CLASS ->
+                        new ChooseClass(enumAt(HeroClass.class, d.readUnsignedByte(), "clase"));
+                case READY_TOGGLE -> new ReadyToggle(d.readBoolean());
+                case CONFIGURE_MATCH -> new ConfigureMatch(
+                        enumAt(MapStyle.class, d.readUnsignedByte(), "estilo de mapa"),
+                        enumAt(GameMode.class, d.readUnsignedByte(), "modo"));
+                case MOVE_INTENT -> new MoveIntent(d.readInt(), d.readInt());
+                case SHOOT_INTENT -> new ShootIntent(
+                        enumAt(Direction.class, d.readUnsignedByte(), "dirección"));
+                case ABILITY_INTENT -> readAbilityIntent(d);
+                case PING -> new Ping(d.readLong());
+                case LEAVE -> new Leave();
+                case HELLO_ACCEPTED -> new HelloAccepted(d.readInt());
+                case ROOM_JOINED -> new RoomJoined(d.readUTF(), d.readInt(), d.readUnsignedByte());
+                case ROOM_UPDATE -> readRoomUpdate(d);
+                case MATCH_START -> readMatchStart(d);
+                case SNAPSHOT -> readSnapshot(d);
+                case GAME_EVENT -> readGameEvent(d);
+                case MATCH_END -> readMatchEnd(d);
+                case PONG -> new Pong(d.readLong());
+                case ERROR_MSG -> new ErrorMsg(
+                        enumAt(ErrorCode.class, d.readUnsignedByte(), "código de error"));
+            };
+        } catch (EOFException e) {
+            throw new ProtocolException("payload truncado de " + type, e);
+        } catch (UTFDataFormatException e) {
+            throw new ProtocolException("cadena UTF inválida en " + type, e);
+        }
+    }
+
+    private static Hello readHello(DataInputStream d) throws IOException {
+        return new Hello(d.readInt(), d.readUTF(), d.readUTF());
+    }
+
+    private static AbilityIntent readAbilityIntent(DataInputStream d)
+            throws IOException, ProtocolException {
+        int code = d.readUnsignedByte();
+        return code == ENUM_ABSENT ? new AbilityIntent(null)
+                : new AbilityIntent(enumAt(Direction.class, code, "dirección"));
+    }
+
+    private static RoomUpdate readRoomUpdate(DataInputStream d) throws IOException, ProtocolException {
+        String code = d.readUTF();
+        int count = d.readUnsignedByte();
+        List<RoomUpdate.RoomPlayer> players = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int id = d.readInt();
+            String name = d.readUTF();
+            int slot = d.readUnsignedByte();
+            int classCode = d.readUnsignedByte();
+            HeroClass heroClass = classCode == ENUM_ABSENT
+                    ? null : enumAt(HeroClass.class, classCode, "clase");
+            boolean ready = d.readBoolean();
+            boolean isHost = d.readBoolean();
+            players.add(new RoomUpdate.RoomPlayer(id, name, slot, heroClass, ready, isHost));
+        }
+        MapStyle mapStyle = enumAt(MapStyle.class, d.readUnsignedByte(), "estilo de mapa");
+        GameMode mode = enumAt(GameMode.class, d.readUnsignedByte(), "modo");
+        RoomState state = enumAt(RoomState.class, d.readUnsignedByte(), "estado de sala");
+        return new RoomUpdate(code, players, mapStyle, mode, state);
+    }
+
+    private static MatchStart readMatchStart(DataInputStream d)
+            throws IOException, ProtocolException {
+        long seed = d.readLong();
+        MapStyle style = enumAt(MapStyle.class, d.readUnsignedByte(), "estilo de mapa");
+        int cols = d.readUnsignedByte();
+        int rows = d.readUnsignedByte();
+        byte[] grid = new byte[cols * rows];
+        d.readFully(grid);
+        MatchStart.Cell core = readCell(d);
+        int spawnCount = d.readUnsignedByte();
+        List<MatchStart.Cell> spawns = new ArrayList<>(spawnCount);
+        for (int i = 0; i < spawnCount; i++) {
+            spawns.add(readCell(d));
+        }
+        int zoneCount = d.readUnsignedByte();
+        List<List<MatchStart.Cell>> zonas = new ArrayList<>(zoneCount);
+        for (int i = 0; i < zoneCount; i++) {
+            int size = d.readUnsignedShort();
+            List<MatchStart.Cell> zona = new ArrayList<>(size);
+            for (int j = 0; j < size; j++) {
+                zona.add(readCell(d));
+            }
+            zonas.add(zona);
+        }
+        int hostId = d.readInt();
+        return new MatchStart(seed, style, cols, rows, grid, core, spawns, zonas, hostId);
+    }
+
+    private static MatchStart.Cell readCell(DataInputStream d) throws IOException {
+        return new MatchStart.Cell(d.readUnsignedShort(), d.readUnsignedShort());
+    }
+
+    private static Snapshot readSnapshot(DataInputStream d)
+            throws IOException, ProtocolException {
+        long tick = d.readLong();
+        int heroCount = d.readUnsignedByte();
+        List<Snapshot.SnapshotHero> heroes = new ArrayList<>(heroCount);
+        for (int i = 0; i < heroCount; i++) {
+            int id = d.readInt();
+            short x = d.readShort();
+            short y = d.readShort();
+            short hp = d.readShort();
+            boolean alive = d.readBoolean();
+            HeroState state = enumAt(HeroState.class, d.readUnsignedByte(), "estado de héroe");
+            HeroClass heroClass = enumAt(HeroClass.class, d.readUnsignedByte(), "clase");
+            heroes.add(new Snapshot.SnapshotHero(id, x, y, hp, alive, state, heroClass));
+        }
+        int projectileCount = d.readUnsignedByte();
+        List<Snapshot.SnapshotProjectile> projectiles = new ArrayList<>(projectileCount);
+        for (int i = 0; i < projectileCount; i++) {
+            int id = d.readInt();
+            short x = d.readShort();
+            short y = d.readShort();
+            Direction direction = enumAt(Direction.class, d.readUnsignedByte(), "dirección");
+            projectiles.add(new Snapshot.SnapshotProjectile(id, x, y, direction));
+        }
+        return new Snapshot(tick, heroes, projectiles);
+    }
+
+    private static GameEventMsg readGameEvent(DataInputStream d)
+            throws IOException, ProtocolException {
+        EventKind kind = enumAt(EventKind.class, d.readUnsignedByte(), "tipo de evento");
+        return switch (kind) {
+            case HERO_DAMAGED ->
+                    GameEventMsg.heroDamaged(d.readInt(), d.readInt());
+            case ABILITY_USED -> GameEventMsg.abilityUsed(d.readInt(),
+                    enumAt(AbilityType.class, d.readUnsignedByte(), "habilidad"));
+            case BLOCK_DESTROYED ->
+                    GameEventMsg.blockDestroyed(d.readUnsignedShort(), d.readUnsignedShort());
+            case WALL_REJECTED -> GameEventMsg.wallRejected(d.readInt(),
+                    d.readUnsignedShort(), d.readUnsignedShort());
+        };
+    }
+
+    private static MatchEnd readMatchEnd(DataInputStream d) throws IOException {
+        int winnerId = d.readInt();
+        int count = d.readUnsignedByte();
+        List<MatchEnd.PlayerResult> results = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            results.add(new MatchEnd.PlayerResult(d.readInt(), d.readInt(), d.readInt()));
+        }
+        return new MatchEnd(winnerId, results);
+    }
+
+    /**
+     * Convierte un byte de enum en constante, rechazando códigos fuera de
+     * rango con {@link ProtocolException}.
+     */
+    private static <E extends Enum<E>> E enumAt(Class<E> cls, int code, String qué)
+            throws ProtocolException {
+        E[] values = cls.getEnumConstants();
+        if (code < 0 || code >= values.length) {
+            throw new ProtocolException("código " + qué + " inválido: " + code);
+        }
+        return values[code];
+    }
+}

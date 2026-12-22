@@ -1,0 +1,163 @@
+package ve.ucab.crystalheist.net;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import ve.ucab.crystalheist.ability.AbilityType;
+import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.model.Direction;
+
+/**
+ * Test de ida y vuelta de cada mensaje del protocolo (doc 04 §9):
+ * {@code encode → decode} devuelve un objeto igual al original, y el
+ * prefijo de longitud del framing coincide con el cuerpo real.
+ */
+class MessageCodecRoundTripTest {
+
+    /** Codifica y decodifica; devuelve el resultado y comprueba igualdad. */
+    private static Message roundTrip(Message original) throws IOException, ProtocolException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bos);
+        MessageCodec.write(original, out);
+        out.flush();
+        byte[] wire = bos.toByteArray();
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(wire));
+        Message decoded = MessageCodec.read(in);
+        assertEquals(original, decoded, "el mensaje decodificado debe ser igual al original");
+        assertNull(MessageCodec.read(in), "tras un mensaje el flujo debe terminar ordenadamente");
+        assertEquals(wire.length - 4, readPrefixedLength(wire),
+                "el prefijo de longitud debe igualar el cuerpo (tipo + payload)");
+        return decoded;
+    }
+
+    /** Lee el prefijo de longitud big-endian de los primeros 4 bytes. */
+    private static int readPrefixedLength(byte[] wire) {
+        return ((wire[0] & 0xFF) << 24) | ((wire[1] & 0xFF) << 16)
+                | ((wire[2] & 0xFF) << 8) | (wire[3] & 0xFF);
+    }
+
+    @Test
+    void helloIdaYVuelta() throws Exception {
+        roundTrip(new Hello(Protocol.VERSION, "Ana", "clave"));
+    }
+
+    @Test
+    void helloAcceptedIdaYVuelta() throws Exception {
+        roundTrip(new HelloAccepted(3));
+    }
+
+    @Test
+    void roomJoinedIdaYVuelta() throws Exception {
+        roundTrip(new RoomJoined("KQTR", 1, 2));
+    }
+
+    @Test
+    void roomUpdateIdaYVuelta() throws Exception {
+        Message original = new RoomUpdate("KQTR",
+                List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0, HeroClass.TANK, true, true),
+                        new RoomUpdate.RoomPlayer(2, "Luis", 1, null, false, false)),
+                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN);
+        roundTrip(original);
+    }
+
+    @Test
+    void chooseClassIdaYVuelta() throws Exception {
+        roundTrip(new ChooseClass(HeroClass.SABOTEUR));
+    }
+
+    @Test
+    void readyToggleIdaYVuelta() throws Exception {
+        roundTrip(new ReadyToggle(true));
+        roundTrip(new ReadyToggle(false));
+    }
+
+    @Test
+    void configureMatchIdaYVuelta() throws Exception {
+        roundTrip(new ConfigureMatch(MapStyle.CRUCES, GameMode.SUPERVIVENCIA));
+    }
+
+    @Test
+    void matchStartIdaYVuelta() throws Exception {
+        byte[] grid = new byte[5 * 3];
+        for (int i = 0; i < grid.length; i++) {
+            grid[i] = (byte) (i % 4);
+        }
+        MatchStart original = new MatchStart(987654321L, MapStyle.LABERINTO, 5, 3, grid,
+                new MatchStart.Cell(2, 2),
+                List.of(new MatchStart.Cell(1, 1), new MatchStart.Cell(3, 1), new MatchStart.Cell(2, 0)),
+                List.of(List.of(new MatchStart.Cell(0, 0), new MatchStart.Cell(0, 1)),
+                        List.of(),
+                        List.of(new MatchStart.Cell(4, 2))),
+                1);
+        roundTrip(original);
+    }
+
+    @Test
+    void moveIntentIdaYVuelta() throws Exception {
+        roundTrip(new MoveIntent(MoveIntent.NORTH_BIT | MoveIntent.EAST_BIT, 42));
+        roundTrip(new MoveIntent(0, 0));
+    }
+
+    @Test
+    void shootIntentIdaYVuelta() throws Exception {
+        roundTrip(new ShootIntent(Direction.SOUTH));
+        roundTrip(new ShootIntent(Direction.NORTH_EAST));
+    }
+
+    @Test
+    void abilityIntentIdaYVuelta() throws Exception {
+        roundTrip(new AbilityIntent(null));
+        roundTrip(new AbilityIntent(Direction.EAST));
+    }
+
+    @Test
+    void snapshotIdaYVuelta() throws Exception {
+        Message original = new Snapshot(1234L,
+                List.of(new Snapshot.SnapshotHero(0, (short) 310, (short) 190, (short) 90, true, HeroState.ACTIVE, HeroClass.SHOOTER),
+                        new Snapshot.SnapshotHero(1, (short) 100, (short) 200, (short) 0, false, HeroState.DORMANT, HeroClass.TANK),
+                        new Snapshot.SnapshotHero(2, (short) 50, (short) 50, (short) 77, true, HeroState.DEAD, HeroClass.SABOTEUR)),
+                List.of(new Snapshot.SnapshotProjectile(1, (short) 320, (short) 191, Direction.EAST),
+                        new Snapshot.SnapshotProjectile(2, (short) 100, (short) 100, Direction.SOUTH)));
+        roundTrip(original);
+        roundTrip(new Snapshot(0L, List.of(), List.of()));
+    }
+
+    @Test
+    void gameEventIdaYVuelta() throws Exception {
+        roundTrip(GameEventMsg.heroDamaged(2, 10));
+        roundTrip(GameEventMsg.abilityUsed(1, AbilityType.TANK_SHIELD));
+        roundTrip(GameEventMsg.blockDestroyed(3, 4));
+        roundTrip(GameEventMsg.wallRejected(2, 5, 6));
+    }
+
+    @Test
+    void matchEndIdaYVuelta() throws Exception {
+        roundTrip(new MatchEnd(MatchEnd.NO_WINNER,
+                List.of(new MatchEnd.PlayerResult(1, 2, 10))));
+        roundTrip(new MatchEnd(0, List.of()));
+    }
+
+    @Test
+    void pingPongIdaYVuelta() throws Exception {
+        roundTrip(new Ping(1_700_000_000_123L));
+        roundTrip(new Pong(-42L));
+    }
+
+    @Test
+    void leaveIdaYVuelta() throws Exception {
+        roundTrip(new Leave());
+    }
+
+    @Test
+    void errorMsgIdaYVuelta() throws Exception {
+        roundTrip(new ErrorMsg(ErrorCode.SALA_LLENA));
+        roundTrip(new ErrorMsg(ErrorCode.VERSION_INCOMPATIBLE));
+    }
+}

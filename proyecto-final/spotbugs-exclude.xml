@@ -52,4 +52,20 @@
     <Bug pattern="EI_EXPOSE_REP" />
   </Match>
 
+  <!-- EI_EXPOSE_REP en MatchStart (grid, zonas).
+       Decisión: MatchStart es un mensaje de valor (snapshot de la partida)
+       y es inmutable en la práctica.
+       - grid: byte[] es la representación natural del alambre (un byte por
+         casilla). El acceso de un record es final: grid() no puede devolver
+         una copia defensiva. El compact constructor ya clona el array y el
+         único uso (MessageCodec) lo lee; modificar el contenido no rompe la
+         invariante de longitud (cols*rows), fijada en el constructor.
+       - zonas: la estructura es inmutable por diseño (lista externa
+         inmutable y listas internas List.copyOf); SpotBugs no sigue la
+         inmutabilidad de listas anidadas. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.net.MatchStart" />
+    <Bug pattern="EI_EXPOSE_REP" />
+  </Match>
+
 </FindBugsFilter>

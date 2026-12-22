@@ -1,0 +1,26 @@
+package ve.ucab.crystalheist.net;
+
+/**
+ * Constantes del protocolo binario cliente-servidor (doc 04 §4).
+ *
+ * <p>El framing de cada mensaje es {@code [int longitud][byte tipo][payload]}:
+ * un entero big-endian con el número de bytes que le siguen (el byte de tipo
+ * más el payload), seguido de esos bytes. Todo mensaje cabe en un máximo de
+ * {@link #MAX_MESSAGE_BYTES} bytes y se codifica con
+ * {@link DataOutputStream}/{@link DataInputStream}: está prohibido
+ * {@link java.io.ObjectOutputStream} (regla 7 de {@code AGENTS.md}).</p>
+ *
+ * <p>Cualquier cambio de mensaje sube {@link #VERSION} y actualiza los docs
+ * 04 y 15 (sección 4 de {@code docs/PROMPT-F2.md}).</p>
+ */
+public final class Protocol {
+
+    /** Versión del protocolo fijada en F2 (decisiones.md, 22/12). */
+    public static final int VERSION = 1;
+
+    /** Límite de tamaño por mensaje (64 KB, doc 04 §4). */
+    public static final int MAX_MESSAGE_BYTES = 64 * 1024;
+
+    private Protocol() {
+    }
+}

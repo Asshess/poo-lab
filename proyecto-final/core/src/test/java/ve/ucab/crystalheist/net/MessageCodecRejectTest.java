@@ -1,0 +1,153 @@
+package ve.ucab.crystalheist.net;
+
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Arrays;
+import org.junit.jupiter.api.Test;
+import ve.ucab.crystalheist.hero.HeroClass;
+
+/**
+ * Casos que el codec debe rechazar con {@link ProtocolException}: tipo
+ * desconocido, longitud inválida, frame truncado, payload truncado y cadena
+ * UTF corrupta (doc 04 §4 y §7: se cierra esa conexión, el servidor sigue).
+ */
+class MessageCodecRejectTest {
+
+    /** Codifica un mensaje a bytes de red. */
+    private static byte[] wire(Message message) {
+        try {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bos);
+            MessageCodec.write(message, out);
+            return bos.toByteArray();
+        } catch (ProtocolException e) {
+            throw new IllegalStateException("codificar no debería fallar", e);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Lee los bytes de red y devuelve la {@link ProtocolException} esperada;
+     * falla el test si no se lanza, o si llega otra excepción.
+     */
+    private static ProtocolException readExpectingFailure(byte[] wireBytes) {
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(wireBytes));
+        try {
+            MessageCodec.read(in);
+        } catch (ProtocolException e) {
+            return e;
+        } catch (IOException e) {
+            throw new AssertionError("se esperaba ProtocolException, llegó " + e, e);
+        }
+        throw new AssertionError("se esperaba ProtocolException, pero read() no falló");
+    }
+
+    // Caso que viola: longitud negativa.
+
+    @Test
+    void longitudNegativaEsProtocolException() {
+        byte[] wire = {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFB, 1};
+        readExpectingFailure(wire);
+    }
+
+    // Caso que viola: longitud por encima de 64 KB.
+
+    @Test
+    void longitudAcimaDe64KBEsProtocolException() {
+        byte[] wire = new byte[5];
+        int length = Protocol.MAX_MESSAGE_BYTES + 1;
+        wire[0] = (byte) (length >> 24);
+        wire[1] = (byte) (length >> 16);
+        wire[2] = (byte) (length >> 8);
+        wire[3] = (byte) length;
+        wire[4] = 1;
+        readExpectingFailure(wire);
+    }
+
+    // Caso que viola: cuerpo vacío (longitud 0).
+
+    @Test
+    void longitudCeroEsProtocolException() {
+        byte[] wire = {0, 0, 0, 0};
+        readExpectingFailure(wire);
+    }
+
+    // Caso que viola: tipo de mensaje desconocido (99 no existe).
+
+    @Test
+    void tipoDesconocidoEsProtocolException() {
+        byte[] wire = {(byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x02, (byte) 99, 0};
+        ProtocolException e = readExpectingFailure(wire);
+        assertTrue(e.getMessage().contains("desconocido"),
+                "el mensaje debe indicar que el tipo es desconocido: " + e.getMessage());
+    }
+
+    // Caso que viola: frame truncado a mitad de payload.
+
+    @Test
+    void frameTruncadoAMitadDePayloadEsProtocolException() {
+        byte[] wire = wire(new Hello(Protocol.VERSION, "Ana", "clave"));
+        byte[] truncated = Arrays.copyOf(wire, wire.length - 3);
+        readExpectingFailure(truncated);
+    }
+
+    // Caso que viola: payload con menos bytes de los que declara el tipo
+    // (un Hello necesita 1+4+UTF+UTF bytes; aquí solo 5).
+
+    @Test
+    void payloadTruncadoEsProtocolException() {
+        byte[] wire = {(byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x05,
+                (byte) MessageType.HELLO.ordinal(), 1, 0, 0, 0};
+        readExpectingFailure(wire);
+    }
+
+    // Caso que viola: cadena UTF corrupta en el nombre del Hello.
+
+    @Test
+    void cadenaUTFCorruptaEsProtocolException() {
+        byte[] body = {
+                (byte) MessageType.HELLO.ordinal(), // tipo
+                0, 0, 0, 1, // version
+                0, 2, // longitud UTF = 2
+                (byte) 0xFF, (byte) 0x01, // bytes UTF inválidos
+                0, 0 // password vacío
+        };
+        byte[] wire = new byte[body.length + 4];
+        int length = body.length;
+        wire[0] = (byte) (length >> 24);
+        wire[1] = (byte) (length >> 16);
+        wire[2] = (byte) (length >> 8);
+        wire[3] = (byte) length;
+        System.arraycopy(body, 0, wire, 4, body.length);
+        readExpectingFailure(wire);
+    }
+
+    // Caso que viola: código de enum fuera de rango (clase 99).
+
+    @Test
+    void codigoDeEnumFueraDeRangoEsProtocolException() {
+        byte[] wire = wire(new ChooseClass(HeroClass.SHOOTER));
+        wire[wire.length - 1] = (byte) 99;
+        ProtocolException e = readExpectingFailure(wire);
+        assertTrue(e.getMessage().contains("inválido"),
+                "el mensaje debe indicar que el código es inválido: " + e.getMessage());
+    }
+
+    // Caso que cumple: un frame válido decodifica sin excepción.
+
+    @Test
+    void unFrameValidoNoLanza() throws Exception {
+        byte[] wire = wire(new Hello(Protocol.VERSION, "Ana", "clave"));
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(wire));
+        Message decoded = MessageCodec.read(in);
+        assertInstanceOf(Hello.class, decoded);
+    }
+}
