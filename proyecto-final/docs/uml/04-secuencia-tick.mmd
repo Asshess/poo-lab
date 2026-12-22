@@ -1,0 +1,42 @@
+%% F1 fase 4 (21/12) — Secuencia de un fotograma del modo solo.
+%% Muestra el único hilo de la app: libGDX llama a GameView.render(); la
+%% vista traduce el teclado a InputState, avanza LocalSession (game loop
+%% fijo de 30 Hz con acumulador, doc 04 §3) y World emite eventos que la
+%% vista convierte en sonido y destello. Regla: el cliente solo envía
+%% intenciones; World decide (AGENTS.md, regla 1).
+sequenceDiagram
+    autonumber
+    participant U as Jugador (teclado)
+    participant G as GameView (libGDX)
+    participant S as LocalSession
+    participant W as World (core)
+
+    Note over G: libGDX llama render() cada fotograma
+    U->>G: WASD / J / K / Esc (estado de las teclas)
+    G->>G: readInput() -> InputState (puro)
+    G->>S: advance(dt, input)
+
+    alt pausa (Esc) activa
+        S->>S: state = PAUSED (no avanza el mundo)
+        S-->>G: (sin ticks)
+        Note over G: renderWorld() + renderPauseOverlay()
+    else jugando
+        S->>W: setMoveIntent(id, direccion)
+        opt J mantenido
+            S->>W: shoot(id, facing)
+        end
+        opt arista de K (primer fotograma)
+            S->>W: activateAbility(id)
+        end
+        loop mientras accumulator >= 1/30 s
+            S->>W: tick(1/30)
+            W->>W: hero.update(dt, world) y projectile.update(dt, world)
+            Note over W: colisión por barrido, rotura de bloques y daño se resuelven aquí y las entidades emiten GameEvent
+        end
+        S->>W: drainEvents()
+        W-->>S: List<GameEvent>
+        S-->>G: (mundo ya avanzado)
+        G->>G: handleEvents() -> sonido/destello
+        G->>G: CameraController.follow(hero)
+        G->>G: renderWorld() -> SpriteBatch
+    end

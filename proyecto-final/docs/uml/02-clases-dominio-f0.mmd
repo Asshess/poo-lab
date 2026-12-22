@@ -1,7 +1,8 @@
-%% UML v3 (F1 fase 2, 10/12) — Clases del dominio (core).
+%% UML v4 (F1 fase 4, 21/12) — Clases del dominio (core) + capa cliente (modo solo).
 %% Debe coincidir con el código: si cambia una clase pública, se actualiza este
 %% diagrama en la misma PR (regla de AGENTS.md). F2 agrega el protocolo; F3
-%% las guardias.
+%% las guardias. El flujo input → LocalSession → World.tick → eventos → render
+%% tiene su diagrama de secuencia en 04-secuencia-tick.mmd.
 classDiagram
     direction LR
 
@@ -361,6 +362,97 @@ classDiagram
         +connected(from, to) boolean
     }
 
+    %% --- Capa cliente (modo solo de F1; decisión 8, sin libGDX salvo GameView) ---
+
+    class InputState {
+        <<record inmutable: input de un fotograma (doc 07)>>
+        -float moveX
+        -float moveY
+        -boolean shooting
+        -boolean ability
+        -boolean pause
+        +InputState(moveX, moveY, shooting, ability, pause)
+    }
+
+    class CameraController {
+        <<cámara pura (sin libGDX)>>
+        -float x
+        -float y
+        +follow(heroX, heroY, worldW, worldH, viewW, viewH)
+        +x() float
+        +y() float
+    }
+
+    class LocalSession {
+        <<un proceso, un hilo (decisión 8)>>
+        -World world
+        -Hero hero
+        -WorldMap map
+        -State state
+        -float accumulator
+        -boolean abilityWasDown
+        -boolean pauseWasDown
+        +LocalSession(heroClass, playerName, map, seed)
+        +advance(dtSeconds, input)
+        -applyIntents(input)
+        +world() World
+        +hero() Hero
+        +map() WorldMap
+        +isPaused() boolean
+        +drainEvents() List~GameEvent~
+    }
+
+    class LocalSession_State {
+        <<enumeration>>
+        PLAYING
+        PAUSED
+    }
+
+    class SfxSynth {
+        <<utilidad build-time (sin estado)>>
+        +shoot(sampleRate)$ short[]
+        +hit(sampleRate)$ short[]
+        +blockBreak(sampleRate)$ short[]
+        +ability(sampleRate)$ short[]
+    }
+
+    class WavWriter {
+        <<utilidad build-time: escribe PCM 16-bit mono>>
+        +writeOrThrow(path, samples, sampleRate)$
+    }
+
+    class SfxGenerator {
+        <<dev: genera los wav en resources/sfx>>
+        +main(args)$
+    }
+
+    class GameView {
+        <<libGDX: ApplicationListener (unica clase client con GL)>>
+        -LauncherConfig config
+        -CameraController camera
+        -LocalSession session
+        -SpriteBatch batch
+        -BitmapFont font
+        -Texture whiteSprite
+        -Sound shootSfx
+        -Sound hitSfx
+        -Sound blockBreakSfx
+        -Sound abilitySfx
+        +GameView(config)
+        +create()
+        +resize(width, height)
+        +render()
+        +pause()
+        +resume()
+        +dispose()
+        -renderSelection()
+        -startMatch(clase)
+        -readInput() InputState
+        -handleEvents()
+        -renderWorld()
+        -renderPauseOverlay()
+    }
+
     FloorTile --|> Tile
     IndestructibleWall --|> Tile
     DestructibleBlock --|> Tile
@@ -423,3 +515,21 @@ classDiagram
     MapLoader ..> Tile : fromChar
     Rect ..> Vec2 : center()
     Vec2 ..> Vec2 : plus/minus/normalized
+
+    %% Relaciones de la capa cliente
+    LocalSession o-- World : corre a 30 Hz
+    LocalSession o-- Hero : héroe local (id 1)
+    LocalSession --> WorldMap : origen del héroe
+    LocalSession --> InputState : traduce a intenciones
+    LocalSession --> LocalSession_State : PLAYING/PAUSED
+    LocalSession ..> GameConfig : TICK_SECONDS (30 Hz)
+    LocalSession ..> HeroFactory : crea el héroe
+    LocalSession ..> GameEvent : drainEvents()
+    GameView --> LocalSession : advance(dt, input)
+    GameView --> CameraController : encuadre
+    GameView --> InputState : readInput()
+    GameView ..> World : dibuja tiles/hero/proyectiles
+    GameView ..> GameEvent : convierte en sonido/destello
+    GameView ..> SfxSynth : carga los wav que esta genera
+    SfxGenerator ..> SfxSynth : genera muestras
+    SfxGenerator ..> WavWriter : escribe wav en resources/sfx
