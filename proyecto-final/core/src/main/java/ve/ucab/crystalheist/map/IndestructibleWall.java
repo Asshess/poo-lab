@@ -26,4 +26,9 @@ public final class IndestructibleWall implements Tile {
     public Tile onHit(int damage) {
         return this;
     }
+
+    @Override
+    public byte code() {
+        return 1;
+    }
 }

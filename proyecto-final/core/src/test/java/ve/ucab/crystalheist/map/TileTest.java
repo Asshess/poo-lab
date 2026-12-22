@@ -84,4 +84,38 @@ class TileTest {
                     "'" + c + "' es un marcador de posición, no un tile");
         }
     }
+
+    // code()/fromCode: la cuadrícula viaja en MatchStart un byte por casilla.
+
+    @Test
+    void losCodigosDeProtocoloSonDistintosYEstables() {
+        assertEquals(0, FloorTile.INSTANCE.code());
+        assertEquals(1, IndestructibleWall.INSTANCE.code());
+        assertEquals(2, new DestructibleBlock(GameConfig.CRATE_HP).code());
+        assertEquals(3, ArtificialWall.INSTANCE.code());
+    }
+
+    // Caso que cumple: fromCode reconstruye el mismo subtipo.
+
+    @Test
+    void fromCodeReconstruyeElMismoSubtipo() {
+        for (byte c = 0; c <= 3; c++) {
+            Tile tile = Tile.fromCode(c);
+            assertEquals(c, tile.code(), "code() y fromCode() deben ser inversos para " + c);
+        }
+        assertTrue(Tile.fromCode((byte) 0) instanceof FloorTile);
+        assertTrue(Tile.fromCode((byte) 1) instanceof IndestructibleWall);
+        assertTrue(Tile.fromCode((byte) 2) instanceof DestructibleBlock);
+        assertTrue(Tile.fromCode((byte) 3) instanceof ArtificialWall);
+        // El bloque reconstruido sale con su HP completo.
+        assertEquals(GameConfig.CRATE_HP, ((DestructibleBlock) Tile.fromCode((byte) 2)).hp());
+    }
+
+    // Caso que viola: un código fuera de rango no existe.
+
+    @Test
+    void fromCodeRechazaUnCodigoInexistente() {
+        assertThrows(IllegalArgumentException.class, () -> Tile.fromCode((byte) 4));
+        assertThrows(IllegalArgumentException.class, () -> Tile.fromCode((byte) -1));
+    }
 }

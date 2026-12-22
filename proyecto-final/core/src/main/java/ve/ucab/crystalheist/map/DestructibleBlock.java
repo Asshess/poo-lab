@@ -40,4 +40,9 @@ public final class DestructibleBlock implements Tile {
         int restante = hp - damage;
         return restante <= 0 ? FloorTile.INSTANCE : new DestructibleBlock(restante);
     }
+
+    @Override
+    public byte code() {
+        return 2;
+    }
 }

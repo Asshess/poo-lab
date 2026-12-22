@@ -26,4 +26,9 @@ public final class FloorTile implements Tile {
     public Tile onHit(int damage) {
         return this;
     }
+
+    @Override
+    public byte code() {
+        return 0;
+    }
 }
