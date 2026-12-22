@@ -1,0 +1,446 @@
+package ve.ucab.crystalheist.client;
+
+import com.badlogic.gdx.ApplicationListener;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.audio.Sound;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import java.util.List;
+import ve.ucab.crystalheist.event.AbilityUsed;
+import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.GameEvent;
+import ve.ucab.crystalheist.event.HeroDamaged;
+import ve.ucab.crystalheist.event.WallRejected;
+import ve.ucab.crystalheist.hero.Hero;
+import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.map.ArtificialWall;
+import ve.ucab.crystalheist.map.DestructibleBlock;
+import ve.ucab.crystalheist.map.FloorTile;
+import ve.ucab.crystalheist.map.IndestructibleWall;
+import ve.ucab.crystalheist.map.MapIntegrityException;
+import ve.ucab.crystalheist.map.MapLoader;
+import ve.ucab.crystalheist.map.Tile;
+import ve.ucab.crystalheist.map.WorldMap;
+import ve.ucab.crystalheist.model.Projectile;
+import ve.ucab.crystalheist.model.Vec2;
+import ve.ucab.crystalheist.rules.GameConfig;
+
+/**
+ * Vista de la ventana de F1 (modo solo, decisión 8): pantalla de selección
+ * de clase (RF-04) y render de la partida en {@code vault01}.
+ *
+ * <p>La simulación la corre {@link LocalSession} (un hilo, 30 Hz); esta
+ * clase solo traduce el teclado a {@link InputState}, avanza la sesión,
+ * dibuja el mundo con una {@link CameraController} y convierte los eventos
+ * de {@code drainEvents()} en sonido. Paleta: A · Cryo del moodboard
+ * (docs/visual/17), pendiente de que el arte final lo sustituya.</p>
+ *
+ * <p>Convención de coordenadas: el modelo usa casillas con Y hacia abajo
+ * (la fila 0 del mapa es la parte superior); la vista lo voltea para el
+ * eje Y ascendente de OpenGL. La cámara sigue al héroe recortada al mapa.</p>
+ */
+public final class GameView implements ApplicationListener {
+
+    private static final HeroClass[] CLASES = HeroClass.values();
+
+    private final LauncherConfig config;
+    private final CameraController camera = new CameraController();
+    private Texture whiteSprite;
+    private Sound shootSfx;
+    private Sound hitSfx;
+    private Sound blockBreakSfx;
+    private Sound abilitySfx;
+    private SpriteBatch batch;
+    private BitmapFont font;
+
+    private LocalSession session;
+    private boolean selecting = true;
+    private int classCursor = 0;
+    private boolean confirmWasDown;
+    private int projectileCount = -1;
+
+    /**
+     * @param config arranque del cliente (el nombre aparece sobre el héroe)
+     */
+    public GameView(LauncherConfig config) {
+        this.config = config;
+    }
+
+    @Override
+    public void create() {
+        // Todo lo que toque Gdx.* se crea aqui: el contexto (GL, audio, files)
+        // solo existe desde create() (lecion del spike F0).
+        this.batch = new SpriteBatch();
+        this.font = new BitmapFont();
+        Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
+        pixmap.setColor(Color.WHITE);
+        pixmap.fill();
+        this.whiteSprite = new Texture(pixmap);
+        pixmap.dispose();
+        this.shootSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/shoot.wav"));
+        this.hitSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/hit.wav"));
+        this.blockBreakSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/block_break.wav"));
+        this.abilitySfx = Gdx.audio.newSound(Gdx.files.internal("sfx/ability.wav"));
+    }
+
+    @Override
+    public void resize(int width, int height) {
+        // ventana fija (768x448); el launcher no permite redimensionar
+    }
+
+    @Override
+    public void render() {
+        float dt = Gdx.graphics.getDeltaTime();
+        Gdx.gl.glClearColor(Palette.BG.r, Palette.BG.g, Palette.BG.b, 1f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+
+        if (selecting) {
+            renderSelection();
+            return;
+        }
+        session.advance(dt, readInput());
+        handleEvents();
+        renderWorld();
+    }
+
+    @Override
+    public void pause() {
+    }
+
+    @Override
+    public void resume() {
+    }
+
+    @Override
+    public void dispose() {
+        batch.dispose();
+        font.dispose();
+        whiteSprite.dispose();
+        shootSfx.dispose();
+        hitSfx.dispose();
+        blockBreakSfx.dispose();
+        abilitySfx.dispose();
+    }
+
+    // ---------------------------------------------------------------------
+    // Pantalla de selección de clase (RF-04)
+    // ---------------------------------------------------------------------
+
+    private void renderSelection() {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.A) || Gdx.input.isKeyJustPressed(Input.Keys.LEFT)) {
+            classCursor = (classCursor + CLASES.length - 1) % CLASES.length;
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.D) || Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)) {
+            classCursor = (classCursor + 1) % CLASES.length;
+        }
+        boolean confirm = Gdx.input.isKeyPressed(Input.Keys.J) || Gdx.input.isKeyPressed(Input.Keys.ENTER);
+        if (confirm && !confirmWasDown) {
+            startMatch(CLASES[classCursor]);
+        }
+        confirmWasDown = confirm;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            Gdx.app.exit();
+        }
+
+        float cardW = 220f;
+        float cardH = 290f;
+        float gap = 24f;
+        float totalW = CLASES.length * cardW + (CLASES.length - 1) * gap;
+        float firstX = (Gdx.graphics.getWidth() - totalW) / 2f;
+
+        batch.begin();
+        font.setColor(Palette.WHITE);
+        font.draw(batch, "CRYSTAL HEIST", 0, 430);
+        font.setColor(Palette.GLOW);
+        font.draw(batch, "Elige tu clase", 0, 404);
+        for (int i = 0; i < CLASES.length; i++) {
+            HeroClass clase = CLASES[i];
+            float x = firstX + i * (cardW + gap);
+            float y = 60f;
+            boolean cursor = (i == classCursor);
+            batch.setColor(cursor ? claseColor(clase) : Palette.WALL);
+            batch.draw(whiteSprite, x - 3, y - 3, cardW + 6, cardH + 6);
+            batch.setColor(Palette.BG);
+            batch.draw(whiteSprite, x, y, cardW, cardH);
+            batch.setColor(claseColor(clase));
+            batch.draw(whiteSprite, x, y + cardH - 10, cardW, 10f);
+            font.setColor(Palette.WHITE);
+            font.draw(batch, nombreClase(clase), x + 12, y + cardH - 34);
+            font.setColor(claseColor(clase));
+            font.draw(batch, abilityNombre(clase), x + 12, y + cardH - 54);
+            font.setColor(Palette.WHITE);
+            font.draw(batch, "HP " + clase.maxHp(), x + 12, y + cardH - 84);
+            font.draw(batch, "Velocidad " + String.format("%.1f", clase.baseSpeed()), x + 12, y + cardH - 100);
+            font.draw(batch, "Danio " + clase.primaryDamage(), x + 12, y + cardH - 116);
+            font.draw(batch, "Cadencia " + clase.fireRate() + "/s", x + 12, y + cardH - 132);
+            font.draw(batch, "Habilidad: " + clase.abilityCooldownSeconds() + " s", x + 12, y + cardH - 158);
+        }
+        font.setColor(Palette.GLOW);
+        font.draw(batch, "A / D: elegir   J o ENTER: confirmar   ESC: salir", 0, 28);
+        batch.end();
+    }
+
+    private void startMatch(HeroClass clase) {
+        // vault01 está verificado (F0); si no carga, es un error de empaquetado
+        WorldMap map;
+        try {
+            map = MapLoader.load(Gdx.files.internal("maps/vault01.txt").reader());
+        } catch (MapIntegrityException e) {
+            throw new IllegalStateException("no se pudo cargar vault01.txt", e);
+        }
+        long seed = 12345L; // semilla fija de F1 (determinismo, regla de oro 4)
+        session = new LocalSession(clase, config.name(), map, seed);
+        projectileCount = session.world().projectiles().size();
+        selecting = false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Partida
+    // ---------------------------------------------------------------------
+
+    private InputState readInput() {
+        float moveX = 0f;
+        float moveY = 0f;
+        if (Gdx.input.isKeyPressed(Input.Keys.A) || Gdx.input.isKeyPressed(Input.Keys.LEFT)) {
+            moveX -= 1f;
+        }
+        if (Gdx.input.isKeyPressed(Input.Keys.D) || Gdx.input.isKeyPressed(Input.Keys.RIGHT)) {
+            moveX += 1f;
+        }
+        if (Gdx.input.isKeyPressed(Input.Keys.W) || Gdx.input.isKeyPressed(Input.Keys.UP)) {
+            moveY -= 1f; // arriba en pantalla = fila menor (el eje Y del modelo va hacia abajo)
+        }
+        if (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
+            moveY += 1f;
+        }
+        return new InputState(moveX, moveY,
+                Gdx.input.isKeyPressed(Input.Keys.J),
+                Gdx.input.isKeyPressed(Input.Keys.K),
+                Gdx.input.isKeyPressed(Input.Keys.ESCAPE));
+    }
+
+    /** Convierte los eventos del mundo en sonido (doc 02 §6). */
+    private void handleEvents() {
+        for (GameEvent event : session.drainEvents()) {
+            if (event instanceof HeroDamaged) {
+                hitSfx.play();
+            } else if (event instanceof BlockDestroyed) {
+                blockBreakSfx.play();
+            } else if (event instanceof AbilityUsed) {
+                abilitySfx.play();
+            } else if (event instanceof WallRejected) {
+                hitSfx.play();
+            }
+        }
+        // El disparo no emite evento: lo detecta el nacimiento de un
+        // proyectil (la cadencia puede rechazar un J sostenido).
+        int n = session.world().projectiles().size();
+        if (n > projectileCount) {
+            shootSfx.play();
+        }
+        projectileCount = n;
+    }
+
+    private void renderWorld() {
+        Hero hero = session.hero();
+        var map = session.map();
+        int tile = GameConfig.TILE_SIZE;
+        float worldW = map.width() * tile;
+        float worldH = map.height() * tile;
+        float heroScreenX = hero.position().x() * tile;
+        float heroScreenY = worldH - hero.position().y() * tile;
+        camera.follow(heroScreenX, heroScreenY, worldW, worldH,
+                Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        float camX = camera.x();
+        float camY = camera.y();
+        int coreCol = (int) map.core().x();
+        int coreRow = (int) map.core().y();
+        List<Vec2> guardSpawns = map.guardSpawns();
+
+        batch.begin();
+        for (int row = 0; row < map.height(); row++) {
+            for (int col = 0; col < map.width(); col++) {
+                Tile tileObj = session.world().tileAt(col, row);
+                float sx = col * tile - camX;
+                float sy = worldH - (row + 1) * tile - camY;
+                if (sx < -tile || sx > Gdx.graphics.getWidth()
+                        || sy < -tile || sy > Gdx.graphics.getHeight()) {
+                    continue;
+                }
+                Color color;
+                if (tileObj instanceof IndestructibleWall) {
+                    color = Palette.WALL;
+                } else if (tileObj instanceof DestructibleBlock) {
+                    color = Palette.CRATE;
+                } else if (tileObj instanceof ArtificialWall) {
+                    color = claseColor(HeroClass.SABOTEUR);
+                } else {
+                    // piso: damero + marcas del Núcleo, guardias y zonas
+                    color = ((col + row) & 1) == 0 ? Palette.FLOOR_A : Palette.FLOOR_B;
+                    if (col == coreCol && row == coreRow) {
+                        color = Palette.CRYSTAL;
+                    } else if (esSpawnDeGuardia(guardSpawns, col, row)) {
+                        color = Palette.GUARD;
+                    }
+                }
+                batch.setColor(color);
+                batch.draw(whiteSprite, sx, sy, tile, tile);
+                // borde superior de los muros (un tono mas claro)
+                if (tileObj instanceof IndestructibleWall || tileObj instanceof ArtificialWall) {
+                    batch.setColor(Palette.WALL_TOP);
+                    batch.draw(whiteSprite, sx, sy + tile - 5, tile, 5);
+                }
+            }
+        }
+        // zonas de escape: tinte sobre el piso (F1: sin puntuacion, solo marca)
+        for (int player = 1; player <= 3; player++) {
+            for (Vec2 cell : map.zoneCells(player)) {
+                float sx = cell.x() * tile - camX;
+                float sy = worldH - (cell.y() + 1) * tile - camY;
+                batch.setColor(Palette.ZONE);
+                batch.draw(whiteSprite, sx, sy, tile, tile);
+            }
+        }
+        // proyectiles
+        batch.setColor(Palette.WHITE);
+        for (Projectile p : session.world().projectiles()) {
+            if (!p.isAlive()) {
+                continue;
+            }
+            float px = p.position().x() * tile - camX - 3f;
+            float py = worldH - p.position().y() * tile - camY - 3f;
+            batch.draw(whiteSprite, px, py, 6f, 6f);
+        }
+        // héroe local: cuadrado de 0.6 celda con el color de su clase
+        float heroSize = tile * 0.6f;
+        batch.setColor(claseColor(hero.heroClass()));
+        batch.draw(whiteSprite, heroScreenX - camX - heroSize / 2f, heroScreenY - camY - heroSize / 2f,
+                heroSize, heroSize);
+        // escudo del Tanque: borde alrededor del héroe
+        if (hero.shield() != null && hero.shield().isActive()) {
+            batch.setColor(Palette.GLOW);
+            batch.draw(whiteSprite, heroScreenX - camX - heroSize / 2f - 4f,
+                    heroScreenY - camY - heroSize / 2f - 4f, heroSize + 8f, heroSize + 8f);
+        }
+        font.setColor(Palette.WHITE);
+        font.draw(batch, hero.name(), heroScreenX - camX - 10, heroScreenY - camY + heroSize / 2f + 12);
+
+        // HUD (espacio de pantalla, sin cámara)
+        float hudY = Gdx.graphics.getHeight() - 16;
+        font.setColor(claseColor(hero.heroClass()));
+        font.draw(batch, hero.name() + " (" + nombreClase(hero.heroClass()) + ")", 8, hudY);
+        int hp = hero.hp();
+        int maxHp = hero.maxHp();
+        float barW = 160f;
+        batch.setColor(Palette.BLACK);
+        batch.draw(whiteSprite, 8, hudY - 12, barW, 8);
+        batch.setColor(hp > maxHp / 3f ? Palette.FLOOR_A : Palette.GUARD);
+        batch.draw(whiteSprite, 8, hudY - 12, barW * hp / (float) maxHp, 8);
+        var cd = hero.abilityCooldown();
+        float remaining = cd.remainingAt(session.world().now());
+        batch.setColor(Palette.BLACK);
+        batch.draw(whiteSprite, 8, hudY - 26, barW, 8);
+        batch.setColor(remaining <= 0f ? claseColor(hero.heroClass()) : Palette.WALL_TOP);
+        float filled = cd.durationSeconds() > 0f
+                ? (1f - remaining / cd.durationSeconds()) : 1f;
+        batch.draw(whiteSprite, 8, hudY - 26, barW * filled, 8);
+        font.setColor(Palette.WHITE);
+        font.draw(batch, remaining <= 0f ? "K listo" : String.format("K %.1f s", remaining),
+                8 + barW + 8, hudY - 26);
+
+        if (session.isPaused()) {
+            renderPauseOverlay();
+        }
+        batch.end();
+    }
+
+    private void renderPauseOverlay() {
+        batch.setColor(0f, 0f, 0f, 0.7f);
+        batch.draw(whiteSprite, 0f, 0f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        int w = Gdx.graphics.getWidth();
+        font.setColor(Palette.WHITE);
+        font.draw(batch, "PAUSA", w / 2f - 22, Gdx.graphics.getHeight() - 300);
+        font.setColor(Palette.GLOW);
+        String[] lineas = {
+            "WASD / flechas  mover",
+            "J  disparar",
+            "K  habilidad",
+            "Esc  reanudar",
+        };
+        int y = Gdx.graphics.getHeight() - 330;
+        for (String linea : lineas) {
+            font.draw(batch, linea, w / 2f - 60, y);
+            y -= 18;
+        }
+        font.setColor(Palette.WHITE);
+        font.draw(batch, "Pulsa ESC para reanudar", w / 2f - 70, y - 8);
+    }
+
+    private static boolean esSpawnDeGuardia(List<Vec2> guardSpawns, int col, int row) {
+        for (Vec2 g : guardSpawns) {
+            if (g.x() == col && g.y() == row) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Texto de las clases
+    // ---------------------------------------------------------------------
+
+    private static String nombreClase(HeroClass clase) {
+        return switch (clase) {
+            case SHOOTER -> "Tirador";
+            case TANK -> "Tanque";
+            case SABOTEUR -> "Saboteador";
+        };
+    }
+
+    private static String abilityNombre(HeroClass clase) {
+        return switch (clase) {
+            case SHOOTER -> "Disparo perforante";
+            case TANK -> "Escudo y embestida";
+            case SABOTEUR -> "Muro artificial";
+        };
+    }
+
+    private static Color claseColor(HeroClass clase) {
+        return switch (clase) {
+            case SHOOTER -> Palette.SHOOTER;
+            case TANK -> Palette.TANK;
+            case SABOTEUR -> Palette.SABOTEUR;
+        };
+    }
+
+    /**
+     * Paleta A · Cryo del moodboard (docs/visual/17-moodboard-visual.html):
+     * temporal para F1; el arte final la sustituirá.
+     */
+    static final class Palette {
+
+        private Palette() {
+        }
+
+        static final Color BG = Color.valueOf("#0a0e14");
+        static final Color FLOOR_A = Color.valueOf("#223047");
+        static final Color FLOOR_B = Color.valueOf("#1c2940");
+        static final Color WALL = Color.valueOf("#2c3e57");
+        static final Color WALL_TOP = Color.valueOf("#3d5474");
+        static final Color CRATE = Color.valueOf("#7a5c3e");
+        static final Color CRYSTAL = Color.valueOf("#46e0ff");
+        static final Color GLOW = Color.valueOf("#a8f3ff");
+        static final Color GUARD = Color.valueOf("#ff4d5e");
+        static final Color WHITE = Color.valueOf("#e8f4ff");
+        static final Color BLACK = Color.valueOf("#05070a");
+        static final Color ZONE = Color.valueOf("#2c4a5e");
+        static final Color SHOOTER = Color.valueOf("#46e0ff");
+        static final Color TANK = Color.valueOf("#ff9a3d");
+        static final Color SABOTEUR = Color.valueOf("#b07cff");
+    }
+}

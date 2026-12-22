@@ -5,10 +5,13 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 
 /**
- * Arranque de escritorio (spike F0, issue 4): ventana con prueba de render,
- * input y audio en la pila libGDX. En F1 se convierte en el menú del juego.
+ * Arranque de escritorio: ventana de F1 (seleccion de clase + partida en
+ * {@code vault01}, ver {@link GameView}).
  *
  * <pre>java -jar client/target/client.jar --host localhost --port 5555 --name Ana</pre>
+ *
+ * <p>En F1 los argumentos de red se aceptan pero no se usan (modo solo);
+ * el {@code --name} es el nombre que aparece sobre el heroe.</p>
  */
 public final class DesktopLauncher {
 
@@ -22,11 +25,11 @@ public final class DesktopLauncher {
     public static void main(String[] args) {
         LauncherConfig config = LauncherConfig.parse(args);
         Lwjgl3ApplicationConfiguration cfg = new Lwjgl3ApplicationConfiguration();
-        cfg.setTitle("Crystal Heist — spike F0");
+        cfg.setTitle("Crystal Heist");
         cfg.setWindowedMode(WINDOW_WIDTH, WINDOW_HEIGHT);
         cfg.setResizable(false);
         cfg.useVsync(true);
-        new Lwjgl3Application(new SpikeGame(config), cfg);
+        new Lwjgl3Application(new GameView(config), cfg);
         Gdx.app.log(DesktopLauncher.class.getName(),
                 "ventana lista (" + WINDOW_WIDTH + "x" + WINDOW_HEIGHT + "), config: " + config);
     }
