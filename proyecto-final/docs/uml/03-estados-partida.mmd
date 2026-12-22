@@ -1,0 +1,14 @@
+%% UML v1 (F2, 22/12) — Estados de la partida (doc 02 §7, plan 02 §7).
+%% Máquina de estados del ciclo completo: lobby, cuenta regresiva, juego,
+%% cuenta final y fin. La implementa Room (server) en F2; F3 añadirá los
+%% estados de guardia y héroe.
+stateDiagram-v2
+    [*] --> Lobby
+    Lobby --> CuentaInicial : 3 jugadores listos
+    CuentaInicial --> EnJuego : 3-2-1 (countdown 3 s)
+    EnJuego --> CuentaFinal : alguien deposita 10 cristales
+    CuentaFinal --> EnJuego : cuenta cancelada
+    CuentaFinal --> Fin : llega a 0
+    EnJuego --> Fin : tiempo agotado
+    Fin --> Lobby : revancha
+    Fin --> [*]

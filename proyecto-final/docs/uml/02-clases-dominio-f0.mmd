@@ -1,8 +1,9 @@
-%% UML v4 (F1 fase 4, 21/12) — Clases del dominio (core) + capa cliente (modo solo).
+%% UML v5 (F2 fase 2, 22/12) — Clases del dominio (core) + capa cliente (modo solo)
+%% + servidor headless (salas, game loop, sesiones de red).
 %% Debe coincidir con el código: si cambia una clase pública, se actualiza este
-%% diagrama en la misma PR (regla de AGENTS.md). F2 agrega el protocolo; F3
-%% las guardias. El flujo input → LocalSession → World.tick → eventos → render
-%% tiene su diagrama de secuencia en 04-secuencia-tick.mmd.
+%% diagrama en la misma PR (regla de AGENTS.md). F3 agrega las guardias.
+%% El flujo input → LocalSession → World.tick → eventos → render tiene su
+%% diagrama de secuencia en 04-secuencia-tick.mmd.
 classDiagram
     direction LR
 
@@ -150,6 +151,16 @@ classDiagram
 
     class ProtocolException {
         <<excepción de dominio (red)>>
+    }
+
+    class Clock {
+        <<interface: reloj inyectable (regla 4)>>
+        +millis() long*
+    }
+
+    class SystemClock {
+        <<reloj de tiempo de pared>>
+        +millis() long
     }
 
     class GameObject {
@@ -453,6 +464,8 @@ classDiagram
         -renderPauseOverlay()
     }
 
+    SystemClock --|> Clock
+
     FloorTile --|> Tile
     IndestructibleWall --|> Tile
     DestructibleBlock --|> Tile
@@ -533,3 +546,294 @@ classDiagram
     GameView ..> SfxSynth : carga los wav que esta genera
     SfxGenerator ..> SfxSynth : genera muestras
     SfxGenerator ..> WavWriter : escribe wav en resources/sfx
+
+    %% --- Capa servidor (F2: salas, game loop, sesiones de red) ---
+
+    class ServerConfig {
+        <<record inmutable: límites de red (doc 10)>>
+        +int port
+        +String password
+        +int maxTotalConnections
+        +int maxConnectionsPerIp
+        +int maxMessagesPerSecond
+        +long helloTimeoutMillis
+        +long idleTimeoutMillis
+        +long emptyRoomCloseMillis
+        +int snapshotOutboxCapacity
+        +int dormantTicks
+        +long countdownMillis
+        +double TICK_MILLIS$
+        +double SNAPSHOT_MILLIS$
+        +defaultConfig(port, password)$ ServerConfig
+    }
+
+    class MessageRateLimiter {
+        <<ventana deslizante 1 s, un hilo (lector)>>
+        -Clock clock
+        -int limitPerSecond
+        +MessageRateLimiter(clock, limit)
+        +accept() boolean
+        +pending() int
+    }
+
+    class GameLoop {
+        <<30 Hz acumulador, no es hilo (lo llama la sala)>>
+        -MatchSession session
+        -double accumulatorMillis
+        +GameLoop(session)
+        +advance(nowMillis)
+        +tickCount() long
+    }
+
+    class MatchSession {
+        <<partida en curso (un hilo: el de la sala)>>
+        +long FIXED_SEED$
+        -World world
+        -long seed
+        -MapStyle style
+        -List~MatchPlayer~ players
+        -Consumer~Message~ broadcaster
+        -int dormantTicks
+        +MatchSession(world, seed, style, players, broadcaster, dormantTicks)
+        +world() World
+        +players() List~MatchPlayer~
+        +seed() long
+        +style() MapStyle
+        +tick()
+        +markDormant(playerId)
+        +matchEnded() boolean
+        +applyMove(playerId, mask)
+        +applyShoot(playerId, direction)
+        +applyAbility(playerId)
+        +broadcastSnapshot()
+        +buildSnapshot() Message
+        +buildMatchStart(hostId) Message
+        +heroState(hero) HeroState
+        +toMessage(event)$ GameEventMsg
+        +maskToVec2(mask)$ Vec2
+        +velocityToDirection(velocity)$ Direction
+    }
+
+    class MatchPlayer {
+        <<record: jugador de la partida>>
+        +int playerId
+        +String name
+        +HeroClass heroClass
+        +int slot
+    }
+
+    class RoomCommand {
+        <<sealed interface: comandos de sala>>
+    }
+
+    class RoomCommand_Join {
+        +int playerId
+        +String name
+    }
+
+    class RoomCommand_ChooseClassMsg {
+        +int playerId
+        +HeroClass heroClass
+    }
+
+    class RoomCommand_ReadyToggleMsg {
+        +int playerId
+        +boolean ready
+    }
+
+    class RoomCommand_ConfigureMatchMsg {
+        +int playerId
+        +MapStyle mapStyle
+        +GameMode mode
+    }
+
+    class RoomCommand_MoveMsg {
+        +int playerId
+        +int mask
+    }
+
+    class RoomCommand_ShootMsg {
+        +int playerId
+        +Direction direction
+    }
+
+    class RoomCommand_AbilityMsg {
+        +int playerId
+    }
+
+    class RoomCommand_LeaveMsg {
+        +int playerId
+    }
+
+    class RoomCommand_Disconnect {
+        +int playerId
+    }
+
+    class Room {
+        <<un hilo por sala; máquina OPEN→COUNTDOWN→IN_MATCH→FINISHED→OPEN (y CLOSED)>>
+        +int SLOTS$
+        -String code
+        -ServerConfig config
+        -Clock clock
+        -RoomManager manager
+        -ConcurrentLinkedQueue~RoomCommand~ inbox
+        -List~Seat~ seats
+        -List~Integer~ waiters
+        -MapStyle mapStyle
+        -GameMode mode
+        -volatile RoomState state
+        -MatchSession session
+        -GameLoop loop
+        -long countdownStartedAt
+        -long emptySince
+        -Thread thread
+        -volatile boolean closed
+        +code() String
+        +state() RoomState
+        +start()
+        +stop()
+        +submit(command)
+        -run()
+        -waitForWork()
+        -runOnce()
+        -drainInbox()
+        -handle(command)
+        -handleJoin(join)
+        -handleChooseClass(choose)
+        -handleReady(ready)
+        -handleConfigure(configure)
+        -removeSeat(playerId)
+        -startMatch()
+        -endMatch()
+        -closeRoom()
+        -hostId() int
+        -allReady() boolean
+        -seatOf(playerId) Seat
+        -broadcastUpdate()
+    }
+
+    class Seat {
+        <<puesto del lobby (clase interna de Room)>>
+        +int playerId
+        +String name
+        +HeroClass heroClass
+        +boolean ready
+    }
+
+    class RoomManager {
+        <<enrutea mensajes de red → comandos de sala; sala única pre-creada>>
+        +String CODE_ALPHABET$
+        -ServerConfig config
+        -Clock clock
+        -AtomicReference~Room~ room
+        -Map~Integer,ClientSession~ sessions
+        -Map~Integer,String~ names
+        -Map~String,Integer~ connectionsPerIp
+        -AtomicInteger nextClientId
+        -String roomCode
+        +roomCode() String
+        +nextClientId() int
+        +tryRegister(session) boolean
+        +helloAccepted(id, name)
+        +dispatch(id, message)
+        +clientLeft(id)
+        +sendTo(id, message)
+        +nameOf(id) String
+        +roomClosed(code)
+        +generateRoomCode(random)$ String
+        +currentRoom() Room
+        +liveConnections() int
+        +config() ServerConfig
+        +clock() Clock
+    }
+
+    class GameServer {
+        <<ServerSocket + hilo de accept; una ClientSession por cliente>>
+        -ServerConfig config
+        -RoomManager manager
+        -ServerSocket serverSocket
+        -Thread acceptor
+        +GameServer(config, clock)
+        +port() int
+        +roomCode() String
+        +manager() RoomManager
+        +start()
+        +stop()
+        -acceptLoop()
+    }
+
+    class ClientSession {
+        <<una conexión: hilo lector + escritor; outbox con descarte>>
+        -int id
+        -Socket socket
+        -ServerConfig config
+        -RoomManager manager
+        -MessageRateLimiter rateLimiter
+        -ArrayBlockingQueue~Message~ outbox
+        -Object closeLock
+        -DataOutputStream out
+        -Thread writer
+        -volatile boolean open
+        +id() int
+        +remoteAddress() String
+        +send(message)
+        +close()
+        +isOpen() boolean
+        -start()
+        -readLoop(in)
+        -handleHello(hello) boolean
+        -writeLoop()
+    }
+
+    class ServerMain {
+        <<punto de entrada: CLI --port/--password>>
+        +main(args)$
+    }
+
+    %% Relaciones de la capa servidor
+    MessageRateLimiter --> Clock
+    GameLoop --> MatchSession : tick() / broadcastSnapshot()
+    MatchSession --> World : tick(), removeHero(), drainEvents()
+    MatchSession --> MatchPlayer : contiene
+    MatchSession ..> GameEvent : toMessage()
+    MatchPlayer --> HeroClass
+
+    RoomCommand_Join --|> RoomCommand
+    RoomCommand_ChooseClassMsg --|> RoomCommand
+    RoomCommand_ReadyToggleMsg --|> RoomCommand
+    RoomCommand_ConfigureMatchMsg --|> RoomCommand
+    RoomCommand_MoveMsg --|> RoomCommand
+    RoomCommand_ShootMsg --|> RoomCommand
+    RoomCommand_AbilityMsg --|> RoomCommand
+    RoomCommand_LeaveMsg --|> RoomCommand
+    RoomCommand_Disconnect --|> RoomCommand
+
+    Room o-- Seat : puestos del lobby
+    Room --> ServerConfig : topes, timeouts
+    Room --> Clock : temporizadores
+    Room --> RoomManager : sendTo, roomClosed
+    Room o-- MatchSession : partida en curso
+    Room o-- GameLoop : game loop
+    Room ..> RoomCommand : inbox (drainInbox)
+    Room ..> MapLoader : loadVault01() en startMatch()
+    Room ..> HeroFactory : crea héroes en startMatch()
+    Room ..> World : create in startMatch()
+
+    RoomManager --> ServerConfig
+    RoomManager --> Clock
+    RoomManager o-- Room : sala actual
+    RoomManager o-- ClientSession : conexiones vivas
+    RoomManager ..> RoomCommand : dispatch → inbox
+
+    GameServer --> ServerConfig
+    GameServer o-- RoomManager : crea al iniciar
+    GameServer ..> ClientSession : una por conexión
+
+    ClientSession --> ServerConfig
+    ClientSession --> RoomManager : dispatch, sendTo, clientLeft
+    ClientSession --> MessageRateLimiter : límite de mensajes/s
+    ClientSession ..> MessageCodec : read/write (framing)
+    ClientSession ..> HelloValidator : valida el Hello
+
+    ServerMain ..> GameServer : crea y arranca
+    ServerMain ..> SystemClock : reloj de pared

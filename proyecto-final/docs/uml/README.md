@@ -9,16 +9,16 @@ cambia una clase pública, actualiza el `.mmd` correspondiente en la misma PR.
 | Archivo | Diagrama | Fase |
 |---|---|---|
 | `01-casos-de-uso.mmd` | Casos de uso (v1; versión final en F5) | F0 |
-| `02-clases-dominio-f0.mmd` | Clases del dominio `core` **+ capa cliente modo solo** (v4, estado F1 fase 4: `LocalSession`, `GameView`, `InputState`, `CameraController`, SFX) | F0, se actualiza cada fase |
-| `03-spike-f0.mmd` | Infraestructura del spike (server/client, provisional) | F0 |
+| `02-clases-dominio-f0.mmd` | Clases del dominio `core` + capa cliente (modo solo) **+ servidor headless** (v5, estado F2 fase 2: `Room`, `MatchSession`, `GameLoop`, `RoomManager`, `GameServer`, `ClientSession`, `ServerConfig`, `MessageRateLimiter`, `RoomCommand`, `Clock`/`SystemClock`) | F0, se actualiza cada fase |
+| `03-estados-partida.mmd` | Estados de la partida: Lobby → CuentaInicial → EnJuego → CuentaFinal → Fin (implementados en `Room`, F2) | F2 |
 | `04-secuencia-tick.mmd` | Secuencia de un fotograma del modo solo: input → `LocalSession.advance` → `World.tick` → eventos → render (un solo hilo) | F1 |
 
 Faltan (según `docs/plan/02`, sección 7):
 
-- Clases de red/protocolo (`Message`, `Snapshot`) — F2
-- Secuencia: disparar / recolectar / depositar — F2/F3
+- Secuencia: disparar (`ShootIntent` → `Projectile` → `HeroDamaged`) — F2/F3
+- Secuencia: recolectar y depositar — F3
 - Estados del guardia — F3
-- Colaboración del game loop (servidor, un hilo por sala) — F2/F3
+- Despliegue (1 servidor, 3 clientes, TCP) — F2/F3
 - Plantillas de issue y PR — ver issue 12 del doc 12
 
 ## Cómo exportar los PNG
