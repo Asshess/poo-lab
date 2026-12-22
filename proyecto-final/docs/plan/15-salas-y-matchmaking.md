@@ -165,6 +165,8 @@ En modo LAN (ver `13`) el anfitrión arranca el **mismo** `GameServer` con `maxR
 
 ## 6. Cambios en el protocolo (reemplazan lo de `13`, sección 5)
 
+> **Alcance de F2 (decidido 10/12, ver `docs/PROMPT-F2.md`):** en F2 el servidor tiene **una sola sala pre-creada** al arrancar (`maxRooms = 1`): no hay `QuickPlay`, `CreateRoom`, `JoinRoom`, `ListRooms`, `RoomList` ni `Rematch` (son F3, tareas 3.12–3.15). El jugador entra **automáticamente** al conectarse: `Hello` → `HelloAccepted` → `RoomJoined`, y el lobby usa `ChooseClass`, `ReadyToggle`, `ConfigureMatch` (reemplaza a `SetRoomOptions` en F2: sin `mutator`, que llega con `16`) y `Leave` (reemplaza a `LeaveRoom`). El `RoomUpdate` de F2 no lleva `visibility` (la sala única es pública) y sus opciones son planas: `mapStyle`, `mode`, `state`. Los campos exactos implementados están en `04` §4 (canónico para F2); esta sección es canónica para F3.
+
 **Saludo (primer mensaje de toda conexión):**
 
 | Mensaje | Campos | Uso |

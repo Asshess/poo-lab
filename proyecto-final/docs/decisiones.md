@@ -22,6 +22,7 @@ Estados: ✅ confirmada por el usuario · 🟡 propuesta (pendiente confirmació
 | 04/12 | Protocolo canónico: doc 15 (salas) + doc 13 (LAN/Online). El §4 del doc 04 se **reescribe en F2** para eliminar la duplicación (nombres de mensajes) | ✅ |
 | 04/12 | Puerto `5555` es **provisional** hasta la prueba de puertos del salón (tarea 0.10) | ✅ |
 | 04/12 | `maxRooms`: 1 en F2 → 4 en F3 | ✅ |
+| 22/12 | `protocolVersion = 1` se fija en F2 fase 1 (`Protocol.VERSION`): framing `[int longitud][byte tipo][payload]` donde la longitud cubre el byte de tipo más el payload; tope 64 KB; `ObjectOutputStream` prohibido. Todo cambio de mensaje en F2 sube la versión y actualiza 04 §4 y 15 §6 | ✅ implementado |
 
 ## Arquitectura
 

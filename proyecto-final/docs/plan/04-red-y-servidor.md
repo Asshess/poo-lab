@@ -57,36 +57,54 @@ while (running) {
 
 ## 4. Protocolo de mensajes
 
-Cada mensaje: `[int longitud][byte tipo][payload]`.
+Implementado en `ve.ucab.crystalheist.net` (módulo `core`): `Protocol`, `MessageType`, los 18 mensajes como `record`, `MessageCodec` y `HelloValidator`. Los mensajes de sala de F3 (`QuickPlay`, `CreateRoom`, `JoinRoom`, `ListRooms`, ...) viven en `15` §6 y `13` §5; **esta sección es canónica para el subconjunto de F2**, que es el que existe en el código.
 
-### Cliente → Servidor
+### Framing
 
-| Tipo | Campos | Uso |
-|---|---|---|
-| `Hello` (antes `JoinRequest`; ver `15`) | versión, nombre, clave del servidor | Entrar al servidor |
-| `ChooseClass` | `HeroClass` | Elegir clase |
-| `ReadyToggle` | boolean | Marcar listo |
-| `ConfigureMatch` | modo, tiempo (solo anfitrión) | Modo Extracción/Supervivencia |
-| `MoveIntent` | direcciones presionadas (bitmask), número de secuencia | Movimiento |
-| `ShootIntent` | dirección | Disparo primario |
-| `AbilityIntent` | dirección opcional | Habilidad |
-| `Ping` | marca de tiempo | Medir latencia |
-| `Leave` | — | Salir |
+Cada mensaje viaja como `[int longitud][byte tipo][payload]`:
 
-### Servidor → Cliente
+- `longitud` = número de bytes que siguen (el byte de tipo **más** el payload). Nunca es 0; tope `Protocol.MAX_MESSAGE_BYTES = 64 * 1024`.
+- `tipo` = `ordinal()` de `MessageType`.
+- `payload` = campos en big-endian con `DataOutputStream`/`DataInputStream` (**prohibido `ObjectOutputStream`**).
+- `MessageCodec.write(Message, DataOutputStream)` / `read(DataInputStream)`. El `read` devuelve `null` ante un EOF ordenado (desconexión limpia) y lanza `ProtocolException` ante longitud inválida (≤0 o >64 KB), tipo desconocido, frame truncado o payload corrupto (código de enum fuera de rango, cadena UTF inválida) → se cierra **esa** conexión y el servidor sigue (§7).
+- `Protocol.VERSION = 1` (se fijó en F2, ver `docs/decisiones.md`); todo cambio de mensaje la sube y actualiza esta sección y `15` §6.
 
-| Tipo | Campos | Uso |
-|---|---|---|
-| `HelloAccepted` (antes `JoinAccepted`) | tu id | Respuesta |
-| `RoomUpdate` (antes `LobbyUpdate`; ver `15`) | código, jugadores, clases, listos, opciones | Lobby de la sala |
-| `MatchStart` | mapa, semilla, spawns, config | Inicio |
-| `Snapshot` | tick, héroes, guardias, proyectiles, cristales, bonus, trampas, marcador | Estado (20 Hz) |
-| `GameEventMsg` | evento (ver `02` sección 6) | Efectos y sonido |
-| `MatchEnd` | ganador, estadísticas | Fin |
-| `Pong` | eco | Latencia |
-| `ErrorMsg` | código | Rechazos |
+### Mensajes de F2 (18)
 
-**Reglas de snapshot:** mandar **posiciones absolutas** (no deltas) para tolerar pérdidas de estado; comprimir posiciones a `short` en décimas de casilla si el tráfico molesta.
+| Dirección | Mensaje | Campos del `record` | Uso |
+|---|---|---|---|
+| C→S | `Hello` | `protocolVersion`, `name` (1–16: letras, números, espacio, `_`, `-`; se recorta, doc 15 §7), `serverPassword` | Primer mensaje obligatorio (5 s) |
+| S→C | `HelloAccepted` | `yourId` | Conexión aceptada |
+| S→C | `RoomJoined` | `code`, `hostId`, `slot` (0–2 por orden de llegada) | Al conectar se entra en la sala única |
+| S→C | `RoomUpdate` | `code`, `players[]` (`id`, `name`, `slot`, `heroClass` ó nulo, `ready`, `isHost`), `mapStyle`, `mode`, `state` | Cualquier cambio del lobby |
+| C→S | `ChooseClass` | `heroClass` | Elegir clase en el lobby |
+| C→S | `ReadyToggle` | `ready` | Marcar listo |
+| C→S | `ConfigureMatch` | `mapStyle`, `mode` | Solo el anfitrión; si no → `NO_ERES_ANFITRION` |
+| S→C | `MatchStart` | `seed`, `mapStyle`, `cols`, `rows`, `grid` (byte por casilla), `core`, `spawns`, `zonas`, `hostId` | El mapa lo genera el servidor (fase 4; antes, `vault01`) |
+| C→S | `MoveIntent` | `mask` (bitmask de 4 direcciones: `NORTH_BIT`…`WEST_BIT`), `sequence` | Movimiento (el servidor decide velocidad y muro) |
+| C→S | `ShootIntent` | `direction` | Disparo primario |
+| C→S | `AbilityIntent` | `direction` (ó nulo) | Habilidad |
+| S→C | `Snapshot` | `tick`, `heroes[]` (`id`, `xTenths`, `yTenths`, `hp`, `alive`, `state`, `heroClass`), `projectiles[]` (`id`, `xTenths`, `yTenths`, `direction`) | 20 Hz, posiciones **absolutas** |
+| S→C | `GameEventMsg` | `kind` + campos según el evento (`HeroDamaged`, `AbilityUsed`, `BlockDestroyed`, `WallRejected`; ver `02` §6) | Efectos y sonido |
+| S→C | `MatchEnd` | `winnerId` (ó `NO_WINNER = −1`), `results[]` (`playerId`, `kills`, `crystals`) | **Definido y probado en F2; se envía en F3** |
+| C→S | `Ping` | `timestamp` | Cada 2 s |
+| S→C | `Pong` | `timestamp` (eco) | Latencia |
+| C→S | `Leave` | — | Salir (lobby o partida) |
+| S→C | `ErrorMsg` | `code` (`VERSION_INCOMPATIBLE`, `CLAVE_INCORRECTA`, `NOMBRE_INVALIDO`, `SERVIDOR_LLENO`, `SALA_LLENA`, `SALA_EN_PARTIDA`, `NO_ERES_ANFITRION`, `DEMASIADAS_SOLICITUDES`; `SALA_NO_EXISTE` reservado para F3) | Rechazos |
+
+Validación del `Hello` (orden fijo, `HelloValidator`, puro y testable sin socket): versión → clave → nombre.
+
+### Codificación del mapa en `MatchStart`
+
+- La cuadrícula viaja **byte a byte, sin longitud explícita**: exactamente `cols`×`rows` bytes, en orden fila a fila. El byte es `Tile.code()` (0 piso, 1 muro fijo, 2 bloque destructible, 3 muro artificial) y el cliente reconstruye los tiles con `Tile.fromCode` (el bloque sale con su HP de `GameConfig.CRATE_HP`).
+- Núcleo, spawns y zonas no son tiles: viajan como celdas `(col, row)` de 2 bytes cada una; las zonas van como una lista por jugador con su tamaño.
+- El cliente nunca genera mapas (plan 14 §7).
+
+### Reglas de snapshot
+
+- Posiciones **absolutas** (no deltas) para tolerar pérdidas de estado, comprimidas a `short` en **décimas de casilla**.
+- Frecuencia 20 Hz (`GameConfig.SNAPSHOT_RATE`); la simulación corre a 30 Hz (§3).
+- En F2 el snapshot lleva héroes (con `HeroState` activo/dormido/muerto) y proyectiles; cristales, guardias, bonus y marcador entran en F3.
 
 ## 5. Suavizar el movimiento en el cliente
 
@@ -103,25 +121,29 @@ Con 20 snapshots por segundo, un rival se vería a saltos. Solución simple y su
 
 ## 6. Fase de lobby y arranque
 
+Flujo de F2 (sala única pre-creada, `maxRooms = 1`; ver `15` §5 y la nota de alcance de `15` §6): al conectarse el jugador entra **automáticamente** en la sala, sin `QuickPlay` ni menú de salas (eso es F3).
+
 ```mermaid
 sequenceDiagram
   participant C as Cliente
   participant S as Servidor
   C->>S: Hello(versión, nombre, clave)
   S-->>C: HelloAccepted(id)
-  C->>S: QuickPlay
-  S-->>C: RoomJoined(código)
+  Note over S: sala única pre-creada al arrancar
+  S-->>C: RoomJoined(código, slot)
   S-->>C: RoomUpdate
-  C->>S: ChooseClass(Tank)
+  C->>S: ChooseClass(Tanque)
   C->>S: ReadyToggle(true)
   S-->>C: RoomUpdate (todos)
-  Note over S: 3 listos, cuenta 3-2-1
-  S-->>C: MatchStart
+  Note over S: 3 listos → estado COUNTDOWN (3-2-1)
+  S-->>C: MatchStart(mapa, spawns, zonas)
   loop 30 Hz
-    C->>S: MoveIntent / ShootIntent
-    S-->>C: Snapshot (20 Hz) + GameEventMsg
+    C->>S: MoveIntent / ShootIntent / AbilityIntent
   end
-  S-->>C: MatchEnd(ganador)
+  loop 20 Hz
+    S-->>C: Snapshot + GameEventMsg
+  end
+  Note over C,S: MatchEnd se envía en F3
 ```
 
 ## 7. Desconexiones y errores (aquí es donde se ve ingeniería real)
@@ -130,7 +152,7 @@ sequenceDiagram
 |---|---|
 | Cliente se cierra de golpe | `IOException` capturada, se elimina su `ClientHandler`, su héroe queda "dormido" 30 s y luego sale |
 | Mensaje con tipo desconocido o longitud absurda | `ProtocolException`, se cierra esa conexión, el servidor sigue |
-| Un cuarto cliente intenta entrar | `LobbyFullException` → `ErrorMsg(LOBBY_LLENO)` |
+| Un cuarto cliente intenta entrar a la sala | `ErrorMsg(SALA_LLENA)` |
 | Servidor cae | El cliente muestra "Conexión perdida" y vuelve al menú |
 | Cliente envía intenciones a ritmo exagerado | Límite de mensajes por segundo; se ignora el exceso |
 | Cooldown manipulado | Imposible: el cooldown vive en el servidor |
@@ -152,10 +174,10 @@ java -jar client/target/client.jar --host localhost --port 5555 --name Sofi
 
 ## 9. Lista de verificación de red (para el rol A)
 
-- [ ] El `core` no importa nada de `java.net` ni de gráficos, salvo la capa `net`.
-- [ ] Cada `Message` tiene test de ida y vuelta.
+- [x] El `core` no importa nada de `java.net` ni de gráficos, salvo la capa `net` (verificado 22/12: solo `core.net`).
+- [x] Cada `Message` tiene test de ida y vuelta (`MessageCodecRoundTripTest`, 17 tests) y el codec rechaza tipo desconocido, longitud inválida, frame truncado y payload corrupto (`MessageCodecRejectTest`, 9 tests).
 - [ ] El servidor jamás confía en coordenadas enviadas por el cliente.
-- [ ] Hay límite de tamaño para mensajes (por ejemplo 64 KB).
+- [x] Hay límite de tamaño para mensajes: `Protocol.MAX_MESSAGE_BYTES = 64 KB`, aplicado y probado en `MessageCodec`.
 - [ ] Todos los `Socket` se cierran en `finally` o con `try-with-resources`.
 - [ ] El servidor sobrevive a que se desconecten los 3 clientes y acepta una nueva partida.
 - [ ] Documentado en un diagrama de secuencia y de despliegue.
