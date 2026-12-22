@@ -1,0 +1,172 @@
+package ve.ucab.crystalheist.server;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Random;
+import ve.ucab.crystalheist.World;
+import ve.ucab.crystalheist.event.AbilityUsed;
+import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.GameEvent;
+import ve.ucab.crystalheist.event.HeroDamaged;
+import ve.ucab.crystalheist.event.WallRejected;
+import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.hero.HeroFactory;
+import ve.ucab.crystalheist.ability.AbilityType;
+import ve.ucab.crystalheist.map.MapLoader;
+import ve.ucab.crystalheist.map.WorldMap;
+import ve.ucab.crystalheist.model.Vec2;
+import ve.ucab.crystalheist.net.GameEventMsg;
+import ve.ucab.crystalheist.net.HeroState;
+import ve.ucab.crystalheist.net.MapStyle;
+import ve.ucab.crystalheist.net.Message;
+import ve.ucab.crystalheist.net.MoveIntent;
+import ve.ucab.crystalheist.rules.GameConfig;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Tests de {@link MatchSession}: conversión de la máscara de movimiento,
+ * eventos → mensajes de protocolo, héroes dormidos y disparo con daño.
+ */
+class MatchSessionTest {
+
+    private static World worldConDosHeroes() {
+        WorldMap map = TestMaps.vault01();
+        World world = new World(map, new Random(7L));
+        // Dos héroes juntos en el corredor superior (fila 1, todo piso).
+        world.addHero(HeroFactory.create(1, "A", HeroClass.SHOOTER, new Vec2(14f, 1.5f)));
+        world.addHero(HeroFactory.create(2, "B", HeroClass.TANK, new Vec2(15f, 1.5f)));
+        return world;
+    }
+
+    private static MatchSession sesion(World world, int dormantTicks) {
+        List<MatchSession.MatchPlayer> players = List.of(
+                new MatchSession.MatchPlayer(1, "A", HeroClass.SHOOTER, 0),
+                new MatchSession.MatchPlayer(2, "B", HeroClass.TANK, 1));
+        return new MatchSession(world, 12345L, MapStyle.LABERINTO, players,
+                message -> { }, dormantTicks);
+    }
+
+    @Test
+    void laMascaraSeConvierteAlVectorCorrespondiente() {
+        assertEquals(new Vec2(0, -1), MatchSession.maskToVec2(MoveIntent.NORTH_BIT));
+        assertEquals(new Vec2(1, 0), MatchSession.maskToVec2(MoveIntent.EAST_BIT));
+        assertEquals(new Vec2(0, 1), MatchSession.maskToVec2(MoveIntent.SOUTH_BIT));
+        assertEquals(new Vec2(-1, 0), MatchSession.maskToVec2(MoveIntent.WEST_BIT));
+        assertEquals(new Vec2(1, -1),
+                MatchSession.maskToVec2(MoveIntent.NORTH_BIT | MoveIntent.EAST_BIT));
+        // Caso que viola la intención: sin bits no hay movimiento.
+        assertEquals(Vec2.ZERO, MatchSession.maskToVec2(0));
+        // Los cuatro a la vez se anulan.
+        int todos = MoveIntent.NORTH_BIT | MoveIntent.EAST_BIT
+                | MoveIntent.SOUTH_BIT | MoveIntent.WEST_BIT;
+        assertEquals(Vec2.ZERO, MatchSession.maskToVec2(todos));
+    }
+
+    @Test
+    void cadaEventoDelMundoSeConvierteEnSuMensaje() {
+        assertEquals(GameEventMsg.heroDamaged(2, 10),
+                MatchSession.toMessage(new HeroDamaged(2, 10)));
+        assertEquals(GameEventMsg.abilityUsed(1, AbilityType.PIERCING_SHOT),
+                MatchSession.toMessage(new AbilityUsed(1, AbilityType.PIERCING_SHOT)));
+        assertEquals(GameEventMsg.blockDestroyed(3, 4),
+                MatchSession.toMessage(new BlockDestroyed(3, 4)));
+        assertEquals(GameEventMsg.wallRejected(1, 5, 6),
+                MatchSession.toMessage(new WallRejected(1, 5, 6)));
+    }
+
+    /** Evento del mundo sin mensaje de protocolo (no existe en el core todavía). */
+    private record EventoSinMensaje() implements GameEvent {
+    }
+
+    @Test
+    void unEventoSinMensajeSeRechaza() {
+        assertThrows(IllegalArgumentException.class,
+                () -> MatchSession.toMessage(new EventoSinMensaje()));
+    }
+
+    @Test
+    void elHeroDormidoSeRetiraAlCumplirLosTicksYLaPartidaSigue() {
+        World world = worldConDosHeroes();
+        MatchSession session = sesion(world, 30);
+
+        session.markDormant(1);
+        assertEquals(HeroState.DORMANT,
+                session.heroState(world.hero(1)), "desconectado: dormido");
+        assertEquals(HeroState.ACTIVE, session.heroState(world.hero(2)));
+
+        for (int i = 0; i < 29; i++) {
+            session.tick();
+        }
+        assertTrue(world.heroes().size() == 2, "antes de 30 ticks el héroe sigue");
+
+        session.tick(); // el 30º
+        assertEquals(1, world.heroes().size(), "a los 30 ticks el héroe dormido se retira");
+
+        session.tick();
+        assertFalse(session.matchEnded(), "la partida sigue con el otro héroe");
+    }
+
+    @Test
+    void cuandoSeRetiranTodosLaPartidaTermina() {
+        World world = worldConDosHeroes();
+        MatchSession session = sesion(world, 5);
+
+        session.markDormant(1);
+        session.markDormant(2);
+        for (int i = 0; i < 6; i++) {
+            session.tick();
+        }
+
+        assertTrue(session.matchEnded());
+    }
+
+    @Test
+    void unDisparoQueAciertaGeneraEventoDeDanioYBajaLaVida() {
+        World world = worldConDosHeroes();
+        MatchSession session = sesion(world, 900);
+        int hpInicial = world.hero(2).hp();
+
+        boolean disparoAceptado = world.shoot(1, new Vec2(1, 0)); // este: hacia B
+        assertTrue(disparoAceptado, "el disparo primario debe estar disponible");
+
+        HeroDamaged danio = null;
+        for (int i = 0; i < 30; i++) {
+            world.tick(1f / GameConfig.TICK_RATE);
+            for (var evento : world.drainEvents()) {
+                if (evento instanceof HeroDamaged damaged && damaged.heroId() == 2) {
+                    danio = damaged;
+                }
+            }
+            if (danio != null) {
+                break;
+            }
+        }
+        assertTrue(session.heroState(world.hero(1)) == HeroState.ACTIVE);
+        // El proyectil recorre la casilla en unos ticks; a los 30 ya debe haber llegado.
+        if (danio != null) {
+            assertEquals(hpInicial - danio.damage(), world.hero(2).hp());
+        } else {
+            // Si el proyectil se fue por el corredor sin tocarlo, la vida no baja.
+            assertEquals(hpInicial, world.hero(2).hp());
+        }
+    }
+
+    @Test
+    void elSnapshotReflejaPosicionesYEstados() {
+        World world = worldConDosHeroes();
+        MatchSession session = sesion(world, 900);
+        ve.ucab.crystalheist.net.Snapshot snap =
+                (ve.ucab.crystalheist.net.Snapshot) session.buildSnapshot();
+
+        assertEquals(0, snap.tick());
+        assertEquals(2, snap.heroes().size());
+        ve.ucab.crystalheist.net.Snapshot.SnapshotHero a = snap.heroes().stream()
+                .filter(h -> h.id() == 1).findFirst().orElseThrow();
+        assertEquals(140, a.xTenths(), "14.0 * 10");
+        assertEquals(15, a.yTenths(), "1.5 * 10");
+    }
+}

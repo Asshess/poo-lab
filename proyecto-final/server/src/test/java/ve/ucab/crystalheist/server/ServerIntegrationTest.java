@@ -1,0 +1,509 @@
+package ve.ucab.crystalheist.server;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.map.WorldMap;
+import ve.ucab.crystalheist.model.Direction;
+import ve.ucab.crystalheist.net.ChooseClass;
+import ve.ucab.crystalheist.net.ConfigureMatch;
+import ve.ucab.crystalheist.net.ErrorCode;
+import ve.ucab.crystalheist.net.ErrorMsg;
+import ve.ucab.crystalheist.net.EventKind;
+import ve.ucab.crystalheist.net.GameEventMsg;
+import ve.ucab.crystalheist.net.GameMode;
+import ve.ucab.crystalheist.net.Hello;
+import ve.ucab.crystalheist.net.HeroState;
+import ve.ucab.crystalheist.net.MapStyle;
+import ve.ucab.crystalheist.net.MatchStart;
+import ve.ucab.crystalheist.net.Message;
+import ve.ucab.crystalheist.net.MessageType;
+import ve.ucab.crystalheist.net.MoveIntent;
+import ve.ucab.crystalheist.net.Ping;
+import ve.ucab.crystalheist.net.Pong;
+import ve.ucab.crystalheist.net.Protocol;
+import ve.ucab.crystalheist.net.ReadyToggle;
+import ve.ucab.crystalheist.net.RoomJoined;
+import ve.ucab.crystalheist.net.RoomState;
+import ve.ucab.crystalheist.net.RoomUpdate;
+import ve.ucab.crystalheist.net.Snapshot;
+import ve.ucab.crystalheist.net.ShootIntent;
+import ve.ucab.crystalheist.rules.GameConfig;
+import ve.ucab.crystalheist.util.SystemClock;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Tests de integración de la fase 2 de {@code docs/PROMPT-F2.md} (puntos
+ * (b)–(h) de su lista de tests): {@link GameServer} real sobre un puerto
+ * aleatorio y clientes reales de sockets ({@link FakeClient}). El punto (a)
+ * (determinismo del game loop con reloj inyectado) vive en
+ * {@link GameLoopTest}.
+ *
+ * <p>El mapa de la partida es siempre {@code vault01} con la semilla fija,
+ * así que la geometría es conocida: los spawns están en (15,1), (3,9) y
+ * (27,9). Desde (3.5, 9.5) una bala hacia el ESTE recorre la fila 9 (piso
+ * continuo) y llega al héroe de (27.5, 9.5) a los ~1.2 s; sin guardias ni
+ * cristales en F2, ese es el único daño posible y el test lo puede
+ * afirmar con exactitud.</p>
+ */
+class ServerIntegrationTest {
+
+    private static final String CLAVE = "clave123";
+
+    /**
+     * Configuración de prueba: cuenta regresiva y héroe dormido cortos para
+     * que los tests no duren más de lo que el protocolo exige.
+     */
+    private static ServerConfig configDePrueba(int maxTotal, int maxPorIp,
+            int dormantTicks, long countdownMillis) {
+        return new ServerConfig(0, CLAVE, maxTotal, maxPorIp, 60,
+                5_000, 10_000, 10_000, 64, dormantTicks, countdownMillis);
+    }
+
+    private static GameServer servidor(ServerConfig config) throws IOException {
+        GameServer server = new GameServer(config, new SystemClock());
+        server.start();
+        return server;
+    }
+
+    /** @return el {@link ErrorCode} del próximo {@code ErrorMsg} del cliente. */
+    private static ErrorCode errorDe(FakeClient c) throws IOException {
+        return ((ErrorMsg) c.readUntil(MessageType.ERROR_MSG)).code();
+    }
+
+    /** @return el jugador de id en el {@code update} (siempre existe en los tests). */
+    private static RoomUpdate.RoomPlayer jugadorDe(RoomUpdate update, int id) {
+        return update.players().stream().filter(p -> p.id() == id).findFirst()
+                .orElseThrow(() -> new AssertionError("el jugador " + id + " no está en " + update));
+    }
+
+    private static Optional<Snapshot.SnapshotHero> heroEn(Snapshot snap, int id) {
+        return snap.heroes().stream().filter(h -> h.id() == id).findFirst();
+    }
+
+    /**
+     * Ponto (b): tres clientes reales juegan una partida de principio a
+     * fin: Hello → RoomJoined → clase → listos → COUNTDOWN → MatchStart
+     * con la cuadrícula completa de vault01 → MoveIntent → Snapshot →
+     * daño de un disparo, verificado en el estado que el servidor
+     * broadcastea.
+     */
+    @Test
+    void tresClientesJueganUnaPartidaCompleta() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 16, 60, 300));
+        try {
+            FakeClient ana = FakeClient.connect(server.port());
+            FakeClient bob = FakeClient.connect(server.port());
+            FakeClient cal = FakeClient.connect(server.port());
+            int idAna = ana.join(Protocol.VERSION, "Ana", CLAVE);
+            int idBob = bob.join(Protocol.VERSION, "Bob", CLAVE);
+            int idCal = cal.join(Protocol.VERSION, "Cal", CLAVE);
+            assertEquals(1, idAna, "el id se asigna por orden de llegada");
+            assertEquals(2, idBob);
+            assertEquals(3, idCal);
+
+            // RoomJoined: código, anfitrión (el primero en llegar) y slot.
+            assertRoomJoined((RoomJoined) ana.readUntil(MessageType.ROOM_JOINED),
+                    server.roomCode(), 1, 0);
+            assertRoomJoined((RoomJoined) bob.readUntil(MessageType.ROOM_JOINED),
+                    server.roomCode(), 1, 1);
+            assertRoomJoined((RoomJoined) cal.readUntil(MessageType.ROOM_JOINED),
+                    server.roomCode(), 1, 2);
+
+            // Elige clase Cal; el broadcast lo muestra en el lobby.
+            cal.send(new ChooseClass(HeroClass.TANK));
+            RoomUpdate update;
+            do {
+                update = (RoomUpdate) cal.readUntil(MessageType.ROOM_UPDATE);
+            } while (jugadorDe(update, idCal).heroClass() != HeroClass.TANK);
+            assertEquals(HeroClass.TANK, jugadorDe(update, idCal).heroClass());
+
+            // Los tres listos: COUNTDOWN (300 ms) y MatchStart.
+            ana.send(new ReadyToggle(true));
+            bob.send(new ReadyToggle(true));
+            cal.send(new ReadyToggle(true));
+
+            MatchStart start = (MatchStart) ana.readUntil(MessageType.MATCH_START);
+            assertEquals(MatchSession.FIXED_SEED, start.seed());
+            assertEquals(1, start.hostId());
+            WorldMap mapa = TestMaps.vault01();
+            assertEquals(mapa.width(), start.cols());
+            assertEquals(mapa.height(), start.rows());
+            byte[] esperado = cuadraticaDelMapa(mapa);
+            assertArrayEquals(esperado, start.grid(), "la cuadrícula viaja completa y exacta");
+            assertEquals(15, start.core().col(), "el Núcleo está en (15,9) en vault01");
+            assertEquals(9, start.core().row());
+            assertEquals(15, start.spawns().get(0).col(), "spawn de Ana: (15,1)");
+            assertEquals(3, start.spawns().get(1).col(), "spawn de Bob: (3,9)");
+            assertEquals(27, start.spawns().get(2).col(), "spawn de Cal: (27,9)");
+            assertEquals(3, start.zonas().size(), "una zona de escape por jugador");
+            // Los otros dos clientes también reciben el inicio.
+            assertNotNull(bob.readUntil(MessageType.MATCH_START));
+            assertNotNull(cal.readUntil(MessageType.MATCH_START));
+
+            // Ana se mueve al oeste (fila 1, pasillo abierto); Bob dispara
+            // al ESTE: la bala recorre la fila 9 y llega a Cal (~1.2 s).
+            ana.send(new MoveIntent(MoveIntent.WEST_BIT, 1));
+            bob.send(new ShootIntent(Direction.EAST));
+
+            boolean eventoDeDañoVisto = false;
+            Snapshot conDaño = null;
+            boolean anaSeMovi = false;
+            long limite = System.currentTimeMillis() + 8_000;
+            while (conDaño == null && System.currentTimeMillis() < limite) {
+                for (Message m : ana.skipped()) {
+                    if (m instanceof GameEventMsg e && e.kind() == EventKind.HERO_DAMAGED
+                            && e.heroId() == idCal && e.damage() == 10) {
+                        eventoDeDañoVisto = true;
+                    }
+                }
+                ana.skipped().clear();
+                Snapshot snap = (Snapshot) ana.readUntil(MessageType.SNAPSHOT);
+                for (Snapshot.SnapshotHero h : snap.heroes()) {
+                    if (h.id() == idCal && h.state() == HeroState.ACTIVE
+                            && h.hp() == GameConfig.TANK_MAX_HP - GameConfig.SHOOTER_PRIMARY_DAMAGE) {
+                        conDaño = snap; // 130 de 140: un disparo de Tirador exacto
+                    }
+                }
+                Optional<Snapshot.SnapshotHero> anaEnSnap = heroEn(snap, idAna);
+                if (anaEnSnap.isPresent() && anaEnSnap.get().xTenths() < 155) {
+                    anaSeMovi = true; // partió de x=15.5 (155 en décimas)
+                }
+            }
+            // El evento de daño puede haber llegado en la misma tanda que el
+            // snapshot con 130 HP (y entonces quedó en `skipped()` al salir
+            // del bucle): lo reviso una vez más.
+            for (Message m : ana.skipped()) {
+                if (m instanceof GameEventMsg e && e.kind() == EventKind.HERO_DAMAGED
+                        && e.heroId() == idCal && e.damage() == 10) {
+                    eventoDeDañoVisto = true;
+                }
+            }
+            assertNotNull(conDaño, "el disparo de Bob debe dejar a Cal con 130 de 140");
+            assertEquals(3, conDaño.heroes().size(), "los tres héroes siguen en la partida");
+            assertTrue(eventoDeDañoVisto, "debe llegar el evento HERO_DAMAGED(3, 10)");
+            assertTrue(anaSeMovi, "el MoveIntent de Ana debe desplazarla en el snapshot");
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
+     * Punto (c): si un cliente se desconecta a mitad de partida, los otros
+     * siguen jugando; el héroe del caído queda {@code DORMANT} y se retira
+     * del mundo al cumplir el plazo configurado.
+     */
+    @Test
+    void unClienteQueSeVaDejaSuHeroeDormidoYLoRetiraAlCumplirElPlazo() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 16, 60, 300));
+        try {
+            FakeClient ana = FakeClient.connect(server.port());
+            FakeClient bob = FakeClient.connect(server.port());
+            FakeClient cal = FakeClient.connect(server.port());
+            int idAna = ana.join(Protocol.VERSION, "Ana", CLAVE);
+            int idBob = bob.join(Protocol.VERSION, "Bob", CLAVE);
+            int idCal = cal.join(Protocol.VERSION, "Cal", CLAVE);
+            ana.readUntil(MessageType.ROOM_JOINED);
+            bob.readUntil(MessageType.ROOM_JOINED);
+            cal.readUntil(MessageType.ROOM_JOINED);
+            ana.send(new ReadyToggle(true));
+            bob.send(new ReadyToggle(true));
+            cal.send(new ReadyToggle(true));
+            ana.readUntil(MessageType.MATCH_START);
+            bob.readUntil(MessageType.MATCH_START);
+            cal.readUntil(MessageType.MATCH_START);
+
+            // Bob se va: los otros dos siguen recibiendo snapshots.
+            bob.close();
+
+            Snapshot conDormido = null;
+            Snapshot sinBob = null;
+            long limite = System.currentTimeMillis() + 8_000;
+            while ((conDormido == null || sinBob == null)
+                    && System.currentTimeMillis() < limite) {
+                Snapshot snap = (Snapshot) cal.readUntil(MessageType.SNAPSHOT);
+                for (Snapshot.SnapshotHero h : snap.heroes()) {
+                    if (h.id() == idBob && h.state() == HeroState.DORMANT) {
+                        conDormido = snap;
+                    }
+                }
+                if (snap.heroes().size() == 2) {
+                    sinBob = snap;
+                }
+            }
+            assertNotNull(conDormido, "el héroe de Bob debe quedar DORMANT, no borrarse al instante");
+            assertNotNull(sinBob, "al cumplir el plazo (60 ticks) el héroe de Bob se retira");
+            assertTrue(sinBob.tick() > 0, "la partida sigue avanzando sin Bob");
+            assertTrue(heroEn(sinBob, idAna).orElseThrow().state() == HeroState.ACTIVE,
+                    "Ana sigue activa");
+            assertTrue(heroEn(sinBob, idCal).orElseThrow().state() == HeroState.ACTIVE,
+                    "Cal sigue activo");
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
+     * Punto (d): un {@code Hello} con versión, clave o nombre inválidos
+     * recibe su {@code ErrorMsg} y el servidor cierra la conexión
+     * (decisión 8: el error mata solo esa conexión).
+     */
+    @Test
+    void unHelloInvalidoRecibeElErrorCorrespondienteYElServidorCierra() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 16, 60, 3_000));
+        try {
+            // Versión incompatible.
+            FakeClient c = FakeClient.connect(server.port());
+            c.send(new Hello(Protocol.VERSION + 1, "Ana", CLAVE));
+            assertEquals(ErrorCode.VERSION_INCOMPATIBLE, errorDe(c));
+            assertNull(c.read(), "el servidor debe cerrar la conexión tras el error");
+            c.close();
+
+            // Clave incorrecta.
+            c = FakeClient.connect(server.port());
+            c.send(new Hello(Protocol.VERSION, "Ana", "otra-clave"));
+            assertEquals(ErrorCode.CLAVE_INCORRECTA, errorDe(c));
+            assertNull(c.read());
+            c.close();
+
+            // Nombre vacío (los espacios se recortan antes de validar).
+            c = FakeClient.connect(server.port());
+            c.send(new Hello(Protocol.VERSION, "   ", CLAVE));
+            assertEquals(ErrorCode.NOMBRE_INVALIDO, errorDe(c));
+            assertNull(c.read());
+            c.close();
+
+            // El servidor sigue aceptando clientes válidos. (Los ids se
+            // asignan por orden de llegada: los tres saludos inválidos
+            // anteriores ya consumieron el 1, 2 y el 3.)
+            c = FakeClient.connect(server.port());
+            int idValido = c.join(Protocol.VERSION, "Ana", CLAVE);
+            assertTrue(idValido > 0, "el servidor sigue asignando ids a clientes válidos");
+            c.readUntil(MessageType.ROOM_JOINED);
+            c.close();
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
+     * Punto (e): al llegar el tope de conexiones totales, la que no cupo
+     * recibe {@code SERVIDOR_LLENO} y se cierra (decisión 10).
+     */
+    @Test
+    void laConexionQueNoCupoEnElTopeTotalRecibeServidorLleno() throws Exception {
+        GameServer server = servidor(configDePrueba(4, 16, 60, 3_000));
+        try {
+            List<FakeClient> vivos = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                FakeClient c = FakeClient.connect(server.port());
+                c.join(Protocol.VERSION, "j" + i, CLAVE);
+                vivos.add(c);
+            }
+            FakeClient extra = FakeClient.connect(server.port());
+            extra.send(new Hello(Protocol.VERSION, "extra", CLAVE));
+            assertEquals(ErrorCode.SERVIDOR_LLENO, errorDe(extra));
+            assertNull(extra.read(), "la conexión que no cupo se cierra");
+            extra.close();
+            vivos.forEach(FakeClient::close);
+        } finally {
+            server.stop();
+        }
+    }
+
+    /** Punto (e, caso por IP): el tope por dirección también cierra con el mismo error. */
+    @Test
+    void laConexionQueNoCupoEnElTopePorIPLlenaRecibeServidorLleno() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 3, 60, 3_000));
+        try {
+            List<FakeClient> vivos = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                FakeClient c = FakeClient.connect(server.port());
+                c.join(Protocol.VERSION, "j" + i, CLAVE);
+                vivos.add(c);
+            }
+            FakeClient extra = FakeClient.connect(server.port());
+            extra.send(new Hello(Protocol.VERSION, "extra", CLAVE));
+            assertEquals(ErrorCode.SERVIDOR_LLENO, errorDe(extra));
+            assertNull(extra.read());
+            extra.close();
+            vivos.forEach(FakeClient::close);
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
+     * Punto (f): una sala vacía se cierra al cumplir 10 s (decisión 9), con
+     * el reloj inyectado y la máquina de estados sin hilo (runOnce). Caso
+     * que viola el plazo (9 999 ms) y caso que lo cumple (10 000 ms).
+     */
+    @Test
+    void laSalaVaciaSeCierraAPasadosDiezSegundos() {
+        ServerConfig cfg = configDePrueba(16, 16, 60, 3_000);
+        FakeClock relojGestor = new FakeClock(); // la sala inicial del gestor queda congelada
+        FakeClock relojSala = new FakeClock();
+        RoomManager gestor = new RoomManager(cfg, relojGestor, "AAAA");
+        Room sala = new Room("BBBB", cfg, relojSala, gestor);
+
+        sala.submit(new RoomCommand.Join(1, "Ana"));
+        sala.runOnce();
+        sala.submit(new RoomCommand.Disconnect(1));
+        sala.runOnce(); // vacía: empieza a correr el plazo
+
+        // Caso que viola: 9 999 ms no bastan.
+        relojSala.advance(9_999);
+        sala.runOnce();
+        assertEquals(RoomState.OPEN, sala.state(), "a 9 999 ms la sala sigue abierta");
+
+        // Caso que cumple: cruzar los 10 s la cierra.
+        relojSala.advance(1);
+        sala.runOnce();
+        assertEquals(RoomState.CLOSED, sala.state());
+
+        // El gestor re-abre la sala CONSERVANDO el código (decisión 9).
+        Room reabierta = gestor.currentRoom();
+        assertEquals("BBBB", reabierta.code());
+        assertEquals(RoomState.OPEN, reabierta.state());
+    }
+
+    /** Punto (f, complemento): un jugador nuevo que llega reinicia el plazo de cierre. */
+    @Test
+    void laLlegadaDeUnJugadorNuevoReiniciaElPlazoDeCierre() {
+        ServerConfig cfg = configDePrueba(16, 16, 60, 3_000);
+        FakeClock relojGestor = new FakeClock();
+        FakeClock relojSala = new FakeClock();
+        RoomManager gestor = new RoomManager(cfg, relojGestor, "AAAA");
+        Room sala = new Room("BBBB", cfg, relojSala, gestor);
+
+        sala.submit(new RoomCommand.Join(1, "Ana"));
+        sala.runOnce();
+        sala.submit(new RoomCommand.Disconnect(1));
+        sala.runOnce(); // vacía desde t=0
+
+        // A los 5 s llega Bob: si el plazo no se reinicia, la sala se cerraría a t=10 s.
+        relojSala.advance(5_000);
+        sala.submit(new RoomCommand.Join(2, "Bob"));
+        sala.runOnce();
+        assertEquals(RoomState.OPEN, sala.state());
+
+        // Bob se va a t=15 s: el plazo corre desde entonces, no desde t=0.
+        relojSala.advance(10_000);
+        sala.submit(new RoomCommand.Disconnect(2));
+        sala.runOnce();
+        relojSala.advance(9_999);
+        sala.runOnce();
+        assertEquals(RoomState.OPEN, sala.state(),
+                "a t=24 999 ms solo pasaron 9 999 ms desde la última salida");
+        relojSala.advance(1);
+        sala.runOnce();
+        assertEquals(RoomState.CLOSED, sala.state());
+    }
+
+    /**
+     * Punto (g): {@code ConfigureMatch} lo envía solo el anfitrión; quien
+     * no lo es recibe {@code NO_ERES_ANFITRION} (decisión 8), y el
+     * anfitrión sí puede cambiar las opciones.
+     */
+    @Test
+    void configurarLaPartidaSinSerAnfitrionRecibeError() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 16, 60, 3_000));
+        try {
+            FakeClient ana = FakeClient.connect(server.port());
+            int idAna = ana.join(Protocol.VERSION, "Ana", CLAVE);
+            ana.readUntil(MessageType.ROOM_JOINED);
+            FakeClient bob = FakeClient.connect(server.port());
+            int idBob = bob.join(Protocol.VERSION, "Bob", CLAVE);
+            bob.readUntil(MessageType.ROOM_JOINED);
+
+            // Bob no es anfitrión: error.
+            bob.send(new ConfigureMatch(MapStyle.ABIERTO, GameMode.EXTRACCION));
+            assertEquals(ErrorCode.NO_ERES_ANFITRION, errorDe(bob));
+
+            // Ana sí es anfitrión: el cambio viaja en el broadcast.
+            ana.send(new ConfigureMatch(MapStyle.ABIERTO, GameMode.EXTRACCION));
+            RoomUpdate update;
+            do {
+                update = (RoomUpdate) ana.readUntil(MessageType.ROOM_UPDATE);
+            } while (update.mapStyle() != MapStyle.ABIERTO);
+            assertEquals(MapStyle.ABIERTO, update.mapStyle());
+            assertEquals(GameMode.EXTRACCION, update.mode());
+            assertNull(jugadorDe(update, idBob).heroClass(),
+                    "quien no eligió clase se muestra sin clase en el lobby");
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
+     * Punto (h): si el anfitrión se va, el rol pasa al siguiente por orden
+     * de llegada (decisión 8) sin que los demás pierdan la sala.
+     */
+    @Test
+    void cuandoElAnfitrionSeVaElRolPasaAlSiguientePorOrdenDeLlegada() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 16, 60, 3_000));
+        try {
+            FakeClient ana = FakeClient.connect(server.port());
+            int idAna = ana.join(Protocol.VERSION, "Ana", CLAVE);
+            ana.readUntil(MessageType.ROOM_JOINED);
+            FakeClient bob = FakeClient.connect(server.port());
+            int idBob = bob.join(Protocol.VERSION, "Bob", CLAVE);
+            RoomJoined joined = (RoomJoined) bob.readUntil(MessageType.ROOM_JOINED);
+            assertEquals(idAna, joined.hostId(), "al entrar Bob, la sala tiene anfitrión");
+
+            // Ana (anfitriona) se va.
+            ana.close();
+
+            RoomUpdate update;
+            do {
+                update = (RoomUpdate) bob.readUntil(MessageType.ROOM_UPDATE);
+            } while (update.players().size() != 1);
+            assertEquals(1, update.players().size(), "solo queda Bob en la sala");
+            RoomUpdate.RoomPlayer bobSole = update.players().get(0);
+            assertEquals(idBob, bobSole.id());
+            assertTrue(bobSole.isHost(), "el rol de anfitrión pasa al siguiente por orden de llegada");
+        } finally {
+            server.stop();
+        }
+    }
+
+    /** El {@code Ping} de keepalive recibe su {@code Pong} con el mismo timestamp (doc 15 §7). */
+    @Test
+    void unPingRecibeUnPongConElMismoTimestamp() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 16, 60, 3_000));
+        try {
+            FakeClient c = FakeClient.connect(server.port());
+            c.join(Protocol.VERSION, "Ana", CLAVE);
+            c.send(new Ping(1234L));
+            Pong pong = (Pong) c.readUntil(MessageType.PONG);
+            assertEquals(1234L, pong.timestamp());
+        } finally {
+            server.stop();
+        }
+    }
+
+    private static void assertRoomJoined(RoomJoined joined, String code, int hostId, int slot) {
+        assertEquals(code, joined.code());
+        assertEquals(hostId, joined.hostId());
+        assertEquals(slot, joined.slot());
+    }
+
+    /** @return la cuadrícula esperada del mapa (byte por casilla, fila a fila). */
+    private static byte[] cuadraticaDelMapa(WorldMap mapa) {
+        byte[] grid = new byte[mapa.width() * mapa.height()];
+        for (int row = 0; row < mapa.height(); row++) {
+            for (int col = 0; col < mapa.width(); col++) {
+                grid[row * mapa.width() + col] = mapa.grid()[row][col].code();
+            }
+        }
+        return grid;
+    }
+}
