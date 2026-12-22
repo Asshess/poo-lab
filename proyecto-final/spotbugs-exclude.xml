@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Filtros de SpotBugs de Crystal Heist 2D.
+
+  Regla (AGENTS.md, sección "Estilo"): solo se excluye un hallazgo cuando el
+  patrón es una decisión de diseño documentada, y cada exclusión lleva su
+  porqué. Un bug real se arregla, no se filtra.
+
+  Ejecutar: mvn verify (el check de SpotBugs corre en la fase verify).
+-->
+<FindBugsFilter>
+
+  <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2 en World.random (campo Random).
+       Decisión: el Random se INYECTA con semilla (regla de oro 4,
+       determinismo) y los tests/LocalSession lo consultan para reproducir
+       la secuencia de aleatoriedad. Hacer una copia defensiva de Random
+       rompería el propósito (la semilla ya se fijó en el constructor). -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.World" />
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP" />
+      <Bug pattern="EI_EXPOSE_REP2" />
+    </Or>
+  </Match>
+
+  <!-- CT_CONSTRUCTOR_THROW en Character (validación de invariantes).
+       Decisión: el constructor lanza IllegalArgumentException si maxHp < 1
+       porque el HP es un invariante de la clase (AGENTS.md: excepciones del
+       dominio en lugar de RuntimeException genéricas). El riesgo que señala
+       SpotBugs (finalizer sobre objeto a medio construir) no aplica: la
+       jerarquía Entity->Character no declara finalizers. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.model.Character" />
+    <Bug pattern="CT_CONSTRUCTOR_THROW" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP en LocalSession.world() y LocalSession.hero().
+       Decisión: la vista (GameView) DEBE leer el estado vivo de la
+       simulación cada fotograma para dibujarla (tiles, héroes,
+       proyectiles). Copiar World/Hero por fotograma no es viable (el
+       mundo es la simulación, no un valor; la retícula es 2D). El
+       contrato lo documenta el Javadoc: "lo dibuja la vista, no lo toca
+       nadie más" (un proceso, un hilo: decisión 8 de PROMPT-F1). -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.LocalSession" />
+    <Method name="world" />
+    <Bug pattern="EI_EXPOSE_REP" />
+  </Match>
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.LocalSession" />
+    <Method name="hero" />
+    <Bug pattern="EI_EXPOSE_REP" />
+  </Match>
+
+</FindBugsFilter>

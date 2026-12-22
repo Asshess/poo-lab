@@ -39,12 +39,17 @@ public final class WorldMap {
     }
 
     /**
-     * @return la retícula de tiles. Es para que el {@code World} haga su
-     *         copia mutable; el llamador no debe conservar ni modificar la
-     *         matriz devuelta
+     * @return una copia de la retícula de tiles (copia por filas; los
+     *         {@code Tile} son objetos de valor inmutables, ver
+     *         {@link DestructibleBlock#nextState}). El {@code World} la usa
+     *         como base de su retícula mutable; nadie más debe conservarla.
      */
     public Tile[][] grid() {
-        return grid;
+        Tile[][] copy = new Tile[grid.length][];
+        for (int row = 0; row < grid.length; row++) {
+            copy[row] = grid[row].clone();
+        }
+        return copy;
     }
 
     /** Ancho en casillas. */

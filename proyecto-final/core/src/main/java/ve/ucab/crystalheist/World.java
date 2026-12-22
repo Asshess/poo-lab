@@ -55,17 +55,11 @@ public final class World {
      */
     public World(WorldMap map, Random random) {
         this.map = map;
-        this.grid = copyGrid(map.grid());
+        // map.grid() ya devuelve una copia privada (ver WorldMap): esta es la
+        // retícula mutable que el World puede alterar (bloques rotos, muros).
+        this.grid = map.grid();
         this.heroes = new ArrayList<>();
         this.random = random;
-    }
-
-    private static Tile[][] copyGrid(Tile[][] source) {
-        Tile[][] copy = new Tile[source.length][];
-        for (int row = 0; row < source.length; row++) {
-            copy[row] = source[row].clone();
-        }
-        return copy;
     }
 
     /** @return el mapa de origen (metadatos: Núcleo, spawns, zonas). */
