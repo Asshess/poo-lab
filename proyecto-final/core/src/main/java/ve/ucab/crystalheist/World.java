@@ -111,6 +111,20 @@ public final class World {
     }
 
     /**
+     * Quita un héroe de la partida: cuando un jugador se desconecta, su
+     * héroe queda dormido 30 s (900 ticks) y luego se retira con este
+     * método (doc 04 §7). Los proyectiles que ya lanzó siguen volando:
+     * pertenecen al mundo, no al héroe.
+     *
+     * @param heroId id del héroe
+     * @throws IllegalArgumentException si no existe
+     */
+    public void removeHero(int heroId) {
+        Hero target = hero(heroId);
+        heroes.remove(target);
+    }
+
+    /**
      * Aplica la intención de movimiento de un jugador (doc 02 §8, paso 1).
      *
      * @param heroId id del héroe

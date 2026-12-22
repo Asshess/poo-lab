@@ -3,6 +3,7 @@ package ve.ucab.crystalheist;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.StringReader;
@@ -196,5 +197,40 @@ class WorldTest {
         assertEquals(0, mundo.countArtificialWalls());
         assertTrue(mundo.tileAt(3, 2) instanceof FloorTile,
                 "el muro rechazado no debe quedar en la retícula");
+    }
+
+    // F2: cuando un jugador se desconecta, su héroe duerme 30 s y luego el
+    // servidor lo retira; la partida de los demás sigue corriendo.
+
+    @Test
+    void removeHeroRetiraElHeroYLaPartidaSigueCorriendo() {
+        world.addHero(HeroFactory.create(2, "Beto", HeroClass.TANK, new Vec2(2.5f, 3.5f)));
+        world.setMoveIntent(1, new Vec2(1, 0));
+        world.setMoveIntent(2, new Vec2(0, 1));
+        world.removeHero(1);
+        assertEquals(1, world.heroes().size(), "solo debe quedar el héroe 2");
+        world.setMoveIntent(2, new Vec2(0, 1));
+        float yAntes = world.hero(2).position().y();
+        for (int i = 0; i < 30; i++) {
+            world.tick(DT);
+        }
+        assertTrue(world.hero(2).position().y() > yAntes,
+                "los héroes restantes deben seguir moviéndose tras el retiro");
+    }
+
+    @Test
+    void removeHeroConIdInexistenteLanzaIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class, () -> world.removeHero(99),
+                "retirar un héroe que no existe debe fallar, no pasar desapercibido");
+        assertEquals(1, world.heroes().size(), "la lista de héroes no debe mutar");
+    }
+
+    @Test
+    void unHeroRetiradoNoPuedeRecibirIntenciones() {
+        world.removeHero(1);
+        assertThrows(IllegalArgumentException.class, () -> world.setMoveIntent(1, new Vec2(1, 0)),
+                "un héroe retirado no puede recibir intenciones");
+        assertThrows(IllegalArgumentException.class, () -> world.shoot(1, new Vec2(1, 0)),
+                "un héroe retirado no puede disparar");
     }
 }
