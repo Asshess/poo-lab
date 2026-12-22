@@ -39,8 +39,8 @@ décimas de casilla, `MoveIntent(mask, sequence)` con `NORTH_BIT`…`WEST_BIT`,
 
 ### Recorrido en vivo (fuera de JUnit, con el mapa real `vault01`)
 
-Demo `DemoProtocolo` (fuente en
-`/tmp/opencode/ch-f1/demo-protocolo-fase1/DemoProtocolo.java`), corriendo
+Demo `DemoProtocolo` (fuente:
+`proyecto-final/docs/runbooks/demo-fase-1-protocolo/DemoProtocolo.java`), corriendo
 contra `core/target/classes` con `MapLoader.loadVault01()`:
 
 | Mensaje | Resultado medido |
