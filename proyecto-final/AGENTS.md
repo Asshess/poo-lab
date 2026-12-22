@@ -64,6 +64,7 @@ docs/     plan, UML (.mmd), informe, decisiones, playtests
 ## Pruebas
 
 - JUnit 5. Los tests del dominio viven en `core/src/test/java` y **no dependen de libGDX**.
+- **Todo lo que se escribe lleva test** (regla del usuario, 21/12): dominio → unitarios en `core`; servidor → tests de integración con clientes falsos; cliente → lo que sea puro (sesión, input, cámara, síntesis de SFX) se testea sin libGDX y lo que exija GL se verifica en vivo (Xvfb + pixel scan) con los puntos del DoD listados uno por uno.
 - Toda lógica nueva lleva su test: fórmulas, cooldowns, daño, A\*, visión, reglas de mapa, protocolo, salas y reglas de victoria.
 - Un test de regla se escribe con **un caso que la viola y otro que la cumple**.
 - Nada de `Thread.sleep` en tests del dominio: inyecta el reloj.
