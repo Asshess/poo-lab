@@ -1,5 +1,7 @@
-%% UML v5 (F2 fase 2, 22/12) — Clases del dominio (core) + capa cliente (modo solo)
-%% + servidor headless (salas, game loop, sesiones de red).
+%% UML v6 (F2 fase 3, 24/12) — Clases del dominio (core) + capa cliente (modo solo y red)
+%% + cliente de red (menú Solo/Online, lobby, NetSession, ClientSocket,
+%%   SnapshotBuffer, HeroPrediction, CollisionGrid) + servidor headless
+%% (salas, game loop, sesiones de red).
 %% Debe coincidir con el código: si cambia una clase pública, se actualiza este
 %% diagrama en la misma PR (regla de AGENTS.md). F3 agrega las guardias.
 %% El flujo input → LocalSession → World.tick → eventos → render tiene su
@@ -373,7 +375,7 @@ classDiagram
         +connected(from, to) boolean
     }
 
-    %% --- Capa cliente (modo solo de F1; decisión 8, sin libGDX salvo GameView) ---
+    %% --- Capa cliente (modo solo de F1; decisión 8, libGDX en GameView/MainView/OnlineView) ---
 
     class InputState {
         <<record inmutable: input de un fotograma (doc 07)>>
@@ -438,7 +440,7 @@ classDiagram
     }
 
     class GameView {
-        <<libGDX: ApplicationListener (unica clase client con GL)>>
+        <<libGDX: ApplicationListener del modo solo>>
         -LauncherConfig config
         -CameraController camera
         -LocalSession session
@@ -462,6 +464,261 @@ classDiagram
         -handleEvents()
         -renderWorld()
         -renderPauseOverlay()
+    }
+
+    %% --- Capa cliente de red (F2 fase 3: menú, online, máquina de estados, predicción) ---
+
+    class LauncherConfig {
+        <<record inmutable: arranque del cliente (args + client.properties)>>
+        +String host
+        +int port
+        +String name
+        +String mode
+        +String key
+        +parse(args)$ LauncherConfig
+        +parse(base, args)$ LauncherConfig
+        +load(file, args)$ LauncherConfig
+        +isOnline() boolean
+        +isSolo() boolean
+    }
+
+    class DesktopLauncher {
+        <<punto de entrada: ventana 768×448 + CLI --mode/--host/--port/--name/--key>>
+        +main(args)$
+    }
+
+    class MainView {
+        <<libGDX: ApplicationListener, menú Solo/Online>>
+        -LauncherConfig config
+        -GameView soloView
+        -OnlineView onlineView
+        -SpriteBatch batch
+        -BitmapFont font
+        -Texture whiteSprite
+        -int menuCursor
+        +MainView(config)
+        +create()
+        +resize(width, height)
+        +render()
+        +pause()
+        +resume()
+        +dispose()
+        -renderMenu()
+        -startSolo()
+        -startOnline()
+        -disposeMenu()
+    }
+
+    class OnlineView {
+        <<libGDX: vista online (conexión, lobby, countdown y partida)>>
+        -LauncherConfig config
+        -CameraController camera
+        -Map~Integer,String~ nombresPorId
+        -NetSession session
+        -SpriteBatch batch
+        -BitmapFont font
+        -Texture whiteSprite
+        -Sound shootSfx
+        -Sound hitSfx
+        -Sound blockBreakSfx
+        -Sound abilitySfx
+        -CollisionGrid grid
+        -MatchStart matchStart
+        -HeroPrediction prediction
+        -int lastSentMask
+        -int sequence
+        -Direction facing
+        -Set~Integer~ seenProjectiles
+        -boolean shootSfxArmed
+        -boolean paused
+        +OnlineView(config)
+        +create()
+        +resize(width, height)
+        +render()
+        +dispose()
+        -reconnect()
+        -renderLobby()
+        -renderCountdown()
+        -renderMatch(dt)
+        -iniciarPartida(m)
+        -updateMatch(dt, sample)
+        -procesarEventos(sample)
+        -drawMatch(sample)
+        -hud()
+        ~alphaFor(state)$ float
+        ~directionFromMask(mask)$ Direction
+    }
+
+    class NetSession {
+        <<máquina de estados CONNECTING→LOBBY→COUNTDOWN→MATCH→DISCONNECTED; un hilo lector>>
+        +int CONNECT_TIMEOUT_MILLIS$
+        -ConnectionFactory factory
+        -String host
+        -int port
+        -String name
+        -String password
+        -LongSupplier clock
+        -ConcurrentLinkedQueue~GameEventMsg~ events
+        -SnapshotBuffer snapshotBuffer
+        -Thread readerThread
+        -Object closeLock
+        -volatile NetConnection connection
+        -volatile State state
+        -volatile boolean closed
+        -volatile int localId
+        -volatile int slot
+        -volatile String roomCode
+        -volatile RoomUpdate roomUpdate
+        -volatile MatchStart matchStart
+        -volatile MatchEnd matchEnd
+        -volatile long pingMillis
+        -volatile String errorMessage
+        +NetSession(factory, host, port, name, password, clock)
+        +connect(host, port, name, password)$ NetSession
+        +factoryOf(connection)$ ConnectionFactory
+        +send(message)
+        +close()
+        +state() State
+        +isClosed() boolean
+        +localId() int
+        +slot() int
+        +roomCode() String
+        +latestRoomUpdate() RoomUpdate
+        +matchStart() MatchStart
+        +matchEnd() MatchEnd
+        +snapshotBuffer() SnapshotBuffer
+        +drainEvents() List~GameEventMsg~
+        +pingMillis() long
+        +errorMessage() String
+        -runReader()
+        -handle(message)
+        -transition(next)
+        -setDisconnected(message)
+        ~describeError(code)$ String
+    }
+
+    class NetSession_State {
+        <<enumeration>>
+        CONNECTING
+        LOBBY
+        COUNTDOWN
+        MATCH
+        DISCONNECTED
+    }
+
+    class NetSession_ConnectionFactory {
+        <<interface funcional: crea el canal (socket real o falso)>>
+        +create() NetConnection
+    }
+
+    class NetConnection {
+        <<interface: canal de mensajes cliente-servidor (AutoCloseable)>>
+        +read() Message
+        +write(message)
+        +close()
+    }
+
+    class ClientSocket {
+        <<transporte TCP con framing, TCP_NODELAY y Ping cada 2 s>>
+        +long PING_INTERVAL_MILLIS$
+        +int SOCKET_TIMEOUT_MILLIS$
+        -Socket socket
+        -DataInputStream in
+        -DataOutputStream out
+        -Thread pingThread
+        -Object writeLock
+        -volatile boolean closed
+        +ClientSocket(socket, clock, pingIntervalMillis)
+        +connect(host, port, connectTimeoutMillis)$ ClientSocket
+        +read() Message
+        +write(message)
+        +close()
+        +isClosed() boolean
+        +protocolVersion()$ int
+    }
+
+    class SnapshotBuffer {
+        <<buffer de snapshots para interpolación (100 ms por defecto)>>
+        +int CAPACITY$
+        +long DEFAULT_DRAW_DELAY_MILLIS$
+        -Deque~Entry~ entries
+        +add(snapshot, arrivalMillis)
+        +isEmpty() boolean
+        +latest() Snapshot
+        +sample(nowMillis, drawDelayMillis) Sample
+    }
+
+    class SnapshotBuffer_Sample {
+        <<record anidado: muestra interpolada>>
+        +List~InterpolatedHero~ heroes
+        +List~InterpolatedProjectile~ projectiles
+        +Snapshot reference
+    }
+
+    class SnapshotBuffer_InterpolatedHero {
+        <<record anidado>>
+        +int id
+        +float x
+        +float y
+        +int hp
+        +boolean alive
+        +HeroState state
+        +HeroClass heroClass
+    }
+
+    class SnapshotBuffer_InterpolatedProjectile {
+        <<record anidado>>
+        +int id
+        +float x
+        +float y
+        +Direction direction
+    }
+
+    class HeroPrediction {
+        <<predicción del héroe local + reconciliación con snapshots>>
+        -int localId
+        -float x
+        -float y
+        -boolean synced
+        -boolean hasSpawn
+        -int mask
+        -int lastSequence
+        -float speed
+        -int hp
+        -boolean alive
+        -HeroState state
+        -HeroClass heroClass
+        +HeroPrediction(localId, heroClass)
+        +onSpawn(x, y)
+        +hasPosition() boolean
+        +onIntentSent(mask, sequence)
+        +onSnapshot(hero) boolean
+        +advance(dt, grid)
+        +x() float
+        +y() float
+        +isSynced() boolean
+        +lastSequence() int
+        +mask() int
+        +hp() int
+        +alive() boolean
+        +state() HeroState
+        +heroClass() HeroClass
+        +isDimmed() boolean
+    }
+
+    class CollisionGrid {
+        <<retícula de colisión local espejo de World (regla 6)>>
+        -int cols
+        -int rows
+        -Tile[][] grid
+        +CollisionGrid(cols, rows, grid)
+        +fromMatchStart(matchStart)$ CollisionGrid
+        +cols() int
+        +rows() int
+        +isWalkable(col, row) boolean
+        +tileAt(col, row) Tile
+        +setTile(col, row, tile)
+        +resolveMovement(x, y, delta) Vec2
     }
 
     SystemClock --|> Clock
@@ -546,6 +803,68 @@ classDiagram
     GameView ..> SfxSynth : carga los wav que esta genera
     SfxGenerator ..> SfxSynth : genera muestras
     SfxGenerator ..> WavWriter : escribe wav en resources/sfx
+
+    %% Relaciones del cliente de red (F2 fase 3)
+    DesktopLauncher ..> LauncherConfig : load()
+    DesktopLauncher --> MainView : ventana 768×448
+    MainView --> LauncherConfig
+    MainView --> GameView : modo solo (delega)
+    MainView --> OnlineView : modo online (delega)
+    GameView --> LauncherConfig : nombre y modo
+    OnlineView --> LauncherConfig : host, puerto, nombre
+    OnlineView --> NetSession : estado, envío de intenciones
+    OnlineView --> SnapshotBuffer : sample() y latest()
+    OnlineView --> CollisionGrid : retícula local
+    OnlineView --> HeroPrediction : héroe local
+    OnlineView --> CameraController : sigue al héroe local
+    OnlineView ..> NetSession_State : una pantalla por estado
+    OnlineView ..> MatchStart : mapa, spawns, zonas
+    OnlineView ..> RoomUpdate : lobby
+    OnlineView ..> GameEventMsg : SFX y tiles rotos
+    OnlineView ..> MoveIntent : bitmask + secuencia
+    OnlineView ..> ShootIntent : disparo
+    OnlineView ..> AbilityIntent : habilidad
+    OnlineView ..> ChooseClass : lobby
+    OnlineView ..> ReadyToggle : lobby
+    OnlineView ..> ConfigureMatch : anfitrión
+    NetSession --> NetSession_State : estado
+    NetSession --> NetSession_ConnectionFactory : crea el canal
+    NetSession o-- NetConnection : un hilo lector
+    NetSession o-- SnapshotBuffer : snapshots a 20 Hz
+    NetSession ..> ClientSocket : connect() en producción
+    NetSession ..> Hello : primer mensaje
+    NetSession ..> RoomUpdate : latestRoomUpdate()
+    NetSession ..> MatchStart : matchStart()
+    NetSession ..> MatchEnd : matchEnd()
+    NetSession ..> GameEventMsg : drainEvents()
+    NetSession ..> Pong : mide ping
+    NetSession ..> ErrorMsg : errorMessage()
+    NetSession ..> Leave : close()
+    NetSession_ConnectionFactory ..> NetConnection : create()
+    ClientSocket --|> NetConnection
+    ClientSocket ..> MessageCodec : framing
+    ClientSocket ..> Message
+    ClientSocket ..> Ping : cada 2 s
+    ClientSocket ..> Protocol : VERSION
+    SnapshotBuffer o-- Snapshot : últimos 3 con llegada
+    SnapshotBuffer ..> SnapshotBuffer_Sample : sample()
+    SnapshotBuffer_Sample o-- SnapshotBuffer_InterpolatedHero : héroes
+    SnapshotBuffer_Sample o-- SnapshotBuffer_InterpolatedProjectile : proyectiles
+    SnapshotBuffer_Sample --> Snapshot : referencia
+    SnapshotBuffer_InterpolatedHero --> HeroState
+    SnapshotBuffer_InterpolatedHero --> HeroClass
+    SnapshotBuffer_InterpolatedProjectile --> Direction
+    HeroPrediction --> HeroClass : velocidad
+    HeroPrediction --> HeroState : estado
+    HeroPrediction --> CollisionGrid : advance() con colisión
+    HeroPrediction ..> Snapshot : onSnapshot(hero)
+    HeroPrediction ..> MoveIntent : máscara de dirección
+    HeroPrediction ..> Vec2 : avance normalizado
+    CollisionGrid o-- Tile : retícula local mutable
+    CollisionGrid ..> MatchStart : fromMatchStart()
+    CollisionGrid ..> Vec2 : resolveMovement()
+    CollisionGrid ..> Rect : sonda AABB
+    CollisionGrid ..> GameConfig : HERO_SIZE
 
     %% --- Capa servidor (F2: salas, game loop, sesiones de red) ---
 
