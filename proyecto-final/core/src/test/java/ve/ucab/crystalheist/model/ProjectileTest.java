@@ -220,6 +220,61 @@ class ProjectileTest {
         assertEquals(hpAntes, shooter.hp());
     }
 
+    /**
+     * Regresión (en vivo, F2 fase 3): un proyectil que viaja hacia el oeste
+     * y cruza una frontera en coordenada entera quedaba en un bucle infinito
+     * ({@code nextBoundary} devolvía 0, {@code remaining} no avanzaba y el
+     * hilo de la sala se colgaba al 100% de CPU). Debe llegar a la cara del
+     * muro y morir.
+     */
+    @Test
+    void proyectilHaciaElOesteCruzaUnaFronteraEnteraYMuereEnElMuro() {
+        World world = worldCon("""
+                #############
+                #a..........#
+                #############
+                """);
+        Hero shooter = HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
+                new Vec2(1.5f, 1.5f));
+        world.addHero(shooter);
+
+        Projectile p = new Projectile(99, new Vec2(8f, 1.5f), new Vec2(-1f, 0f),
+                1, GameConfig.SHOOTER_PRIMARY_DAMAGE, 0);
+        p.update(0.5f, world);
+
+        assertFalse(p.isAlive(), "el proyectil debió morir contra el muro de la col 0");
+        assertEquals(1.0f, p.position().x(), 1e-3f,
+                "debe detenerse en la cara derecha del muro, no dentro ni al otro lado");
+    }
+
+    /**
+     * Regresión (en vivo, F2 fase 3): mismo caso hacia el norte (dirección
+     * negativa en Y, p. ej. disparar hacia arriba en pantalla), que fue el
+     * que colgó la sala en la verificación del DoD.
+     */
+    @Test
+    void proyectilHaciaElNorteCruzaUnaFronteraEnteraYMuereEnElMuro() {
+        World world = worldCon("""
+                #######
+                #.....#
+                #.....#
+                #.....#
+                #a....#
+                #######
+                """);
+        Hero shooter = HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
+                new Vec2(1.5f, 4.5f));
+        world.addHero(shooter);
+
+        Projectile p = new Projectile(99, new Vec2(2.5f, 4f), new Vec2(0f, -1f),
+                1, GameConfig.SHOOTER_PRIMARY_DAMAGE, 0);
+        p.update(0.5f, world);
+
+        assertFalse(p.isAlive(), "el proyectil debió morir contra el muro de la fila 0");
+        assertEquals(1.0f, p.position().y(), 1e-3f,
+                "debe detenerse en la cara inferior del muro, no dentro ni al otro lado");
+    }
+
     /** Cadencia: dos disparos seguidos en el mismo tick, el segundo se rechaza. */
     @Test
     void laCadenciaLimitaLosDisparosPorSegundo() {

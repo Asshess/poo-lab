@@ -30,6 +30,13 @@ public final class Projectile extends Entity {
     /** Tolerancia para no dar vueltas al llegar exactamente a una frontera. */
     private static final float EPS = 1e-6f;
 
+    /**
+     * Desplazamiento (en casillas) para decidir a qué celda pertenece un punto
+     * que cae justo sobre una frontera: al viajar hacia el oeste/norte, el
+     * punto en la frontera ya pertenece a la celda recién cruzada.
+     */
+    private static final float CELL_EPS = 1e-4f;
+
     private final int ownerId;
     private final int damage;
     private int pierceLeft;
@@ -119,8 +126,8 @@ public final class Projectile extends Entity {
             }
             px = qx;
             py = qy;
-            int col = (int) Math.floor(px);
-            int row = (int) Math.floor(py);
+            int col = cellAt(px, dir.x());
+            int row = cellAt(py, dir.y());
             if (!world.isWalkable(col, row)) {
                 hitTile(world, col, row);
                 if (!alive) {
@@ -156,15 +163,37 @@ public final class Projectile extends Entity {
     }
 
     /**
+     * Celda de una coordenada teniendo en cuenta la dirección: sobre una
+     * frontera exacta, el punto recién cruzado pertenece a la celda hacia la
+     * que se viaja (evita chequear la celda anterior al ir al oeste/norte).
+     */
+    private static int cellAt(float coord, float dir) {
+        if (dir > 0f) {
+            return (int) Math.floor(coord + CELL_EPS);
+        }
+        if (dir < 0f) {
+            return (int) Math.floor(coord - CELL_EPS);
+        }
+        return (int) Math.floor(coord);
+    }
+
+    /**
      * Distancia (a lo largo del vector {@code dir}, de longitud 1) hasta la
-     * próxima frontera vertical de la retícula en la coordenada {@code coord}.
+     * próxima frontera de la retícula en la coordenada {@code coord}.
+     *
+     * <p>Hacia direcciones positivas la frontera es {@code floor(coord) + 1};
+     * hacia negativas es {@code ceil(coord) - 1}: si el proyectil acaba de
+     * cruzar una frontera y está en una coordenada entera, la siguiente
+     * frontera está una casilla más allá (no en el mismo punto, que daría una
+     * distancia 0 y colgaría el bucle).</p>
      */
     private static float nextBoundary(float coord, float dir) {
-        int cell = (int) Math.floor(coord);
         if (dir > 0f) {
+            int cell = (int) Math.floor(coord);
             return (cell + 1f - coord) / dir;
         }
         if (dir < 0f) {
+            int cell = (int) Math.ceil(coord) - 1;
             return (cell - coord) / dir;
         }
         return Float.POSITIVE_INFINITY;
