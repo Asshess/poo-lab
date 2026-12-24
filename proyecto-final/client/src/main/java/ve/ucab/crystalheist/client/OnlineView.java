@@ -1,0 +1,710 @@
+package ve.ucab.crystalheist.client;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.audio.Sound;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.map.DestructibleBlock;
+import ve.ucab.crystalheist.map.FloorTile;
+import ve.ucab.crystalheist.map.IndestructibleWall;
+import ve.ucab.crystalheist.map.Tile;
+import ve.ucab.crystalheist.model.Direction;
+import ve.ucab.crystalheist.net.AbilityIntent;
+import ve.ucab.crystalheist.net.ChooseClass;
+import ve.ucab.crystalheist.net.ConfigureMatch;
+import ve.ucab.crystalheist.net.EventKind;
+import ve.ucab.crystalheist.net.GameEventMsg;
+import ve.ucab.crystalheist.net.GameMode;
+import ve.ucab.crystalheist.net.HeroState;
+import ve.ucab.crystalheist.net.MapStyle;
+import ve.ucab.crystalheist.net.MatchStart;
+import ve.ucab.crystalheist.net.MoveIntent;
+import ve.ucab.crystalheist.net.ReadyToggle;
+import ve.ucab.crystalheist.net.RoomUpdate;
+import ve.ucab.crystalheist.net.ShootIntent;
+import ve.ucab.crystalheist.net.Snapshot;
+import ve.ucab.crystalheist.rules.GameConfig;
+
+/**
+ * Modo online (F2 fase 3): conexión, lobby, countdown y partida.
+ *
+ * <p>La partida combina las dos técnicas de plan 04 §5: los héroes
+ * <b>remotos</b> se dibujan interpolados desde el
+ * {@link SnapshotBuffer} (buffer de 100 ms, configurable) y el héroe
+ * <b>local</b> usa {@link HeroPrediction} (predicción + reconciliación
+ * con el snapshot más reciente). El cliente solo envía intenciones
+ * (regla 1 de {@code AGENTS.md}): {@link MoveIntent} de nivel
+ * (bitmask), {@link ShootIntent} y {@link AbilityIntent}; el daño, la
+ * posición real y la victoria las decide el servidor.</p>
+ *
+ * <p>Pantallas según {@link NetSession.State}: CONNECTING (overlay),
+ * LOBBY (tarjetas por jugador, elección de clase, listo, host configura
+ * mapa/modo), COUNTDOWN (dim + aviso), MATCH (partida), DISCONNECTED
+ * (mensaje + reintento). Paleta A · Cryo, igual que {@link GameView}.</p>
+ */
+public final class OnlineView {
+
+    private static final HeroClass[] CLASES = HeroClass.values();
+    private static final MapStyle[] ESTILOS = MapStyle.values();
+    private static final GameMode[] MODOS = GameMode.values();
+
+    /** Retardo de dibujo de la interpolación (plan 04 §5: 100 ms). */
+    private static final long DRAW_DELAY_MILLIS = SnapshotBuffer.DEFAULT_DRAW_DELAY_MILLIS;
+
+    private final LauncherConfig config;
+    private final CameraController camera = new CameraController();
+    private final Map<Integer, String> nombresPorId = new HashMap<>();
+
+    private NetSession session;
+    private SpriteBatch batch;
+    private BitmapFont font;
+    private Texture whiteSprite;
+    private Sound shootSfx;
+    private Sound hitSfx;
+    private Sound blockBreakSfx;
+    private Sound abilitySfx;
+
+    // lobby
+    private int classCursor = 0;
+    private int styleCursor = 0;
+    private int modeCursor = 0;
+
+    // partida
+    private CollisionGrid grid;
+    private MatchStart matchStart;
+    private HeroPrediction prediction;
+    private int lastSentMask = -1;
+    private int sequence = 0;
+    private Direction facing = Direction.EAST;
+    private final Set<Integer> seenProjectiles = new HashSet<>();
+    private boolean shootSfxArmed;
+    private boolean paused;
+
+    /**
+     * @param config arranque del cliente (host, puerto, nombre, clave)
+     */
+    public OnlineView(LauncherConfig config) {
+        this.config = config;
+    }
+
+    /** Crea los recursos GL y abre la sesión de red (el hilo lector arranca solo). */
+    public void create() {
+        this.batch = new SpriteBatch();
+        this.font = new BitmapFont();
+        Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
+        pixmap.setColor(Color.WHITE);
+        pixmap.fill();
+        this.whiteSprite = new Texture(pixmap);
+        pixmap.dispose();
+        this.shootSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/shoot.wav"));
+        this.hitSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/hit.wav"));
+        this.blockBreakSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/block_break.wav"));
+        this.abilitySfx = Gdx.audio.newSound(Gdx.files.internal("sfx/ability.wav"));
+        this.session = NetSession.connect(config.host(), config.port(), config.name(), config.key());
+    }
+
+    /** La ventana no es redimensionable (768×448); no hay que hacer nada. */
+    public void resize(int width, int height) {
+    }
+
+    public void render() {
+        float dt = Gdx.graphics.getDeltaTime();
+        Gdx.gl.glClearColor(GameView.Palette.BG.r, GameView.Palette.BG.g, GameView.Palette.BG.b, 1f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        switch (session.state()) {
+            case CONNECTING -> renderConnecting();
+            case LOBBY -> renderLobby();
+            case COUNTDOWN -> renderCountdown();
+            case MATCH -> renderMatch(dt);
+            case DISCONNECTED -> renderDisconnected();
+        }
+    }
+
+    /** Cierra la sesión (envía {@code Leave}) y libera los recursos GL. */
+    public void dispose() {
+        if (session != null) {
+            session.close();
+        }
+        batch.dispose();
+        font.dispose();
+        whiteSprite.dispose();
+        shootSfx.dispose();
+        hitSfx.dispose();
+        blockBreakSfx.dispose();
+        abilitySfx.dispose();
+    }
+
+    // ------------------------------------------------------------------
+    // Pantallas
+    // ------------------------------------------------------------------
+
+    private void renderConnecting() {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            Gdx.app.exit();
+        }
+        int w = Gdx.graphics.getWidth();
+        batch.begin();
+        font.setColor(GameView.Palette.WHITE);
+        font.draw(batch, "CRYSTAL HEIST", 0, Gdx.graphics.getHeight() - 320);
+        font.setColor(GameView.Palette.GLOW);
+        font.draw(batch, "Conectando a " + config.host() + ":" + config.port() + "…",
+                w / 2f - 110, Gdx.graphics.getHeight() / 2f);
+        font.setColor(GameView.Palette.WALL_TOP);
+        font.draw(batch, "como " + config.name(), w / 2f - 50, Gdx.graphics.getHeight() / 2f - 22);
+        font.draw(batch, "ESC: salir", w / 2f - 30, 30);
+        batch.end();
+    }
+
+    private void renderLobby() {
+        RoomUpdate room = session.latestRoomUpdate();
+        RoomUpdate.RoomPlayer me = meEn(room);
+        sincronizarCursos(room, me);
+        procesarInputLobby(me);
+
+        int w = Gdx.graphics.getWidth();
+        int h = Gdx.graphics.getHeight();
+        batch.begin();
+        font.setColor(GameView.Palette.WHITE);
+        font.draw(batch, "CRYSTAL HEIST", 0, h - 26);
+        font.setColor(GameView.Palette.GLOW);
+        String code = session.roomCode();
+        font.draw(batch, code.isEmpty() ? "Entrando en la sala…" : "SALA " + code, 8, h - 50);
+        if (room != null) {
+            font.setColor(GameView.Palette.WALL_TOP);
+            String hostHint = (me != null && me.isHost()) ? "   (M: mapa, N: modo)" : "";
+            font.draw(batch, "Mapa: " + room.mapStyle() + "   Modo: " + room.mode() + hostHint,
+                    8, h - 70);
+        }
+        // tarjetas: una por puesto (slot 0..2)
+        float cardW = 220f;
+        float cardH = 190f;
+        float gap = 20f;
+        float totalW = 3 * cardW + 2 * gap;
+        float firstX = (w - totalW) / 2f;
+        float firstY = 78f;
+        for (int slot = 0; slot < 3; slot++) {
+            RoomUpdate.RoomPlayer p = room == null ? null : porSlot(room, slot);
+            float x = firstX + slot * (cardW + gap);
+            float y = firstY;
+            boolean soyYo = p != null && p.id() == session.localId();
+            batch.setColor(soyYo ? GameView.Palette.GLOW : GameView.Palette.WALL);
+            batch.draw(whiteSprite, x - 3, y - 3, cardW + 6, cardH + 6);
+            batch.setColor(GameView.Palette.BG);
+            batch.draw(whiteSprite, x, y, cardW, cardH);
+            font.setColor(soyYo ? GameView.Palette.GLOW : GameView.Palette.WALL_TOP);
+            font.draw(batch, "Puesto " + (slot + 1), x + 12, y + cardH - 26);
+            font.setColor(GameView.Palette.WHITE);
+            font.draw(batch, p == null ? "—" : p.name() + (p.isHost() ? "  ★" : ""),
+                    x + 12, y + cardH - 50);
+            if (p != null) {
+                font.setColor(p.heroClass() == null ? GameView.Palette.WALL_TOP
+                        : claseColor(p.heroClass()));
+                font.draw(batch, p.heroClass() == null ? "sin clase" : nombreClase(p.heroClass()),
+                        x + 12, y + cardH - 72);
+                font.setColor(p.ready() ? GameView.Palette.GLOW : GameView.Palette.WALL_TOP);
+                font.draw(batch, p.ready() ? "LISTO" : "listo (R)", x + 12, y + cardH - 94);
+            }
+        }
+        font.setColor(GameView.Palette.GLOW);
+        font.draw(batch, "A / D: clase    J o ENTER: elegir    R: listo", 8, 30);
+        batch.end();
+    }
+
+    private void renderCountdown() {
+        batch.begin();
+        batch.setColor(0f, 0f, 0f, 0.6f);
+        batch.draw(whiteSprite, 0f, 0f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        int w = Gdx.graphics.getWidth();
+        int h = Gdx.graphics.getHeight();
+        font.setColor(GameView.Palette.WHITE);
+        font.draw(batch, "CRYSTAL HEIST", 0, h - 26);
+        font.setColor(GameView.Palette.GLOW);
+        font.draw(batch, "¡Comenzando!", w / 2f - 60, h / 2f);
+        font.setColor(GameView.Palette.WALL_TOP);
+        font.draw(batch, "SALA " + session.roomCode(), 8, h - 50);
+        batch.end();
+    }
+
+    private void renderDisconnected() {
+        batch.begin();
+        int h = Gdx.graphics.getHeight();
+        font.setColor(GameView.Palette.WHITE);
+        font.draw(batch, "DECONEXION", 0, h - 320);
+        font.setColor(GameView.Palette.GUARD);
+        String msg = session.errorMessage();
+        font.draw(batch, msg == null ? "Desconectado" : msg, 8, h - 60);
+        font.setColor(GameView.Palette.GLOW);
+        font.draw(batch, "R: reintentar    ESC: salir", 8, 30);
+        batch.end();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            Gdx.app.exit();
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.R)) {
+            reconnect();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Lobby: input y estado
+    // ------------------------------------------------------------------
+
+    private RoomUpdate.RoomPlayer meEn(RoomUpdate room) {
+        if (room == null) {
+            return null;
+        }
+        for (RoomUpdate.RoomPlayer p : room.players()) {
+            if (p.id() == session.localId()) {
+                nombresPorId.put(p.id(), p.name());
+                return p;
+            }
+        }
+        return null;
+    }
+
+    private RoomUpdate.RoomPlayer porSlot(RoomUpdate room, int slot) {
+        for (RoomUpdate.RoomPlayer p : room.players()) {
+            if (p.slot() == slot) {
+                nombresPorId.put(p.id(), p.name());
+                return p;
+            }
+        }
+        return null;
+    }
+
+    /** Los cursores se anclan al estado del servidor cada fotograma. */
+    private void sincronizarCursos(RoomUpdate room, RoomUpdate.RoomPlayer me) {
+        if (me != null && me.heroClass() != null) {
+            classCursor = indiceClase(me.heroClass());
+        }
+        if (room != null) {
+            styleCursor = indiceEstilo(room.mapStyle());
+            modeCursor = indiceModo(room.mode());
+        }
+    }
+
+    private void procesarInputLobby(RoomUpdate.RoomPlayer me) {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.A) || Gdx.input.isKeyJustPressed(Input.Keys.LEFT)) {
+            classCursor = (classCursor + CLASES.length - 1) % CLASES.length;
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.D) || Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)) {
+            classCursor = (classCursor + 1) % CLASES.length;
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.J)
+                || Gdx.input.isKeyJustPressed(Input.Keys.ENTER)) {
+            session.send(new ChooseClass(CLASES[classCursor]));
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.R) && me != null) {
+            session.send(new ReadyToggle(!me.ready()));
+        }
+        if (me != null && me.isHost()) {
+            if (Gdx.input.isKeyJustPressed(Input.Keys.M)) {
+                styleCursor = (styleCursor + 1) % ESTILOS.length;
+                session.send(new ConfigureMatch(ESTILOS[styleCursor], MODOS[modeCursor]));
+            }
+            if (Gdx.input.isKeyJustPressed(Input.Keys.N)) {
+                modeCursor = (modeCursor + 1) % MODOS.length;
+                session.send(new ConfigureMatch(ESTILOS[styleCursor], MODOS[modeCursor]));
+            }
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            Gdx.app.exit();
+        }
+    }
+
+    private void reconnect() {
+        resetMatch();
+        nombresPorId.clear();
+        classCursor = 0;
+        styleCursor = 0;
+        modeCursor = 0;
+        session.close();
+        session = NetSession.connect(config.host(), config.port(), config.name(), config.key());
+    }
+
+    private void resetMatch() {
+        grid = null;
+        matchStart = null;
+        prediction = null;
+        lastSentMask = -1;
+        sequence = 0;
+        facing = Direction.EAST;
+        seenProjectiles.clear();
+        shootSfxArmed = false;
+        paused = false;
+    }
+
+    // ------------------------------------------------------------------
+    // Partida
+    // ------------------------------------------------------------------
+
+    private void renderMatch(float dt) {
+        MatchStart m = session.matchStart();
+        if (m == null) {
+            batch.begin();
+            font.setColor(GameView.Palette.GLOW);
+            font.draw(batch, "Cargando mapa…", 0, Gdx.graphics.getHeight() - 40);
+            batch.end();
+            return;
+        }
+        if (grid == null) {
+            iniciarPartida(m);
+        }
+        long now = System.currentTimeMillis();
+        SnapshotBuffer.Sample sample =
+                session.snapshotBuffer().sample(now, DRAW_DELAY_MILLIS);
+        updateMatch(dt, sample);
+        drawMatch(sample);
+    }
+
+    /** Primer fotograma de partida: retícula local, predicción y spawn. */
+    private void iniciarPartida(MatchStart m) {
+        this.grid = CollisionGrid.fromMatchStart(m);
+        this.matchStart = m;
+        HeroClass clase = claseElegida();
+        this.prediction = new HeroPrediction(session.localId(), clase);
+        int spawnIndex = session.localId() - 1;
+        if (spawnIndex >= 0 && spawnIndex < m.spawns().size()) {
+            MatchStart.Cell s = m.spawns().get(spawnIndex);
+            prediction.onSpawn(s.col() + 0.5f, s.row() + 0.5f);
+        }
+        lastSentMask = -1;
+        sequence = 0;
+        facing = Direction.EAST;
+        seenProjectiles.clear();
+        shootSfxArmed = false;
+        paused = false;
+    }
+
+    /** La clase del lobby; si no hay, el servidor usará Tirador por defecto. */
+    private HeroClass claseElegida() {
+        RoomUpdate room = session.latestRoomUpdate();
+        if (room != null) {
+            for (RoomUpdate.RoomPlayer p : room.players()) {
+                if (p.id() == session.localId() && p.heroClass() != null) {
+                    return p.heroClass();
+                }
+            }
+        }
+        return HeroClass.SHOOTER;
+    }
+
+    /** Intenciones de input, predicción local, reconciliación y eventos de red. */
+    private void updateMatch(float dt, SnapshotBuffer.Sample sample) {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            paused = !paused;
+        }
+        if (!paused) {
+            int mask = 0;
+            if (Gdx.input.isKeyPressed(Input.Keys.A) || Gdx.input.isKeyPressed(Input.Keys.LEFT)) {
+                mask |= MoveIntent.WEST_BIT;
+            }
+            if (Gdx.input.isKeyPressed(Input.Keys.D) || Gdx.input.isKeyPressed(Input.Keys.RIGHT)) {
+                mask |= MoveIntent.EAST_BIT;
+            }
+            if (Gdx.input.isKeyPressed(Input.Keys.W) || Gdx.input.isKeyPressed(Input.Keys.UP)) {
+                mask |= MoveIntent.NORTH_BIT;
+            }
+            if (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
+                mask |= MoveIntent.SOUTH_BIT;
+            }
+            if (mask != lastSentMask) {
+                sequence++;
+                session.send(new MoveIntent(mask, sequence));
+                prediction.onIntentSent(mask, sequence);
+                lastSentMask = mask;
+                if (mask != 0) {
+                    facing = directionFromMask(mask);
+                }
+            }
+            if (Gdx.input.isKeyJustPressed(Input.Keys.J)) {
+                session.send(new ShootIntent(facing));
+            }
+            if (Gdx.input.isKeyJustPressed(Input.Keys.K)) {
+                session.send(new AbilityIntent(facing));
+            }
+            prediction.advance(dt, grid);
+            // reconciliación con el snapshot más reciente (el buffer guarda el retardo)
+            Snapshot latest = session.snapshotBuffer().latest();
+            if (latest != null) {
+                for (Snapshot.SnapshotHero h : latest.heroes()) {
+                    prediction.onSnapshot(h);
+                }
+            }
+        }
+        procesarEventos(sample);
+    }
+
+    /** Convierte los eventos de red en sonido y mantiene la retícula local. */
+    private void procesarEventos(SnapshotBuffer.Sample sample) {
+        for (GameEventMsg e : session.drainEvents()) {
+            switch (e.kind()) {
+                case HERO_DAMAGED -> hitSfx.play();
+                case ABILITY_USED -> abilitySfx.play();
+                case BLOCK_DESTROYED -> {
+                    blockBreakSfx.play();
+                    grid.setTile(e.col(), e.row(), FloorTile.INSTANCE);
+                }
+                case WALL_REJECTED -> hitSfx.play();
+            }
+        }
+        // El disparo no emite evento: lo detecta el nacimiento de un
+        // proyectil en la muestra interpolada (igual que en F1).
+        if (sample != null) {
+            if (!shootSfxArmed) {
+                for (SnapshotBuffer.InterpolatedProjectile p : sample.projectiles()) {
+                    seenProjectiles.add(p.id());
+                }
+                shootSfxArmed = true;
+            } else {
+                for (SnapshotBuffer.InterpolatedProjectile p : sample.projectiles()) {
+                    if (seenProjectiles.add(p.id())) {
+                        shootSfx.play();
+                    }
+                }
+            }
+        }
+    }
+
+    private void drawMatch(SnapshotBuffer.Sample sample) {
+        int tile = GameConfig.TILE_SIZE;
+        int cols = grid.cols();
+        int rows = grid.rows();
+        float worldW = cols * tile;
+        float worldH = rows * tile;
+        float heroScreenX = prediction.x() * tile;
+        float heroScreenY = worldH - prediction.y() * tile;
+        camera.follow(heroScreenX, heroScreenY, worldW, worldH,
+                Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        float camX = camera.x();
+        float camY = camera.y();
+        int coreCol = matchStart.core().col();
+        int coreRow = matchStart.core().row();
+
+        batch.begin();
+        // tiles
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                Tile tileObj = grid.tileAt(col, row);
+                float sx = col * tile - camX;
+                float sy = worldH - (row + 1) * tile - camY;
+                if (sx < -tile || sx > Gdx.graphics.getWidth()
+                        || sy < -tile || sy > Gdx.graphics.getHeight()) {
+                    continue;
+                }
+                Color color;
+                if (tileObj instanceof IndestructibleWall) {
+                    color = GameView.Palette.WALL;
+                } else if (tileObj instanceof DestructibleBlock) {
+                    color = GameView.Palette.CRATE;
+                } else {
+                    color = ((col + row) & 1) == 0 ? GameView.Palette.FLOOR_A
+                            : GameView.Palette.FLOOR_B;
+                    if (col == coreCol && row == coreRow) {
+                        color = GameView.Palette.CRYSTAL;
+                    }
+                }
+                batch.setColor(color);
+                batch.draw(whiteSprite, sx, sy, tile, tile);
+                if (tileObj instanceof IndestructibleWall) {
+                    batch.setColor(GameView.Palette.WALL_TOP);
+                    batch.draw(whiteSprite, sx, sy + tile - 5, tile, 5);
+                }
+            }
+        }
+        // zonas de escape (F2: solo marca visual)
+        for (java.util.List<MatchStart.Cell> zona : matchStart.zonas()) {
+            for (MatchStart.Cell cell : zona) {
+                float sx = cell.col() * tile - camX;
+                float sy = worldH - (cell.row() + 1) * tile - camY;
+                if (sx < -tile || sx > Gdx.graphics.getWidth()
+                        || sy < -tile || sy > Gdx.graphics.getHeight()) {
+                    continue;
+                }
+                batch.setColor(GameView.Palette.ZONE);
+                batch.draw(whiteSprite, sx, sy, tile, tile);
+            }
+        }
+        if (sample != null) {
+            // proyectiles interpolados
+            batch.setColor(GameView.Palette.WHITE);
+            for (SnapshotBuffer.InterpolatedProjectile p : sample.projectiles()) {
+                float px = p.x() * tile - camX - 3f;
+                float py = worldH - p.y() * tile - camY - 3f;
+                batch.draw(whiteSprite, px, py, 6f, 6f);
+            }
+            // héroes remotos interpolados (el local se dibuja con la predicción)
+            float heroSize = tile * 0.6f;
+            for (SnapshotBuffer.InterpolatedHero h : sample.heroes()) {
+                if (h.id() == session.localId()) {
+                    continue;
+                }
+                float hx = h.x() * tile - camX;
+                float hy = worldH - h.y() * tile - camY;
+                Color c = claseColor(h.heroClass());
+                batch.setColor(c.r, c.g, c.b, alphaFor(h.state()));
+                batch.draw(whiteSprite, hx - heroSize / 2f, hy - heroSize / 2f, heroSize, heroSize);
+                font.setColor(GameView.Palette.WHITE);
+                font.draw(batch, nombreDe(h.id()), hx - 12, hy + heroSize / 2f + 12);
+            }
+        }
+        // héroe local (predicción)
+        if (prediction.hasPosition()) {
+            float heroSize = tile * 0.6f;
+            float lx = prediction.x() * tile - camX;
+            float ly = worldH - prediction.y() * tile - camY;
+            Color c = claseColor(prediction.heroClass());
+            batch.setColor(c.r, c.g, c.b, prediction.isDimmed() ? 0.4f : 1f);
+            batch.draw(whiteSprite, lx - heroSize / 2f, ly - heroSize / 2f, heroSize, heroSize);
+            font.setColor(GameView.Palette.WHITE);
+            font.draw(batch, config.name(), lx - 12, ly + heroSize / 2f + 12);
+        }
+        hud();
+        if (paused) {
+            overlayPausa();
+        }
+        batch.end();
+    }
+
+    /** HUD: nombre/clase, barra de vida (predicción) y ping. */
+    private void hud() {
+        int h = Gdx.graphics.getHeight();
+        int w = Gdx.graphics.getWidth();
+        float hudY = h - 16;
+        font.setColor(prediction.heroClass() == null ? GameView.Palette.WHITE
+                : claseColor(prediction.heroClass()));
+        font.draw(batch, config.name() + " ("
+                + (prediction.heroClass() == null ? "…" : nombreClase(prediction.heroClass())) + ")",
+                8, hudY);
+        int maxHp = prediction.heroClass() == null ? 100 : prediction.heroClass().maxHp();
+        int hp = Math.max(0, Math.min(maxHp, prediction.hp()));
+        float barW = 160f;
+        batch.setColor(GameView.Palette.BLACK);
+        batch.draw(whiteSprite, 8, hudY - 12, barW, 8);
+        batch.setColor(hp > maxHp / 3f ? GameView.Palette.FLOOR_A : GameView.Palette.GUARD);
+        batch.draw(whiteSprite, 8, hudY - 12, barW * hp / (float) maxHp, 8);
+        long ping = session.pingMillis();
+        font.setColor(ping >= 0 && ping > 150 ? GameView.Palette.GUARD : GameView.Palette.WALL_TOP);
+        font.draw(batch, ping >= 0 ? "PING " + ping + " ms" : "PING …", w - 110, hudY);
+    }
+
+    private void overlayPausa() {
+        batch.setColor(0f, 0f, 0f, 0.7f);
+        batch.draw(whiteSprite, 0f, 0f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        int w = Gdx.graphics.getWidth();
+        int y = Gdx.graphics.getHeight() - 300;
+        font.setColor(GameView.Palette.WHITE);
+        font.draw(batch, "PAUSA", w / 2f - 22, y);
+        font.setColor(GameView.Palette.GLOW);
+        for (String linea : new String[] {
+            "WASD / flechas  mover",
+            "J  disparar",
+            "K  habilidad",
+            "Esc  reanudar",
+        }) {
+            font.draw(batch, linea, w / 2f - 60, y - 30);
+            y -= 18;
+        }
+    }
+
+    private String nombreDe(int id) {
+        String n = nombresPorId.get(id);
+        return n == null ? "jugador " + id : n;
+    }
+
+    /**
+     * Dirección de disparo desde la máscara de movimiento: si hay eje,
+     * el dominante (misma convención que la colisión del {@code World});
+     * sin movimiento se conserva el último.
+     */
+    /**
+     * Opacidad de un héroe según su estado: los dormidos (desconectados) y
+     * los muertos se dibujan translúcidos (DoD fase 3, punto 7). No basta
+     * con {@code alive}: un héroe dormido sigue vivo, solo cambia su estado.
+     *
+     * @param state estado del héroe en el snapshot
+     * @return 0.4f si está dormido o muerto, 1f si está activo
+     */
+    static float alphaFor(HeroState state) {
+        return state == HeroState.DORMANT || state == HeroState.DEAD ? 0.4f : 1f;
+    }
+
+    static Direction directionFromMask(int mask) {
+        int mx = ((mask & MoveIntent.EAST_BIT) != 0 ? 1 : 0)
+                - ((mask & MoveIntent.WEST_BIT) != 0 ? 1 : 0);
+        int my = ((mask & MoveIntent.SOUTH_BIT) != 0 ? 1 : 0)
+                - ((mask & MoveIntent.NORTH_BIT) != 0 ? 1 : 0);
+        if (mx >= 1 && my == 0) {
+            return Direction.EAST;
+        }
+        if (mx <= -1 && my == 0) {
+            return Direction.WEST;
+        }
+        if (my >= 1 && mx == 0) {
+            return Direction.SOUTH;
+        }
+        if (my <= -1 && mx == 0) {
+            return Direction.NORTH;
+        }
+        if (mx != 0) {
+            return mx > 0 ? Direction.EAST : Direction.WEST;
+        }
+        return Direction.SOUTH;
+    }
+
+    // ------------------------------------------------------------------
+    // Texto (misma convención que GameView)
+    // ------------------------------------------------------------------
+
+    private static int indiceClase(HeroClass clase) {
+        for (int i = 0; i < CLASES.length; i++) {
+            if (CLASES[i] == clase) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private static int indiceEstilo(MapStyle estilo) {
+        for (int i = 0; i < ESTILOS.length; i++) {
+            if (ESTILOS[i] == estilo) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private static int indiceModo(GameMode modo) {
+        for (int i = 0; i < MODOS.length; i++) {
+            if (MODOS[i] == modo) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private static String nombreClase(HeroClass clase) {
+        return switch (clase) {
+            case SHOOTER -> "Tirador";
+            case TANK -> "Tanque";
+            case SABOTEUR -> "Saboteador";
+        };
+    }
+
+    private static Color claseColor(HeroClass clase) {
+        return switch (clase) {
+            case SHOOTER -> GameView.Palette.SHOOTER;
+            case TANK -> GameView.Palette.TANK;
+            case SABOTEUR -> GameView.Palette.SABOTEUR;
+        };
+    }
+}

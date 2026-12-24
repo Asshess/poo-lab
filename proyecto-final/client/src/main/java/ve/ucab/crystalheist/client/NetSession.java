@@ -1,0 +1,352 @@
+package ve.ucab.crystalheist.client;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.LongSupplier;
+import ve.ucab.crystalheist.net.ErrorCode;
+import ve.ucab.crystalheist.net.ErrorMsg;
+import ve.ucab.crystalheist.net.GameEventMsg;
+import ve.ucab.crystalheist.net.Hello;
+import ve.ucab.crystalheist.net.HelloAccepted;
+import ve.ucab.crystalheist.net.Leave;
+import ve.ucab.crystalheist.net.MatchEnd;
+import ve.ucab.crystalheist.net.MatchStart;
+import ve.ucab.crystalheist.net.Message;
+import ve.ucab.crystalheist.net.Protocol;
+import ve.ucab.crystalheist.net.ProtocolException;
+import ve.ucab.crystalheist.net.Pong;
+import ve.ucab.crystalheist.net.RoomJoined;
+import ve.ucab.crystalheist.net.RoomState;
+import ve.ucab.crystalheist.net.RoomUpdate;
+import ve.ucab.crystalheist.net.Snapshot;
+
+/**
+ * Sesión de red del cliente (docs/PROMPT-F2.md, fase 3): máquina de
+ * estados {@code CONNECTING → LOBBY → COUNTDOWN → MATCH → DISCONNECTED}.
+ *
+ * <p><b>Hilos</b> (regla 2 de {@code AGENTS.md}): un solo hilo (el lector)
+ * toca el socket y publica el estado; el hilo de render solo <i>lee</i>
+ * (accesores {@code volatile} / cola concurrente / buffer con su propio
+ * lock) y <i>escribe</i> a través de {@link #send} (una sola puerta de
+ * entrada, el write del {@link ClientSocket} es atómico). El estado lo
+ * cambia únicamente el hilo lector, salvo el cierre, que es idempotente.</p>
+ *
+ * <p>Flujo esperado (doc 04 §6): {@code Hello} → {@code HelloAccepted} →
+ * {@code RoomJoined} + {@code RoomUpdate} (LOBBY) →
+ * {@code RoomUpdate} con COUNTDOWN (COUNTDOWN) → {@code MatchStart}
+ * (MATCH) → {@code Snapshot} a 20 Hz + {@code GameEventMsg}. Un
+ * {@code ErrorMsg} deja el mensaje para la pantalla (si el servidor cierra
+ * la conexión tras versión/clave, el lector pasa a DISCONNECTED con el
+ * mensaje intacto).</p>
+ */
+public final class NetSession implements AutoCloseable {
+
+    /** Tope para establecer la conexión TCP. */
+    public static final int CONNECT_TIMEOUT_MILLIS = 5000;
+
+    /** Estado de la sesión, según el mensaje recibido (doc 04 §6). */
+    public enum State {
+        /** Conectando / esperando el {@code HelloAccepted}. */
+        CONNECTING,
+        /** En el lobby (recién entrado o sala abierta). */
+        LOBBY,
+        /** Cuenta regresiva del servidor antes de la partida. */
+        COUNTDOWN,
+        /** Partida en curso (recibido el {@code MatchStart}). */
+        MATCH,
+        /** Canal cerrado (ordenadamente o por error). */
+        DISCONNECTED
+    }
+
+    /**
+     * Fábrica de canales: permite probar la máquina de estados con un
+     * {@link NetConnection} falso y en producción usar
+     * {@link ClientSocket#connect}.
+     */
+    @FunctionalInterface
+    public interface ConnectionFactory {
+
+        /**
+         * @return el canal abierto
+         * @throws IOException si no se pudo conectar
+         */
+        NetConnection create() throws IOException;
+    }
+
+    private final ConnectionFactory factory;
+    private final String host;
+    private final int port;
+    private final String name;
+    private final String password;
+    private final LongSupplier clock;
+    private final ConcurrentLinkedQueue<GameEventMsg> events = new ConcurrentLinkedQueue<>();
+    private final SnapshotBuffer snapshotBuffer = new SnapshotBuffer();
+    private final Thread readerThread;
+    private final Object closeLock = new Object();
+
+    private volatile NetConnection connection;
+    private volatile State state = State.CONNECTING;
+    private volatile boolean closed;
+    private volatile int localId = -1;
+    private volatile int slot = -1;
+    private volatile String roomCode = "";
+    private volatile RoomUpdate roomUpdate;
+    private volatile MatchStart matchStart;
+    private volatile MatchEnd matchEnd;
+    private volatile long pingMillis = -1;
+    private volatile String errorMessage;
+
+    /**
+     * @param factory crea el canal de red (en tests: un canal falso)
+     * @param host nombre del servidor (solo para mensajes de error)
+     * @param port puerto del servidor (solo para mensajes de error)
+     * @param name nombre visible del jugador
+     * @param password clave del servidor (vacía si no la exige)
+     * @param clock reloj en ms (llegadas de snapshot y medición de ping)
+     */
+    public NetSession(ConnectionFactory factory, String host, int port, String name,
+            String password, LongSupplier clock) {
+        this.factory = factory;
+        this.host = host;
+        this.port = port;
+        this.name = name;
+        this.password = password;
+        this.clock = clock;
+        this.readerThread = new Thread(this::runReader, "net-session-" + name);
+        this.readerThread.setDaemon(true);
+        this.readerThread.start();
+    }
+
+    /**
+     * Abre una sesión contra un servidor real (con {@code Ping} cada 2 s).
+     *
+     * @param host nombre o IP del servidor
+     * @param port puerto TCP
+     * @param name nombre visible del jugador
+     * @param password clave del servidor (vacía si no la exige)
+     * @return la sesión, ya conectando (si falla, pasa a DISCONNECTED con
+     *         mensaje claro)
+     */
+    public static NetSession connect(String host, int port, String name, String password) {
+        return new NetSession(() -> ClientSocket.connect(host, port, CONNECT_TIMEOUT_MILLIS),
+                host, port, name, password, System::currentTimeMillis);
+    }
+
+    /**
+     * @return un {@link NetConnection} falso con cola en memoria (tests).
+     */
+    public static ConnectionFactory factoryOf(NetConnection connection) {
+        return () -> connection;
+    }
+
+    private void runReader() {
+        NetConnection conn;
+        try {
+            conn = factory.create();
+        } catch (IOException e) {
+            setDisconnected("No se pudo conectar a " + host + ":" + port);
+            return;
+        }
+        this.connection = conn;
+        try {
+            conn.write(new Hello(Protocol.VERSION, name, password));
+            while (true) {
+                Message message = conn.read();
+                if (message == null) {
+                    setDisconnected("Desconectado del servidor");
+                    return;
+                }
+                handle(message);
+            }
+        } catch (IOException e) {
+            setDisconnected("Desconectado del servidor");
+        } catch (ProtocolException e) {
+            setDisconnected("Error de protocolo: " + e.getMessage());
+        }
+    }
+
+    private void handle(Message message) {
+        switch (message) {
+            case HelloAccepted h -> localId = h.yourId();
+            case RoomJoined r -> {
+                slot = r.slot();
+                roomCode = r.code();
+                transition(State.LOBBY);
+            }
+            case RoomUpdate u -> {
+                roomUpdate = u;
+                if (u.state() == RoomState.COUNTDOWN) {
+                    transition(State.COUNTDOWN);
+                } else if (u.state() == RoomState.OPEN) {
+                    transition(State.LOBBY);
+                }
+            }
+            case MatchStart m -> {
+                matchStart = m;
+                transition(State.MATCH);
+            }
+            case Snapshot s -> snapshotBuffer.add(s, clock.getAsLong());
+            case GameEventMsg e -> events.add(e);
+            case Pong p -> pingMillis = clock.getAsLong() - p.timestamp();
+            case MatchEnd me -> matchEnd = me;
+            case ErrorMsg err -> errorMessage = describeError(err.code());
+            default -> {
+                // Ping y Leave no vienen del servidor en F2
+            }
+        }
+    }
+
+    private void transition(State next) {
+        State current = state;
+        if (current == State.DISCONNECTED || current == next) {
+            return;
+        }
+        // CONNECTING→LOBBY→COUNTDOWN→MATCH; la sala reabierta vuelve a LOBBY
+        boolean legal = switch (next) {
+            case LOBBY -> true;
+            case COUNTDOWN -> current == State.LOBBY;
+            case MATCH -> current == State.COUNTDOWN || current == State.LOBBY;
+            default -> false;
+        };
+        if (legal) {
+            state = next;
+        }
+    }
+
+    private void setDisconnected(String message) {
+        if (state != State.DISCONNECTED) {
+            state = State.DISCONNECTED;
+            if (errorMessage == null) {
+                errorMessage = message;
+            }
+        }
+    }
+
+    /**
+     * Envía un mensaje al servidor (lo llama el hilo de render; es la única
+     * puerta de escritura junto con el hilo de ping del
+     * {@link ClientSocket}).
+     */
+    public void send(Message message) {
+        NetConnection conn = connection;
+        if (conn == null || closed) {
+            return;
+        }
+        try {
+            conn.write(message);
+        } catch (IOException e) {
+            setDisconnected("Desconectado del servidor");
+        }
+    }
+
+    /** Cierra la sesión (idempotente): avisa con {@code Leave} y corta el canal. */
+    @Override
+    public void close() {
+        synchronized (closeLock) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            setDisconnected("Desconectado");
+            NetConnection conn = connection;
+            if (conn != null) {
+                try {
+                    conn.write(Leave.INSTANCE);
+                } catch (IOException e) {
+                    // el canal ya estaba muerto
+                }
+                conn.close();
+            }
+            readerThread.interrupt();
+        }
+    }
+
+    /** Texto claro (para la pantalla) de cada código de error. */
+    static String describeError(ErrorCode code) {
+        return switch (code) {
+            case VERSION_INCOMPATIBLE -> "El servidor usa otra versión del juego";
+            case CLAVE_INCORRECTA -> "Clave incorrecta";
+            case NOMBRE_INVALIDO -> "Nombre inválido (1-16 letras, números, espacio, _ o -)";
+            case SERVIDOR_LLENO -> "El servidor está lleno";
+            case NO_ERES_ANFITRION -> "Solo el anfitrión puede cambiar las opciones de la partida";
+            case DEMASIADAS_SOLICITUDES -> "Mensajes demasiado frecuentes, espera un momento";
+            case SALA_EN_PARTIDA -> "La sala ya está en partida";
+            case SALA_LLENA -> "La sala está llena; espera a que se libre un puesto";
+            case SALA_NO_EXISTE -> "La sala no existe";
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // Lecturas para el hilo de render
+    // ------------------------------------------------------------------
+
+    /** @return el estado actual de la máquina. */
+    public State state() {
+        return state;
+    }
+
+    /** @return true si la sesión fue cerrada. */
+    public boolean isClosed() {
+        return closed;
+    }
+
+    /** @return id asignado por el servidor (o −1 si aún no). */
+    public int localId() {
+        return localId;
+    }
+
+    /** @return slot del jugador en la sala (0-2, o −1 si aún no). */
+    public int slot() {
+        return slot;
+    }
+
+    /** @return código de la sala (o cadena vacía si aún no). */
+    public String roomCode() {
+        return roomCode;
+    }
+
+    /** @return el último estado de lobby recibido, o {@code null}. */
+    public RoomUpdate latestRoomUpdate() {
+        return roomUpdate;
+    }
+
+    /** @return el {@code MatchStart} recibido, o {@code null}. */
+    public MatchStart matchStart() {
+        return matchStart;
+    }
+
+    /** @return el {@code MatchEnd} recibido (F3), o {@code null}. */
+    public MatchEnd matchEnd() {
+        return matchEnd;
+    }
+
+    /** @return buffer de snapshots para la interpolación. */
+    public SnapshotBuffer snapshotBuffer() {
+        return snapshotBuffer;
+    }
+
+    /**
+     * Devuelve y vacía los eventos de juego recibidos desde el último
+     * drenado (SFX y efectos).
+     */
+    public List<GameEventMsg> drainEvents() {
+        List<GameEventMsg> drained = new ArrayList<>();
+        GameEventMsg event;
+        while ((event = events.poll()) != null) {
+            drained.add(event);
+        }
+        return drained;
+    }
+
+    /** @return latencia última medida en ms (o −1 si aún no hay). */
+    public long pingMillis() {
+        return pingMillis;
+    }
+
+    /** @return mensaje de error para la pantalla, o {@code null}. */
+    public String errorMessage() {
+        return errorMessage;
+    }
+}

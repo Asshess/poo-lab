@@ -1,0 +1,361 @@
+package ve.ucab.crystalheist.client;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.Test;
+import ve.ucab.crystalheist.net.ErrorCode;
+import ve.ucab.crystalheist.net.ErrorMsg;
+import ve.ucab.crystalheist.net.EventKind;
+import ve.ucab.crystalheist.net.GameEventMsg;
+import ve.ucab.crystalheist.net.Hello;
+import ve.ucab.crystalheist.net.HelloAccepted;
+import ve.ucab.crystalheist.net.HeroState;
+import ve.ucab.crystalheist.net.Leave;
+import ve.ucab.crystalheist.net.MatchEnd;
+import ve.ucab.crystalheist.net.MatchStart;
+import ve.ucab.crystalheist.net.Message;
+import ve.ucab.crystalheist.net.Pong;
+import ve.ucab.crystalheist.net.Protocol;
+import ve.ucab.crystalheist.net.ProtocolException;
+import ve.ucab.crystalheist.net.RoomJoined;
+import ve.ucab.crystalheist.net.RoomState;
+import ve.ucab.crystalheist.net.RoomUpdate;
+import ve.ucab.crystalheist.net.Snapshot;
+import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.net.GameMode;
+import ve.ucab.crystalheist.net.MapStyle;
+
+/**
+ * Tests de la {@link NetSession} (docs/PROMPT-F2.md, fase 3): la máquina
+ * de estados se prueba con un {@link NetConnection} falso (cola en
+ * memoria) y un reloj inyectable; no hay socket real aquí.
+ */
+class NetSessionTest {
+
+    /** Canal falso: cola de mensajes a leer y registro de lo escrito. */
+    static final class FakeConnection implements NetConnection {
+
+        private final Queue<Message> toRead = new ConcurrentLinkedQueue<>();
+        private final List<Message> written = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private final AtomicReference<Exception> readFailure = new AtomicReference<>();
+        private final java.util.concurrent.atomic.AtomicInteger delivered =
+                new java.util.concurrent.atomic.AtomicInteger();
+        private volatile boolean closed;
+        private volatile boolean eof;
+
+        /** Mensajes que el hilo lector ya consumió. */
+        int delivered() {
+            return delivered.get();
+        }
+
+        void enqueue(Message message) {
+            toRead.add(message);
+        }
+
+        void failNextRead(Exception failure) {
+            readFailure.set(failure);
+        }
+
+        void endOfStream() {
+            eof = true;
+        }
+
+        List<Message> written() {
+            return written;
+        }
+
+        @Override
+        public Message read() throws IOException, ProtocolException {
+            // bloquea hasta que llegue algo, el flujo termine o el canal muera
+            while (!closed) {
+                Message message = toRead.poll();
+                if (message != null) {
+                    delivered.incrementAndGet();
+                    return message;
+                }
+                Exception failure = readFailure.getAndSet(null);
+                if (failure instanceof IOException io) {
+                    throw io;
+                }
+                if (failure instanceof ProtocolException pe) {
+                    throw pe;
+                }
+                if (eof) {
+                    return null;
+                }
+                try {
+                    Thread.sleep(2);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public void write(Message message) throws IOException {
+            written.add(message);
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+
+        boolean wasClosed() {
+            return closed;
+        }
+    }
+
+    /** Espera (tope 5 s) hasta que la condición se cumpla o el test falle. */
+    private static void await(BooleanSupplier condition) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("condición no se cumplió a tiempo");
+            }
+            try {
+                Thread.sleep(2);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private static NetSession nueva(FakeConnection canal) {
+        return new NetSession(NetSession.factoryOf(canal), "localhost", 5555, "Ana", "clave",
+                () -> 0L);
+    }
+
+    private static RoomUpdate salaAbierta(int id, String nombre, boolean listo) {
+        return new RoomUpdate("ABCD",
+                List.of(new RoomUpdate.RoomPlayer(id, nombre, id - 1,
+                        HeroClass.SHOOTER, listo, true)),
+                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN);
+    }
+
+    @Test
+    void alConectarSeEnviaElHelloConNombreYClave() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        await(() -> canal.written().stream().anyMatch(Hello.class::isInstance));
+        Hello hello = (Hello) canal.written().get(0);
+        assertEquals(Protocol.VERSION, hello.protocolVersion());
+        assertEquals("Ana", hello.name());
+        assertEquals("clave", hello.serverPassword());
+        session.close();
+    }
+
+    @Test
+    void helloAcceptedAsignaElLocalId() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new HelloAccepted(2));
+        await(() -> session.localId() == 2);
+        assertEquals(2, session.localId());
+        session.close();
+    }
+
+    @Test
+    void roomJoinedPasaALobbyConCodigoYSlot() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new RoomJoined("WXYZ", 1, 2));
+        canal.enqueue(salaAbierta(1, "Ana", false));
+        await(() -> session.state() == NetSession.State.LOBBY);
+        assertEquals(NetSession.State.LOBBY, session.state());
+        assertEquals("WXYZ", session.roomCode());
+        assertEquals(2, session.slot());
+        assertNotNull(session.latestRoomUpdate());
+        session.close();
+    }
+
+    @Test
+    void roomUpdateDeCountdownPasaACountdown() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new RoomJoined("WXYZ", 1, 0));
+        canal.enqueue(salaAbierta(1, "Ana", true));
+        await(() -> session.state() == NetSession.State.LOBBY);
+        canal.enqueue(new RoomUpdate("WXYZ",
+                List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0,
+                        HeroClass.TANK, true, true)),
+                MapStyle.ABIERTO, GameMode.SUPERVIVENCIA, RoomState.COUNTDOWN));
+        await(() -> session.state() == NetSession.State.COUNTDOWN);
+        assertEquals(NetSession.State.COUNTDOWN, session.state());
+        session.close();
+    }
+
+    @Test
+    void matchStartPasaAMatchYGuardaElMapa() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new RoomJoined("WXYZ", 1, 0));
+        canal.enqueue(salaAbierta(1, "Ana", true));
+        MatchStart start = new MatchStart(12345L, MapStyle.LABERINTO, 4, 2,
+                new byte[] {0, 1, 2, 0, 0, 0, 1, 0},
+                new MatchStart.Cell(1, 0), List.of(), List.of(), 1);
+        await(() -> session.state() == NetSession.State.LOBBY);
+        canal.enqueue(start);
+        await(() -> session.state() == NetSession.State.MATCH);
+        assertEquals(NetSession.State.MATCH, session.state());
+        assertEquals(start, session.matchStart());
+        session.close();
+    }
+
+    @Test
+    void losSnapshotsLleganAlBuffer() {
+        FakeConnection canal = new FakeConnection();
+        long[] reloj = {1000};
+        NetSession session = new NetSession(NetSession.factoryOf(canal), "localhost", 5555,
+                "Ana", "", () -> reloj[0]);
+        canal.enqueue(new Snapshot(1L,
+                List.of(new Snapshot.SnapshotHero(1, (short) 100, (short) 50,
+                        (short) 100, true, HeroState.ACTIVE, HeroClass.SHOOTER)),
+                List.of()));
+        await(() -> !session.snapshotBuffer().isEmpty());
+        reloj[0] = 1050;
+        SnapshotBuffer.Sample sample = session.snapshotBuffer().sample(reloj[0], 100);
+        assertNotNull(sample);
+        assertEquals(10.0f, sample.heroes().get(0).x(), 0.001f);
+        session.close();
+    }
+
+    @Test
+    void losEventosSeDrenanEnOrdenYSoloUnaVez() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(GameEventMsg.heroDamaged(1, 10));
+        canal.enqueue(GameEventMsg.blockDestroyed(3, 2));
+        await(() -> canal.delivered() >= 2);
+        // el segundo evento puede estar aún en el handle del hilo lector
+        List<GameEventMsg> eventos = new java.util.ArrayList<>();
+        await(() -> {
+            eventos.addAll(session.drainEvents());
+            return eventos.size() >= 2;
+        });
+        assertEquals(2, eventos.size());
+        assertEquals(EventKind.HERO_DAMAGED, eventos.get(0).kind());
+        assertEquals(EventKind.BLOCK_DESTROYED, eventos.get(1).kind());
+        assertTrue(session.drainEvents().isEmpty(), "el segundo drenado está vacío");
+        session.close();
+    }
+
+    @Test
+    void elPongMideLatenciaConElRelojInyectado() {
+        FakeConnection canal = new FakeConnection();
+        long[] reloj = {1000};
+        NetSession session = new NetSession(NetSession.factoryOf(canal), "localhost", 5555,
+                "Ana", "", () -> reloj[0]);
+        canal.enqueue(new Pong(950L));
+        await(() -> session.pingMillis() >= 0);
+        assertEquals(50, session.pingMillis());
+        session.close();
+    }
+
+    @Test
+    void elErrorMsgDejaMensajeDescriptivoParaLaPantalla() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new ErrorMsg(ErrorCode.SALA_LLENA));
+        await(() -> session.errorMessage() != null);
+        assertEquals(NetSession.describeError(ErrorCode.SALA_LLENA), session.errorMessage());
+        assertTrue(session.errorMessage().contains("llena"), "mensaje claro para el jugador");
+        session.close();
+    }
+
+    @Test
+    void elMatchEndSeGuarda() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        MatchEnd end = new MatchEnd(1, List.of(
+                new MatchEnd.PlayerResult(1, 0, 10)));
+        canal.enqueue(end);
+        await(() -> session.matchEnd() != null);
+        assertEquals(1, session.matchEnd().winnerId());
+        session.close();
+    }
+
+    @Test
+    void siNoSePuedeConectarQuedaDesconectadoConMensaje() {
+        NetSession session = new NetSession(() -> {
+            throw new IOException("rechazado");
+        }, "localhost", 5555, "Ana", "", () -> 0L);
+        await(() -> session.state() == NetSession.State.DISCONNECTED);
+        assertEquals(NetSession.State.DISCONNECTED, session.state());
+        assertNotNull(session.errorMessage());
+        assertTrue(session.errorMessage().contains("localhost"));
+        session.close();
+    }
+
+    @Test
+    void cuandoElServidorCierraElCanalQuedaDesconectado() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new HelloAccepted(1));
+        await(() -> session.localId() == 1);
+        canal.endOfStream();
+        await(() -> session.state() == NetSession.State.DISCONNECTED);
+        assertEquals(NetSession.State.DISCONNECTED, session.state());
+        session.close();
+    }
+
+    @Test
+    void unaExcepcionDeProtocoloDejaMensajePropio() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new HelloAccepted(1));
+        await(() -> session.localId() == 1);
+        canal.failNextRead(new ProtocolException("framing inválido"));
+        await(() -> session.state() == NetSession.State.DISCONNECTED);
+        assertEquals(NetSession.State.DISCONNECTED, session.state());
+        assertNotNull(session.errorMessage());
+        assertTrue(session.errorMessage().toLowerCase().contains("protocolo"));
+        session.close();
+    }
+
+    @Test
+    void closeEsIdempotenteYEnviaLeave() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        await(() -> !canal.written().isEmpty());
+        session.close();
+        session.close();
+        assertTrue(canal.wasClosed(), "el canal se cierra");
+        assertTrue(canal.written().stream().anyMatch(Leave.class::isInstance),
+                "se envía Leave al cerrar");
+        assertEquals(NetSession.State.DISCONNECTED, session.state());
+        session.send(new HelloAccepted(1)); // no debe lanzar
+        assertTrue(session.isClosed());
+    }
+
+    @Test
+    void sendSinConectarNoFalla() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        session.close();
+        session.send(new Hello(Protocol.VERSION, "Ana", ""));
+        assertEquals(NetSession.State.DISCONNECTED, session.state());
+    }
+
+    @Test
+    void describeErrorCubreTodosLosCodos() {
+        for (ErrorCode code : ErrorCode.values()) {
+            assertNotNull(NetSession.describeError(code));
+            assertFalse(NetSession.describeError(code).isBlank());
+        }
+    }
+}

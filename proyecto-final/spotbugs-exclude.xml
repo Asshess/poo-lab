@@ -95,4 +95,44 @@
     <Bug pattern="AT_NONATOMIC_64BIT_PRIMITIVE" />
   </Match>
 
+  <!-- EI_EXPOSE_REP2 en el constructor de ClientSocket (campo Socket).
+        Decisión: el Socket se INYECTA ya conectado (lo abre connect() o el
+        test) y es un recurso de E/S vivo, no un valor: no se puede clonar.
+        El acceso es single-threaded (lectura en el hilo de la NetSession,
+        escritura serializada por su propio candado writeLock), igual que
+        World.random (arriba). -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.ClientSocket" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP en NetSession.snapshotBuffer().
+        Decisión: el buffer de interpolación es estado VIVO compartido con el
+        hilo de render (el lector lo llena, la vista lo lee cada fotograma),
+        exactamente el caso de LocalSession.world() (arriba). Copiarlo por
+        fotograma no es viable: es el estado, no un valor. Un solo proceso,
+        y el acceso es read-only desde la vista. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.NetSession" />
+    <Method name="snapshotBuffer" />
+    <Bug pattern="EI_EXPOSE_REP" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2 en el record SnapshotBuffer.Sample
+        (heroes, projectiles).
+        Decisión: Sample es un mensaje de valor (la muestra interpolada de un
+        fotograma) y sus listas se construyen nuevas en cada interpolación
+        (ArrayList local) y solo se leen, en el hilo de render. Los elementos
+        son records inmutables (InterpolatedHero / InterpolatedProjectile),
+        así que aunque la lista se devuelva por referencia el contenido no
+        puede mutar. Mismo razonamiento que MatchStart (arriba). -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.SnapshotBuffer$Sample" />
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP" />
+      <Bug pattern="EI_EXPOSE_REP2" />
+    </Or>
+  </Match>
+
 </FindBugsFilter>
