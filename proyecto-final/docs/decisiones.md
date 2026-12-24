@@ -23,6 +23,8 @@ Estados: ✅ confirmada por el usuario · 🟡 propuesta (pendiente confirmació
 | 04/12 | Puerto `5555` es **provisional** hasta la prueba de puertos del salón (tarea 0.10) | ✅ |
 | 04/12 | `maxRooms`: 1 en F2 → 4 en F3 | ✅ |
 | 22/12 | `protocolVersion = 1` se fija en F2 fase 1 (`Protocol.VERSION`): framing `[int longitud][byte tipo][payload]` donde la longitud cubre el byte de tipo más el payload; tope 64 KB; `ObjectOutputStream` prohibido. Todo cambio de mensaje en F2 sube la versión y actualiza 04 §4 y 15 §6 | ✅ implementado |
+| 24/12 | F2 fase 3 — reconciliación de la predicción: el `Snapshot` de F2 **no** lleva la secuencia procesada, así que el cliente reconcilia **por tolerancia** (0,5 casillas: en sintonía no toca la posición —`advance()` ya avanzó lo mismo— y si diverge se pega al servidor). El `MoveIntent.sequence` se sigue enviando. Añadir el ack de secuencia a `SnapshotHero` es un cambio de protocolo: queda como pregunta al usuario (recomendación: hacerlo cuando se toque el protocolo en fase 3/5) | 🟡 a confirmar |
+| 24/12 | F2 fase 3 — la opacidad de héroes la decide el **estado** (`HeroState`): DORMANT y DEAD se pintan con alpha 0,4, ACTIVE con 1 (un dormido sigue `alive=true`, por eso no sirve `alive()`) | ✅ implementado |
 
 ## Arquitectura
 
