@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>Capturas — F2 fase 5 (endurecimiento, LAN embebida y --lag)</title>
+<title>Capturas — F2 fase 5 (endurecimiento, LAN embebida, --lag y VPS)</title>
 <style>
   body { background:#0a0e14; color:#e8f4ff; font-family:system-ui,sans-serif; margin:24px; }
   h1 { color:#46e0ff; } h2 { color:#a8f3ff; margin-top:32px; border-bottom:1px solid #2c3e57; }
@@ -47,5 +47,23 @@ Script: <code>run-livecheck.sh all</code> (OCR + pixel scan + logs). Datos sint�
   <div class="card"><img src="11-puerto-ocupado.png"><p><span class="ok">✓</span> Puerto 5558 ocupado por un servidor: el menú muestra <b>«Puerto en uso»</b>.</p></div>
   <div class="card"><img src="12-clave-incorrecta.png"><p><span class="ok">✓</span> Clave incorrecta contra el servidor: <b>«Clave incorrecta»</b>.</p></div>
 </div>
+
+<h2>5. Partida de 3 contra el VPS (Tailscale <code><vps-ip>:5555</code>, 25/12/2026)</h2>
+<p>Servicio <code>crystalheist</code> activo (usuario <code>crystal</code>, JRE 21, puerto 5555,
+<code>ufw allow 5555/tcp</code>). <code>ping -c 20</code>: <b>20/20, 0 % pérdida, rtt 39,9/40,1/40,5 ms</b>.
+Script: <code>run-vpscheck.sh</code> → <b>TODO OK</b>.</p>
+<div class="grid">
+  <div class="card wide"><img src="16-vps-lobby-3.png"><p><span class="ok">✓</span> Lobby del anfitrión con código de sala y Luis y Sofi conectados por la red al VPS (sala <b>BWUX</b>).</p></div>
+  <div class="card wide"><img src="17-vps-match.png"><p><span class="ok">✓</span> La partida empezó (journal del VPS: <code>sala BWUX: partida empezó con 3 jugadores, semilla 3566692783517656797, estilo LABERINTO</code>).</p></div>
+  <div class="card wide"><img src="17b-vps-match-before-move.png"><p><span class="ok">✓</span> Mapa de la partida remota verificado por pixel scan contra el mapa regenerado por semilla: <b>929/934 = 99,46 %</b> (Ana 100 %, Luis 99,0 %, Sofi 99,4 %).</p></div>
+  <div class="card wide"><img src="17c-vps-match-moved.png"><p><span class="ok">✓</span> Movimiento de Luis y Sofi en la partida remota: <b>1072 y 1080 píxeles</b> cambiados (mínimo 300). HUD de Ana (OCR): <b>PING 40 ms</b>, coincide con el ping medido.</p></div>
+</div>
+<p>Evidencias de texto: <code>13-vps-systemctl.txt</code>, <code>14-vps-journal.txt</code>,
+<code>15-vps-ping.txt</code>, <code>18-vps-partida.txt</code> y <code>map-vps.txt</code> (mapa
+regenerado por semilla).<br>
+<b>Hallazgo (Tailscale, no bug del servidor):</b> tras un <code>kill -9</code> de un cliente sobre
+Tailscale la sala quedó con asientos fantasma (desconectados pero no liberados) y un cliente nuevo
+quedaba en espera sin código. En loopback el mismo corte sí se limpia (sala vacía → cierra → reabre
+con código nuevo). Se resolvió reiniciando el servicio.</p>
 </body>
 </html>

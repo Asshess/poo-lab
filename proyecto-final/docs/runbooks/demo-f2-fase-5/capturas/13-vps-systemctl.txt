@@ -1,0 +1,16 @@
+● crystalheist.service - Crystal Heist 2D game server
+     Loaded: loaded (/etc/systemd/system/crystalheist.service; enabled; preset: enabled)
+     Active: active (running) since Fri 2026-12-25 06:36:25 UTC; 10min ago
+ Invocation: e9e4c613a9f242089c2ee99705d2254b
+   Main PID: 21910 (java)
+      Tasks: 15 (limit: 1919)
+     Memory: 26.5M (peak: 27.8M)
+        CPU: 4.892s
+     CGroup: /system.slice/crystalheist.service
+             └─21910 /usr/bin/java -Xms128m -Xmx256m -jar /opt/crystalheist/server.jar --port 5555 --password ***
+
+Dec 25 06:36:25 vps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 06:36:25 vps java[21910]: Dec 25, 2026 6:36:25 AM ve.ucab.crystalheist.server.GameServer start
+Dec 25 06:36:25 vps java[21910]: INFO: Crystal Heist escuchando en el puerto 5555 (código de sala: BWUX)
+Dec 25 06:36:25 vps java[21910]: Dec 25, 2026 6:36:25 AM ve.ucab.crystalheist.server.ServerMain main
+Dec 25 06:36:25 vps java[21910]: INFO: Listo para conexiones (Ctrl-C para detener)

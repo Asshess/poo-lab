@@ -1,9 +1,9 @@
 # Checkpoint — F2 fase 5: endurecimiento, LAN embebida y VPS
 
-Fecha: 24/12/2026. Rama `feat/F2-red-cliente-servidor` (base `a3ac2a2`,
+Fecha: 24-25/12/2026. Rama `feat/F2-red-cliente-servidor` (base `a3ac2a2`,
 checkpoint fase 4). DoD de la fase: `docs/PROMPT-F2.md` §5 líneas 144-151.
-**Estado: parte de código y LAN embebida cerradas y verificadas; parte VPS
-pausada a la espera de que el usuario ejecute los comandos con sudo.**
+**Estado: código, LAN embebida y VPS cerrados y verificados en vivo. Pendiente
+solo la LAN real entre dos laptops (la prueba la hace el usuario).**
 
 ## 1. Qué quedó funcionando y cómo lo verifiqué
 
@@ -86,6 +86,42 @@ Aparte hubo un proceso ajeno al proyecto, `/usr/local/bin/openrgb`, al 97 % de
 CPU durante 33 min (arrancado desde KDE por el usuario); se le avisó y el
 usuario lo cerró.
 
+### Verificación en vivo contra el VPS (`run-vpscheck.sh`, 25/12/2026)
+
+Resultado: **`VPSCHECK FASE 5: TODO OK`** (exit 0). Cifras reales:
+
+> `<vps-ip>` es la IP real del VPS (alias `vps` en `~/.ssh/config`); por la regla
+> de `AGENTS.md` no se versiona, así que las evidencias y este runbook la dejan
+> como placeholder. La clave (`--password`) vive en el unit del VPS y tampoco se
+> versiona.
+
+| Comprobación | Resultado |
+|---|---|
+| `systemctl is-active crystalheist` | `active` (PID 21910, usuario `crystal`, JRE 21, puerto 5555) |
+| `journalctl -u crystalheist` | sin excepciones; «Crystal Heist escuchando en el puerto 5555» |
+| `ping -c 20` al VPS (Tailscale `<vps-ip>`) | **20/20 recibidos, 0 % pérdida**, rtt 39,9/40,1/40,5 ms (min/avg/max) |
+| 3 clientes por `<vps-ip>:5555` | lobby con código de sala, 3/3, **partida empezó** (sala BWUX, semilla 3566692783517656797, LABERINTO, 4 intentos) |
+| Mapa verificado por pixel scan (3 clientes) | **929/934 = 99,46 %** (Ana 100 %, Luis 99,0 %, Sofi 99,4 %; las celdas que no clasifican/que tapa el HUD) |
+| Movimiento en la partida remota | Luis **1072 px**, Sofi **1080 px** cambiados (mínimo 300) |
+| HUD del cliente (OCR, texto invertido+binarizado) | **PING 40 ms** (coincide con el ping medido) |
+
+- Evidencias: `capturas/13-vps-systemctl.txt`, `14-vps-journal.txt`,
+  `15-vps-ping.txt`, `16/17/17b/17c-vps-*.png`, `18-vps-partida.txt`,
+  `map-vps.txt` (mapa regenerado por semilla) y la galería
+  `capturas/galeria.html` (sección VPS).
+- **Hallazgo (red Tailscale, no bug del servidor):** tras un `kill -9` de un
+  cliente sobre Tailscale, la sala quedó con *asientos fantasma* (3 jugadores
+  desconectados pero no liberados) y un cliente nuevo quedaba en espera sin
+  código de sala. En local (loopback) el mismo corte abrupto sí se limpia: la
+  sala se vacía, cierra y reabre con código nuevo. Se resolvió reiniciando el
+  servicio (`sudo systemctl restart crystalheist`, lo hizo el usuario). El
+  script de verificación usa `kill -9` al terminar, así que si vuelve a quedar
+  una sala atascada en el VPS hay que reiniciar el servicio o esperar el cierre
+  por inactividad.
+- `ufw` del VPS solo permite 5555/tcp (probado desde fuera: otros puertos
+  bloqueados), por lo que no se pudo verificar una instancia de prueba en otro
+  puerto; la verificación se hizo contra la sala real del servicio.
+
 ## 2. Bugs encontrados y desviaciones (arreglados en la fase)
 
 | Bug / desviación | Síntoma | Causa | Fix y regresión |
@@ -104,15 +140,13 @@ en `docs/decisiones.md`, `04` §4 y `15` §6.
 
 ## 3. SIN VERIFICAR
 
-- **VPS (2.10)**: pendiente de ejecución del usuario con sudo (ver §4). Hasta
-  entonces: servicio instalado, `systemctl status` activo, `journalctl` sin
-  errores, partida de 3 contra el VPS, `ping -c 20` medido y capturas: **SIN
-  VERIFICAR**.
 - **LAN real entre dos laptops** con WiFi/switch y `ufw` del anfitrión: **SIN
   VERIFICAR** (en esta máquina la verificación fue loopback `127.0.0.1`; el
-  panel muestra `enp14s0: 192.168.0.88` y bindea en `0.0.0.0`).
+  panel muestra `enp14s0: 192.168.0.88` y bindea en `0.0.0.0`). La prueba la
+  hace el usuario (ver §4.4).
 - **Clave real del servidor VPS** (`--password CAMBIAME` en la plantilla): la
-  elige el usuario; no se versiona.
+  eligió el usuario y vive en `/etc/systemd/system/crystalheist.service` del
+  VPS; no se versiona ni se pega en el chat.
 - **Clave del hospedaje LAN**: "Alojar partida" usa la clave de arranque
   (`--key`/`key`, vacía por defecto); en vivo se probó sin clave. Si se arranca
   con `--key`, el anfitrión la envía solo; SIN VERIFICAR en vivo ese caso
@@ -120,7 +154,6 @@ en `docs/decisiones.md`, `04` §4 y `15` §6.
 - **Pantalla de pausa/cierre dentro de la partida**: en partida ESC pausa; no
   hay tecla para salir al menú/cerrar sesión desde el HUD (se cierra la
   ventana). F3 puede añadir "salir al menú" si se quiere.
-- **Tiempo de `ping -c 20` y latencia real del VPS**: pendiente con el VPS.
 - **UML** exportado con `mmdc` (`.mmd` → `.svg` y `.png`); sin validador de UML
   aparte.
 
@@ -134,10 +167,17 @@ en `docs/decisiones.md`, `04` §4 y `15` §6.
   `client` solo lo usa por reflexión/clase separada)? Recomendación: aprobar la
   excepción, ya está documentada en `AGENTS.md` y `plan/02`.
 
-### 4.2 VPS: comandos con sudo (los ejecuta el usuario y me avisa)
+### 4.2 VPS: comandos con sudo (EJECUTADOS por el usuario, 25/12/2026)
 
-Elige una clave real para `--password` (no la pegues en el chat; sustitúyela
-abajo). Con `ssh vps` (alias `ashes@10.9.0.1`), en el VPS:
+El usuario eligió una clave real para `--password` (no se pega en el chat ni se
+versiona) y ejecutó los comandos con sudo: JRE 21 headless, usuario `crystal`,
+`/opt/crystalheist`, unit `crystalheist` (puerto 5555, `Restart=on-failure`,
+`NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome`),
+`ufw allow 5555/tcp`. Yo desplegué con `deploy.sh` (scp del `server.jar` +
+`sudo install` + `systemctl restart`) y verifiqué con `run-vpscheck.sh`
+(ver §1, «Verificación en vivo contra el VPS»).
+
+Comandos de referencia (por si hay que reinstalar el servicio):
 
 ```
 ssh vps
@@ -176,16 +216,19 @@ sudo ufw status
 exit
 ```
 
-Luego, en esta máquina, avísame y yo corro:
+Despliegue desde esta máquina (recompila, sube el jar y reinicia):
 
 ```
-VPS_HOST=ashes@10.9.0.1 bash deploy.sh
+VPS_HOST=<vps-ip> bash deploy.sh
 ```
 
-(compila, sube `server/target/server.jar` por scp y reinicia el servicio con
-`sudo install` + `systemctl restart`; `ssh -t` abre el sudo interactivo).
-Después verificaré `systemctl status`, `journalctl -u crystalheist`, 3 clientes
-contra el VPS con capturas, `ping -c 20` y actualizaré este runbook + commits.
+Verificación completa contra el VPS (3 clientes, capturas, mapa, ping):
+
+```
+KEY=$(ssh vps "sed -nE 's/.*--password ([^ ]+).*/\1/p' /etc/systemd/system/crystalheist.service" | tr -d '\r\n')
+VPS_HOST=<vps-ip> VPS_KEY="$KEY" bash docs/runbooks/demo-f2-fase-5/run-vpscheck.sh
+# esperado: "VPSCHECK FASE 5: TODO OK"
+```
 
 ### 4.3 Para repetir la verificación en vivo en local
 
