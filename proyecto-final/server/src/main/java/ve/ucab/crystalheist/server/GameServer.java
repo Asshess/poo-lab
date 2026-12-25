@@ -76,16 +76,36 @@ public final class GameServer {
         return manager;
     }
 
-    /** Une el socket al puerto configurado y arranca el hilo de accept. */
+    /**
+     * @return cuántos jugadores hay conectados (el menú LAN lo muestra al
+     *         alojar, doc 13 §4.2)
+     */
+    public int playersConnected() {
+        return manager.playersConnected();
+    }
+
+    /**
+     * Une el socket al puerto configurado y arranca el hilo de accept.
+     * Escucha en todas las interfaces ({@code 0.0.0.0}) para que en LAN los
+     * demás puedan entrar (doc 13 §4.2). Si el puerto está ocupado, cierra
+     * el socket y relanza la {@code IOException} (el menú muestra "Puerto en
+     * uso").
+     */
     public void start() throws IOException {
         serverSocket = new ServerSocket();
-        serverSocket.setReuseAddress(true);
-        serverSocket.bind(new InetSocketAddress(config.port()));
+        try {
+            serverSocket.setReuseAddress(true);
+            serverSocket.bind(new InetSocketAddress(config.port()));
+        } catch (IOException e) {
+            serverSocket.close();
+            serverSocket = null;
+            throw e;
+        }
         acceptor = new Thread(this::acceptLoop, "acceptor");
         acceptor.setDaemon(true);
         acceptor.start();
         LOG.info(() -> "Crystal Heist escuchando en el puerto "
-                + config.port() + " (código de sala: " + manager.roomCode() + ")");
+                + port() + " (código de sala: " + manager.roomCode() + ")");
     }
 
     private void acceptLoop() {
@@ -136,9 +156,6 @@ public final class GameServer {
                 Thread.currentThread().interrupt();
             }
         }
-        Room room = manager.currentRoom();
-        if (room != null) {
-            room.stop();
-        }
+        manager.shutdown();
     }
 }

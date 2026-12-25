@@ -1,10 +1,16 @@
 package ve.ucab.crystalheist.server;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import ve.ucab.crystalheist.net.ErrorCode;
+import ve.ucab.crystalheist.net.ErrorMsg;
 import ve.ucab.crystalheist.map.MapGenerator;
 import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.net.AbilityIntent;
@@ -39,6 +45,7 @@ public final class RoomManager {
     private final Map<Integer, String> names = new ConcurrentHashMap<>();
     private final Map<String, Integer> connectionsPerIp = new ConcurrentHashMap<>();
     private final AtomicInteger nextClientId = new AtomicInteger(1);
+    private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
     private final String roomCode;
     private final MapGenerator mapGenerator;
     private final Random seedRandom;
@@ -103,6 +110,9 @@ public final class RoomManager {
      * (El id ya se envió en el {@code HelloAccepted} que emitió la sesión.)
      */
     public void helloAccepted(int id, String name) {
+        if (shuttingDown.get()) {
+            return;
+        }
         names.put(id, name);
         Room current = room.get();
         if (current != null) {
@@ -115,6 +125,9 @@ public final class RoomManager {
      * y lo mete en la inbox (los hilos de red no tocan la sala en directo).
      */
     public void dispatch(int id, Message message) {
+        if (shuttingDown.get()) {
+            return;
+        }
         if (message instanceof ChooseClass choose) {
             room.get().submit(new RoomCommand.ChooseClassMsg(id, choose.heroClass()));
         } else if (message instanceof ReadyToggle ready) {
@@ -146,6 +159,9 @@ public final class RoomManager {
         }
         connectionsPerIp.merge(gone.remoteAddress(), -1, Integer::sum);
         names.remove(id);
+        if (shuttingDown.get()) {
+            return;
+        }
         Room current = room.get();
         if (current != null) {
             current.submit(new RoomCommand.Disconnect(id));
@@ -170,6 +186,9 @@ public final class RoomManager {
      * <b>mismo código</b> (decisión 9: el código sobrevive al cierre).
      */
     public void roomClosed(String code) {
+        if (shuttingDown.get()) {
+            return;
+        }
         Room old = room.get();
         Room fresh = new Room(code, config, clock, this, mapGenerator, seedRandom);
         if (room.compareAndSet(old, fresh)) {
@@ -199,6 +218,41 @@ public final class RoomManager {
     /** @return cuántas conexiones vivas hay. */
     public int liveConnections() {
         return sessions.size();
+    }
+
+    /**
+     * @return cuántos jugadores hay conectados al servidor (lo muestra el
+     *         menú LAN al alojar, doc 13 §4.2)
+     */
+    public int playersConnected() {
+        return sessions.size();
+    }
+
+    /**
+     * Apaga el gestor (lo llama {@link GameServer#stop()}): detiene la sala,
+     * avisa a cada conexión con {@code ErrorMsg(SERVIDOR_CERRADO)} y cierra
+     * su sesión para que los clientes vuelvan al menú con un mensaje claro
+     * (doc 13 §4.2, regla 5). Idempotente.
+     */
+    public void shutdown() {
+        if (!shuttingDown.compareAndSet(false, true)) {
+            return;
+        }
+        Room current = room.get();
+        if (current != null) {
+            current.stop();
+        }
+        // Orden determinista de cierre (id de cliente creciente) en vez de
+        // recorrer el ConcurrentHashMap (regla 4 de AGENTS.md).
+        Map<Integer, ClientSession> ordered = new TreeMap<>(Comparator.naturalOrder());
+        ordered.putAll(sessions);
+        for (ClientSession session : new ArrayList<>(ordered.values())) {
+            session.send(new ErrorMsg(ErrorCode.SERVIDOR_CERRADO));
+            session.close();
+        }
+        sessions.clear();
+        connectionsPerIp.clear();
+        names.clear();
     }
 
     /** @return la configuración (la usan los tests). */

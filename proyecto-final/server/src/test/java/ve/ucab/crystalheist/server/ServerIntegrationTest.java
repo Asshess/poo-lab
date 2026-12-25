@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -562,6 +563,143 @@ class ServerIntegrationTest {
             assertEquals(1234L, pong.timestamp());
         } finally {
             server.stop();
+        }
+    }
+
+    /**
+     * Endurecimiento (fase 5): si el primer mensaje ({@code Hello}) no
+     * llega dentro del plazo configurado, el servidor cierra la conexión.
+     */
+    @Test
+    void elHelloQueNoLlegaEnElPlazoCierraLaConexion() throws Exception {
+        ServerConfig cfg = new ServerConfig(0, CLAVE, 16, 16, 60,
+                250, 10_000, 10_000, 64, 60, 3_000);
+        GameServer server = servidor(cfg);
+        try {
+            FakeClient mudo = FakeClient.connect(server.port());
+            assertNull(mudo.readWithin(2500),
+                    "sin Hello en el plazo, el servidor cierra la conexión");
+            mudo.close();
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
+     * Endurecimiento (fase 5): por encima de {@code maxMessagesPerSecond} el
+     * exceso se ignora (no se aplica) y la conexión sigue viva (doc 10,
+     * decisión 10).
+     */
+    @Test
+    void elExcesoDeMensajesPorSegundoSeIgnoraYLaConexionSigueViva() throws Exception {
+        ServerConfig cfg = new ServerConfig(0, CLAVE, 16, 16, 2,
+                5_000, 10_000, 10_000, 64, 60, 3_000);
+        GameServer server = servidor(cfg);
+        try {
+            FakeClient ana = FakeClient.connect(server.port());
+            ana.join(Protocol.VERSION, "Ana", CLAVE);
+            ana.readUntil(MessageType.ROOM_JOINED);
+            // Tres ConfigureMatch en la misma ventana con límite 2: el
+            // tercero se ignora, los dos primeros se aplican en orden.
+            ana.send(new ConfigureMatch(MapStyle.ABIERTO, GameMode.EXTRACCION));
+            ana.send(new ConfigureMatch(MapStyle.CRUCES, GameMode.EXTRACCION));
+            ana.send(new ConfigureMatch(MapStyle.LABERINTO, GameMode.EXTRACCION));
+            RoomUpdate update;
+            do {
+                update = (RoomUpdate) ana.readUntil(MessageType.ROOM_UPDATE);
+            } while (update.mapStyle() != MapStyle.ABIERTO);
+            do {
+                update = (RoomUpdate) ana.readUntil(MessageType.ROOM_UPDATE);
+            } while (update.mapStyle() != MapStyle.CRUCES);
+            assertNull(ana.readWithin(400),
+                    "el tercer ConfigureMatch (sobre el límite) no debe generar otro update");
+            ana.send(new Ping(77L));
+            Pong pong = (Pong) ana.readUntil(MessageType.PONG);
+            assertEquals(77L, pong.timestamp(),
+                    "la conexión sigue viva tras ignorar el exceso");
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
+     * Cierre limpio (fase 5, doc 13 §4.2 regla 5): al apagar el servidor
+     * (p. ej. el anfitrión LAN cierra la ventana), cada cliente recibe
+     * {@code ErrorMsg(SERVIDOR_CERRADO)} y la conexión se cierra.
+     */
+    @Test
+    void alCerrarElServidorLosClientesRecibenServidorCerrado() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 16, 60, 3_000));
+        FakeClient ana = FakeClient.connect(server.port());
+        try {
+            ana.join(Protocol.VERSION, "Ana", CLAVE);
+            ana.readUntil(MessageType.ROOM_JOINED);
+            server.stop();
+            ErrorMsg error = (ErrorMsg) ana.readUntil(MessageType.ERROR_MSG);
+            assertEquals(ErrorCode.SERVIDOR_CERRADO, error.code());
+            assertNull(ana.read(), "el servidor cierra la conexión tras avisar");
+        } finally {
+            ana.close();
+            server.stop();
+        }
+    }
+
+    /** {@link GameServer#playersConnected()} refleja las conexiones vivas (menú LAN, doc 13 §4.2). */
+    @Test
+    void playersConnectedCuentaLasConexionesVivas() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 16, 60, 3_000));
+        try {
+            assertEquals(0, server.playersConnected());
+            FakeClient ana = FakeClient.connect(server.port());
+            ana.join(Protocol.VERSION, "Ana", CLAVE);
+            FakeClient bob = FakeClient.connect(server.port());
+            bob.join(Protocol.VERSION, "Bob", CLAVE);
+            esperarHasta(() -> server.playersConnected() == 2, 2000);
+            assertEquals(2, server.playersConnected());
+            ana.close();
+            esperarHasta(() -> server.playersConnected() == 1, 2000);
+            assertEquals(1, server.playersConnected(),
+                    "al irse Ana solo queda la conexión de Bob");
+            bob.close();
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
+     * Si el puerto está ocupado, {@link GameServer#start()} falla con una
+     * {@code IOException} (el menú muestra "Puerto en uso") y deja el
+     * servidor en estado reutilizable para reintentar.
+     */
+    @Test
+    void unPuertoOcupadoFallaYSePuedeReintentar() throws Exception {
+        java.net.ServerSocket ocupado = new java.net.ServerSocket(0);
+        int puerto = ocupado.getLocalPort();
+        ServerConfig cfg = new ServerConfig(puerto, CLAVE, 16, 16, 60,
+                5_000, 10_000, 10_000, 64, 60, 3_000);
+        GameServer server = new GameServer(cfg, new SystemClock(),
+                new FixedMapGenerator(), new Random(1L));
+        try {
+            assertThrows(IOException.class, server::start,
+                    "el puerto ocupado debe fallar con IOException");
+            ocupado.close();
+            server.start();
+            assertEquals(puerto, server.port());
+        } finally {
+            try {
+                ocupado.close();
+            } catch (IOException ignored) {
+                // ya estaba cerrado
+            }
+            server.stop();
+        }
+    }
+
+    private static void esperarHasta(java.util.function.BooleanSupplier condition, long timeoutMillis)
+            throws InterruptedException {
+        long end = System.currentTimeMillis() + timeoutMillis;
+        while (!condition.getAsBoolean() && System.currentTimeMillis() < end) {
+            Thread.sleep(10);
         }
     }
 

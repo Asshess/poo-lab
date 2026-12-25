@@ -76,6 +76,24 @@ final class FakeClient implements AutoCloseable {
         return readRaw(type);
     }
 
+    /**
+     * Lee un mensaje si llega dentro del plazo; si no llega nada, devuelve
+     * {@code null} sin cerrar la conexión.
+     *
+     * @param millis plazo de espera en ms
+     * @return el mensaje, o {@code null} si se agotó el plazo
+     */
+    Message readWithin(int millis) throws IOException {
+        socket.setSoTimeout(millis);
+        try {
+            return read();
+        } catch (java.net.SocketTimeoutException e) {
+            return null;
+        } finally {
+            socket.setSoTimeout(8000);
+        }
+    }
+
     private Message readRaw(MessageType type) throws IOException {
         while (true) {
             Message message;
