@@ -197,7 +197,7 @@ En modo LAN (ver `13`) el anfitrión arranca el **mismo** `GameServer` con `maxR
 | `RoomList` | lista de `RoomInfo(code, players, style, state)` | Respuesta a `ListRooms` |
 | `ErrorMsg` | código | Ver abajo |
 
-**Códigos de error nuevos:** `VERSION_INCOMPATIBLE`, `CLAVE_INCORRECTA`, `NOMBRE_INVALIDO`, `SERVIDOR_LLENO`, `SALA_NO_EXISTE`, `SALA_LLENA`, `SALA_EN_PARTIDA`, `NO_ERES_ANFITRION`, `DEMASIADAS_SOLICITUDES`.
+**Códigos de error nuevos:** `VERSION_INCOMPATIBLE`, `CLAVE_INCORRECTA`, `NOMBRE_INVALIDO`, `SERVIDOR_LLENO`, `SALA_NO_EXISTE`, `SALA_LLENA`, `SALA_EN_PARTIDA`, `NO_ERES_ANFITRION`, `DEMASIADAS_SOLICITUDES`, `SERVIDOR_CERRADO` (fase 5: cierre del servidor embebido o apagado del servidor).
 
 ```mermaid
 sequenceDiagram

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Capturas — F2 fase 5 (endurecimiento, LAN embebida y --lag)</title>
+<style>
+  body { background:#0a0e14; color:#e8f4ff; font-family:system-ui,sans-serif; margin:24px; }
+  h1 { color:#46e0ff; } h2 { color:#a8f3ff; margin-top:32px; border-bottom:1px solid #2c3e57; }
+  .grid { display:flex; flex-wrap:wrap; gap:16px; }
+  .card { background:#1c2940; padding:8px; border-radius:6px; width:768px; }
+  .card.wide { width:100%; max-width:1000px; }
+  .card img { width:100%; display:block; image-rendering:pixelated; }
+  .card p { margin:6px 0 0; font-size:13px; color:#c8d8ea; }
+  .ok { color:#7ee0a0; font-weight:600; }
+  code { color:#ffd27e; }
+</style>
+</head>
+<body>
+<h1>F2 · fase 5 — menú LAN, alojar partida, lag simulado y errores en pantalla</h1>
+<p>Todo en Xvfb <code>:95</code> (2400×520, ventanas 768×448 en x=0/768/1536, y=36).
+Script: <code>run-livecheck.sh all</code> (OCR + pixel scan + logs). Datos sintéticos.</p>
+
+<h2>1. Menú y pantalla Conectar (Online / LAN)</h2>
+<div class="grid">
+  <div class="card"><img src="01-menu.png"><p><span class="ok">✓</span> Menú con 3 opciones: <b>Solo</b>, <b>Online / LAN</b> y <b>Alojar partida</b> (OCR: SOLO / ONLINE / ALOJAR).</p></div>
+  <div class="card"><img src="02-conectar.png"><p><span class="ok">✓</span> Destinos <b>Público</b> | <b>Local</b> | <b>Otro (IP)</b>, campos Puerto/Clave y botón CONECTAR.</p></div>
+  <div class="card"><img src="03-conectar-error.png"><p><span class="ok">✓</span> Puerto vacío: validación en pantalla «Puerto inválido (1-65535)».</p></div>
+  <div class="card"><img src="04-conectar-otro.png"><p><span class="ok">✓</span> Modo OTRO con host editable (se escribe <code>127.0.0.1</code>).</p></div>
+</div>
+
+<h2>2. Alojar partida (EmbeddedServer) + 2 clientes por 127.0.0.1</h2>
+<div class="grid">
+  <div class="card wide"><img src="05-host-lobby-1.png"><p><span class="ok">✓</span> El anfitrión elige «Alojar partida»: log <code>servidor embebido escuchando en el puerto 5555</code>, puerto a la escucha y panel <b>Aloja LAN · puerto 5555 · 1/3 jugadores</b> con las IPv4 locales (primero la física, sin puentes Docker).</p></div>
+  <div class="card wide"><img src="06-host-lobby-3.png"><p><span class="ok">✓</span> Luis y Sofi entran a <code>127.0.0.1:5555</code>: <b>3/3 jugadores</b> en el panel y sus tarjetas en el lobby.</p></div>
+  <div class="card wide"><img src="07-host-match.png"><p><span class="ok">✓</span> Partida de 3 con el mapa generado por el servidor embebido (semilla 6159890029966296765, LABERINTO): pixel scan <b>932/934 = 99,79 %</b> (las 2 celdas que tapa el HUD).</p></div>
+  <div class="card wide"><img src="08-host-match-moved.png"><p><span class="ok">✓</span> Movimiento de Luis (D) y Sofi (A): 1019, 1073 y 417 píxeles cambiados en Luis, Sofi y Ana.</p></div>
+  <div class="card wide"><img src="09-host-closed.png"><p><span class="ok">✓</span> El anfitrión cierra con SIGTERM: el shutdown hook envía <code>ErrorMsg(SERVIDOR_CERRADO)</code> y ambos invitados leen <b>«El anfitrión cerró la partida»</b>.</p></div>
+</div>
+
+<h2>3. Latencia simulada: <code>--lag 200</code></h2>
+<div class="grid">
+  <div class="card wide"><img src="10-lag-match.png"><p><span class="ok">✓</span> Cliente Ana con <code>--lag 200</code>: HUD <b>LAG 200 ms</b> y <b>PING 201 ms</b> (el Ping atraviesa el LaggySocket; 100 ms de ida + 100 ms de vuelta + 5 % de pérdida de snapshots).</p></div>
+</div>
+
+<h2>4. Errores claros</h2>
+<div class="grid">
+  <div class="card"><img src="11-puerto-ocupado.png"><p><span class="ok">✓</span> Puerto 5558 ocupado por un servidor: el menú muestra <b>«Puerto en uso»</b>.</p></div>
+  <div class="card"><img src="12-clave-incorrecta.png"><p><span class="ok">✓</span> Clave incorrecta contra el servidor: <b>«Clave incorrecta»</b>.</p></div>
+</div>
+</body>
+</html>

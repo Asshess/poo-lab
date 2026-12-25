@@ -41,6 +41,8 @@ crystal-heist/                 (pom padre, packaging pom)
 
 Regla de dependencias: `client → core ← server`. **`client` y `server` nunca se conocen entre sí.** Solo hablan por el protocolo definido en `core`.
 
+> **Excepción (F2 fase 5, `docs/decisiones.md`):** `client` depende también de `server` **solo** para `EmbeddedServer` (el botón "Alojar partida" arranca el mismo `GameServer` del VPS dentro del proceso del cliente; `docs/PROMPT-F2.md` §5 y `13` §4.2). Ninguna otra clase de `client` importa clases de `server`.
+
 ### Paquetes dentro de `core` (base: `ve.ucab.crystalheist`)
 
 ```

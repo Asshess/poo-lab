@@ -67,7 +67,7 @@ Cada mensaje viaja como `[int longitud][byte tipo][payload]`:
 - `tipo` = `ordinal()` de `MessageType`.
 - `payload` = campos en big-endian con `DataOutputStream`/`DataInputStream` (**prohibido `ObjectOutputStream`**).
 - `MessageCodec.write(Message, DataOutputStream)` / `read(DataInputStream)`. El `read` devuelve `null` ante un EOF ordenado (desconexión limpia) y lanza `ProtocolException` ante longitud inválida (≤0 o >64 KB), tipo desconocido, frame truncado o payload corrupto (código de enum fuera de rango, cadena UTF inválida) → se cierra **esa** conexión y el servidor sigue (§7).
-- `Protocol.VERSION = 2` (1 en la fase 1–3 de F2; 2 en la fase 4 al añadir `seed` a `RoomUpdate`, ver `docs/decisiones.md`); todo cambio de mensaje la sube y actualiza esta sección y `15` §6.
+- `Protocol.VERSION = 3` (1 en la fase 1–3 de F2; 2 en la fase 4 al añadir `seed` a `RoomUpdate`; 3 en la fase 5 al añadir `SERVIDOR_CERRADO` a `ErrorCode`, ver `docs/decisiones.md`); todo cambio de mensaje la sube y actualiza esta sección y `15` §6.
 
 ### Mensajes de F2 (18)
 
@@ -90,7 +90,7 @@ Cada mensaje viaja como `[int longitud][byte tipo][payload]`:
 | C→S | `Ping` | `timestamp` | Cada 2 s |
 | S→C | `Pong` | `timestamp` (eco) | Latencia |
 | C→S | `Leave` | — | Salir (lobby o partida) |
-| S→C | `ErrorMsg` | `code` (`VERSION_INCOMPATIBLE`, `CLAVE_INCORRECTA`, `NOMBRE_INVALIDO`, `SERVIDOR_LLENO`, `SALA_LLENA`, `SALA_EN_PARTIDA`, `NO_ERES_ANFITRION`, `DEMASIADAS_SOLICITUDES`; `SALA_NO_EXISTE` reservado para F3) | Rechazos |
+| S→C | `ErrorMsg` | `code` (`VERSION_INCOMPATIBLE`, `CLAVE_INCORRECTA`, `NOMBRE_INVALIDO`, `SERVIDOR_LLENO`, `SALA_LLENA`, `SALA_EN_PARTIDA`, `NO_ERES_ANFITRION`, `DEMASIADAS_SOLICITUDES`, `SERVIDOR_CERRADO` (fase 5: el anfitrión cerró el servidor embebido o el servidor se apaga); `SALA_NO_EXISTE` reservado para F3) | Rechazos y avisos de cierre |
 
 Validación del `Hello` (orden fijo, `HelloValidator`, puro y testable sin socket): versión → clave → nombre.
 
@@ -160,7 +160,7 @@ sequenceDiagram
 ## 8. Cómo probar la red sin sufrir
 
 - **Modo 3 ventanas en una PC:** `server` + 3 `client` con `--name`. Ideal para desarrollar.
-- **Latencia simulada:** un decorador `LaggySocket` o una cola con retraso en el cliente para probar con 150–250 ms y 5 % de pérdida de snapshots.
+- **Latencia simulada (fase 5):** `client.LaggySocket` decora el `NetConnection` real: 100 ms de ida y 100 ms de vuelta (RTT 200 ms) con dos colas `DelayQueue`, y descarta el 5 % de los `Snapshot` con un `Random` con semilla inyectada (`--lag 200` en el cliente). Los mensajes de control (lobby, `Pong`, eventos) no se pierden y un snapshot perdido no congela al héroe porque las posiciones son absolutas.
 - **Test de integración:** un test JUnit que arranca el servidor en un puerto aleatorio, conecta 3 clientes falsos (sin gráficos) y verifica que una partida termina.
 - Para dejar corriendo **headless** el servidor en cualquier PC del salón: `java -jar server.jar --port 5555`.
 
@@ -175,12 +175,12 @@ java -jar client/target/client.jar --host localhost --port 5555 --name Sofi
 ## 9. Lista de verificación de red (para el rol A)
 
 - [x] El `core` no importa nada de `java.net` ni de gráficos, salvo la capa `net` (verificado 22/12: solo `core.net`).
-- [x] Cada `Message` tiene test de ida y vuelta (`MessageCodecRoundTripTest`, 17 tests) y el codec rechaza tipo desconocido, longitud inválida, frame truncado y payload corrupto (`MessageCodecRejectTest`, 9 tests).
-- [ ] El servidor jamás confía en coordenadas enviadas por el cliente.
+- [x] Cada `Message` tiene test de ida y vuelta (`MessageCodecRoundTripTest`, 18 tests, incluida una pasada por **todos** los `ErrorCode`) y el codec rechaza tipo desconocido, longitud inválida, frame truncado y payload corrupto (`MessageCodecRejectTest`, 9 tests).
+- [x] El servidor jamás confía en coordenadas enviadas por el cliente (`MoveIntent` solo lleva máscara de dirección y secuencia; el `World` decide velocidad y colisión).
 - [x] Hay límite de tamaño para mensajes: `Protocol.MAX_MESSAGE_BYTES = 64 KB`, aplicado y probado en `MessageCodec`.
-- [ ] Todos los `Socket` se cierran en `finally` o con `try-with-resources`.
-- [ ] El servidor sobrevive a que se desconecten los 3 clientes y acepta una nueva partida.
-- [ ] Documentado en un diagrama de secuencia y de despliegue.
+- [x] Todos los `Socket` se cierran en `finally` o con `try-with-resources` (`ClientSession`, `GameServer.stop`, `ClientSocket`, `LaggySocket.close`).
+- [x] El servidor sobrevive a que se desconecten los 3 clientes y acepta una nueva partida (tests de integración: héroe dormido, retiro, cierre de sala vacía y reapertura; `EmbeddedServerTest` y `ServerIntegrationTest`).
+- [ ] Documentado en un diagrama de secuencia y de despliegue (fase 6).
 
 ## 10. Si el servidor vive en un VPS
 

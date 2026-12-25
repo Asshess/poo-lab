@@ -23,9 +23,11 @@ IA, bonus, clases (Tirador, Tanque, Saboteador) y mapas generados por semilla.
 ```bash
 mvn -q verify                      # compila todo y corre todos los tests
 mvn -q clean package               # genera server/target/server.jar y client/target/client.jar
-java -jar server/target/server.jar --port 5555
-java -jar client/target/client.jar --host localhost --port 5555 --name Ana
+java -jar server/target/server.jar --port 5555 --password CLAVE
+java -jar client/target/client.jar --name Ana        # menú: Solo / Online-LAN / Alojar
 ```
+
+Tres modos: **Solo** (contra la IA, sin red) · **Online / LAN** (servidor público de `client.properties`, `localhost`, u otra IP con puerto y clave; `--lag 200` simula latencia) · **Alojar partida** (servidor embebido en tu PC: los demás entran a tu IP local y puerto 5555; `--mode host` arranca directo). Para el VPS: `VPS_HOST=usuario@host bash deploy.sh`.
 
 ## Estructura
 

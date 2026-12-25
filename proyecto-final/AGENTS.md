@@ -29,11 +29,11 @@ Si un comando falla, **lee el error y arréglalo en la causa**. No desactives te
 ```
 core/     dominio puro + protocolo (SIN libGDX, SIN Swing)      paquete base: ve.ucab.crystalheist
 server/   servidor headless: salas, game loop, snapshots        depende de core
-client/   libGDX: render, audio, input, menús                   depende de core
+client/   libGDX: render, audio, input, menús                   depende de core y server (solo EmbeddedServer)
 docs/     plan, UML (.mmd), informe, decisiones, playtests
 ```
 
-- Regla de dependencias: `client → core ← server`. **`client` y `server` nunca se importan entre sí.** Solo hablan por el protocolo de `core.net`.
+- Regla de dependencias: `client → core ← server`. **`client` y `server` nunca se importan entre sí.** Solo hablan por el protocolo de `core.net`. **Única excepción (F2 fase 5, `docs/decisiones.md`):** `client.EmbeddedServer` (botón "Alojar partida") envuelve `server.GameServer`; ningún otro archivo de `client` importa `server`.
 - `core` **no importa** nada gráfico ni de audio. Si necesitas algo de libGDX, va en `client`.
 - Paquetes de `core`: `model`, `map`, `hero`, `ability`, `guard`, `item`, `combat`, `rules`, `event`, `net`, `util`. Antes de crear un paquete nuevo, mira `docs/plan/02-arquitectura-y-uml.md`.
 

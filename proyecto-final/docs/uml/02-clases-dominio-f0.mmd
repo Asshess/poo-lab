@@ -1,7 +1,8 @@
-%% UML v7 (F2 fase 4, 24/12) — Clases del dominio (core) + mapas procedurales
+%% UML v8 (F2 fase 5, 24/12) — Clases del dominio (core) + mapas procedurales
 %% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
 %% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
-%% + cliente de red (menú Solo/Online, lobby, NetSession, ClientSocket,
+%% + cliente de red (menú Solo/Online-LAN/Alojar, ConnectionTarget, ConnectForm,
+%%   ConnectView, EmbeddedServer, LaggySocket, NetSession, ClientSocket,
 %%   SnapshotBuffer, HeroPrediction, CollisionGrid) + servidor headless
 %% (salas, game loop, sesiones de red).
 %% Debe coincidir con el código: si cambia una clase pública, se actualiza este
@@ -591,33 +592,45 @@ classDiagram
     %% --- Capa cliente de red (F2 fase 3: menú, online, máquina de estados, predicción) ---
 
     class LauncherConfig {
-        <<record inmutable: arranque del cliente (args + client.properties)>>
+        <<record inmutable: arranque del cliente (args + client.properties; --lag y alias)>>
         +String host
         +int port
         +String name
         +String mode
         +String key
+        +long lagMillis
         +parse(args)$ LauncherConfig
         +parse(base, args)$ LauncherConfig
         +load(file, args)$ LauncherConfig
         +isOnline() boolean
         +isSolo() boolean
+        +isHost() boolean
+        +hasSimulatedLag() boolean
+        +withConnection(host, port, key) LauncherConfig
+        ~connectionTarget() ConnectionTarget
     }
 
     class DesktopLauncher {
-        <<punto de entrada: ventana 768×448 + CLI --mode/--host/--port/--name/--key>>
+        <<punto de entrada: ventana 768×448 con tope 60 FPS + CLI --mode/--host/--port/--name/--key>>
+        +int FOREGROUND_FPS$
+        +int IDLE_FPS$
+        +windowConfig()$ Lwjgl3ApplicationConfiguration
         +main(args)$
     }
 
     class MainView {
-        <<libGDX: ApplicationListener, menú Solo/Online>>
+        <<libGDX: ApplicationListener, menú Solo / Online-LAN / Alojar partida>>
         -LauncherConfig config
         -GameView soloView
         -OnlineView onlineView
+        -ConnectView connectView
+        -EmbeddedServer hostedServer
         -SpriteBatch batch
         -BitmapFont font
         -Texture whiteSprite
         -int menuCursor
+        -int pendingMode
+        -String menuError
         +MainView(config)
         +create()
         +resize(width, height)
@@ -627,13 +640,20 @@ classDiagram
         +dispose()
         -renderMenu()
         -startSolo()
-        -startOnline()
+        -startConnect()
+        -startHosting()
+        -openOnline(target, onlineConfig, hosted, hostedIps)
         -disposeMenu()
+        ~debeEsperarConfirmacion(hayModoPendiente, confirmPulsada)$ boolean
+        ~describeHostError(error)$ String
     }
 
     class OnlineView {
-        <<libGDX: vista online (conexión, lobby, countdown y partida)>>
+        <<libGDX: vista online (conexión, lobby, countdown y partida; panel de alojamiento)>>
+        -ConnectionTarget target
         -LauncherConfig config
+        -EmbeddedServer hosted
+        -List~String~ hostedIps
         -CameraController camera
         -Map~Integer,String~ nombresPorId
         -NetSession session
@@ -654,12 +674,14 @@ classDiagram
         -boolean shootSfxArmed
         -boolean paused
         +OnlineView(config)
+        +OnlineView(target, config, hosted, hostedIps)
         +create()
         +resize(width, height)
         +render()
         +dispose()
         -reconnect()
         -renderLobby()
+        -drawHostingInfo(h)
         -renderCountdown()
         -renderMatch(dt)
         -iniciarPartida(m)
@@ -697,6 +719,8 @@ classDiagram
         -volatile String errorMessage
         +NetSession(factory, host, port, name, password, clock)
         +connect(host, port, name, password)$ NetSession
+        +connect(host, port, name, password, lagMillis)$ NetSession
+        +connect(target, name, password, lagMillis)$ NetSession
         +factoryOf(connection)$ ConnectionFactory
         +send(message)
         +close()
@@ -741,13 +765,14 @@ classDiagram
     }
 
     class ClientSocket {
-        <<transporte TCP con framing, TCP_NODELAY y Ping cada 2 s>>
+        <<transporte TCP con framing, TCP_NODELAY, keep-alive y Ping cada 2 s>>
         +long PING_INTERVAL_MILLIS$
         +int SOCKET_TIMEOUT_MILLIS$
         -Socket socket
         -DataInputStream in
         -DataOutputStream out
         -Thread pingThread
+        -volatile NetConnection pingOutbound
         -Object writeLock
         -volatile boolean closed
         +ClientSocket(socket, clock, pingIntervalMillis)
@@ -756,7 +781,117 @@ classDiagram
         +write(message)
         +close()
         +isClosed() boolean
+        ~routePingsThrough(outbound)
         +protocolVersion()$ int
+    }
+
+    class ConnectionTarget {
+        <<record en core.net: a dónde se conecta el cliente (modo, host, puerto)>>
+        +String LOCAL_HOST$
+        +Mode mode
+        +String host
+        +int port
+        +publicServer(host, port)$ ConnectionTarget
+        +local(port)$ ConnectionTarget
+        +other(host, port)$ ConnectionTarget
+        +isLocal() boolean
+    }
+
+    class ConnectionTarget_Mode {
+        <<enumeration>>
+        PUBLIC
+        LOCAL
+        OTHER
+    }
+
+    class LaggySocket {
+        <<decorador de NetConnection: RTT simulado y 5 % de pérdida de snapshots>>
+        +long DEFAULT_RTT_MILLIS$
+        +double DEFAULT_SNAPSHOT_LOSS$
+        -NetConnection delegate
+        -long oneWayNanos
+        -double snapshotLoss
+        -Random random
+        -DelayQueue~Outgoing~ incoming
+        -DelayQueue~Outgoing~ outgoing
+        -AtomicInteger droppedSnapshots
+        -Thread readerThread
+        -Thread writerThread
+        +LaggySocket(delegate, rttMillis, snapshotLoss, random)
+        +wrap(delegate, rttMillis, random)$ LaggySocket
+        +read() Message
+        +write(message)
+        +close()
+        ~droppedSnapshots() int
+    }
+
+    class EmbeddedServer {
+        <<servidor embebido del cliente (botón Alojar partida): envuelve GameServer>>
+        +long START_TIMEOUT_MILLIS$
+        -GameServer server
+        -volatile boolean started
+        -AtomicBoolean closed
+        -volatile Thread shutdownHook
+        +EmbeddedServer(port, password)
+        +EmbeddedServer(server)
+        +start()
+        +port() int
+        +roomCode() String
+        +playersConnected() int
+        +isRunning() boolean
+        +close()
+        +localIpv4()$ List~String~
+        ~isLanIpv4(address)$ boolean
+        ~isPhysicalAdapter(line)$ boolean
+        ~isVirtualBridge(name)$ boolean
+    }
+
+    class ConnectForm {
+        <<lógica pura del menú Online/LAN (sin libGDX, testeable): destino y campos>>
+        +Mode mode()
+        +Field field()
+        +publicHost() String
+        +hostInput() String
+        +portInput() String
+        +keyInput() String
+        +effectiveHost() String
+        +effectivePort() int
+        +effectiveKey() String
+        +visibleFields() List~Field~
+        +cycleMode(delta)
+        +moveField(delta)
+        +selectField(next)
+        +typeChar(c)
+        +backspace()
+        +validationError() String
+        +target() ConnectionTarget
+        +toConfig(base) LauncherConfig
+        +modeLabel(mode)$ String
+    }
+
+    class ConnectForm_Field {
+        <<enumeration>>
+        TARGET
+        HOST
+        PORT
+        KEY
+        CONNECT
+    }
+
+    class ConnectView {
+        <<libGDX: pantalla de conexión Online/LAN (destino, puerto, clave, CONECTAR)>>
+        -LauncherConfig base
+        -Consumer~LauncherConfig~ onConnect
+        -ConnectForm form
+        -SpriteBatch batch
+        -BitmapFont font
+        -Texture whiteSprite
+        -String error
+        +ConnectView(base, onConnect)
+        +create()
+        +render()
+        +dispose()
+        ~form() ConnectForm
     }
 
     class SnapshotBuffer {
@@ -931,9 +1066,23 @@ classDiagram
     DesktopLauncher --> MainView : ventana 768×448
     MainView --> LauncherConfig
     MainView --> GameView : modo solo (delega)
-    MainView --> OnlineView : modo online (delega)
+    MainView --> ConnectView : Online / LAN (menú de conexión)
+    MainView --> OnlineView : modo online o alojado (delega)
+    MainView --> EmbeddedServer : Alojar partida (start/close)
+    MainView --> ConnectionTarget : destino resuelto
+    ConnectView --> ConnectForm : lógica pura
+    ConnectView --> ConnectionTarget : vía ConnectForm
+    ConnectForm --> ConnectionTarget : target()
+    ConnectForm --> LauncherConfig : toConfig(base)
+    ConnectForm ..> ConnectForm_Field : campo activo
+    EmbeddedServer --> GameServer : envuelve el mismo servidor del VPS
+    EmbeddedServer ..> ServerConfig : defaultConfig(port, password)
+    EmbeddedServer ..> SystemClock : reloj de pared
+    ConnectionTarget ..> ConnectionTarget_Mode : modo
     GameView --> LauncherConfig : nombre y modo
-    OnlineView --> LauncherConfig : host, puerto, nombre
+    OnlineView --> ConnectionTarget : destino de conexión
+    OnlineView --> EmbeddedServer : panel de alojamiento
+    OnlineView --> LauncherConfig : nombre, clave, lag
     OnlineView --> NetSession : estado, envío de intenciones
     OnlineView --> SnapshotBuffer : sample() y latest()
     OnlineView --> CollisionGrid : retícula local
@@ -954,6 +1103,11 @@ classDiagram
     NetSession o-- NetConnection : un hilo lector
     NetSession o-- SnapshotBuffer : snapshots a 20 Hz
     NetSession ..> ClientSocket : connect() en producción
+    NetSession ..> LaggySocket : --lag envuelve el canal real
+    NetSession ..> ConnectionTarget : host y puerto
+    LaggySocket --|> NetConnection
+    LaggySocket ..> Snapshot : pierde el 5 % al leer
+    LaggySocket ..> Random : semilla inyectada
     NetSession ..> Hello : primer mensaje
     NetSession ..> RoomUpdate : latestRoomUpdate()
     NetSession ..> MatchStart : matchStart()
@@ -1179,6 +1333,7 @@ classDiagram
         -Map~String,Integer~ connectionsPerIp
         -AtomicInteger nextClientId
         -String roomCode
+        -AtomicBoolean shuttingDown
         +roomCode() String
         +nextClientId() int
         +tryRegister(session) boolean
@@ -1191,6 +1346,8 @@ classDiagram
         +generateRoomCode(random)$ String
         +currentRoom() Room
         +liveConnections() int
+        +playersConnected() int
+        +shutdown()
         +config() ServerConfig
         +clock() Clock
     }
@@ -1205,6 +1362,7 @@ classDiagram
         +GameServer(config, clock, mapGenerator, random)
         +port() int
         +roomCode() String
+        +playersConnected() int
         +manager() RoomManager
         +start()
         +stop()
