@@ -10,7 +10,7 @@
 # los patrones de pkill del script coinciden con el texto del propio comando que
 # lo lanza y matarían la shell padre.
 #
-# Uso: VPS_HOST=10.9.0.1 VPS_KEY=... bash docs/runbooks/demo-f2-fase-5/run-vpscheck.sh
+# Uso: VPS_HOST=<ip-del-vps> VPS_KEY=... bash docs/runbooks/demo-f2-fase-5/run-vpscheck.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PROJ="$(cd "$HERE/../../.." && pwd)"
@@ -18,7 +18,7 @@ WORK="${LIVECHECK_WORK:-$HOME/.local/share/crystalheist/vpscheck-f5}"
 CAP="$HERE/capturas"
 J="${JAVA:-/home/ashes/tools/temurin-21/bin/java}"
 JAVAC="$(dirname "$J")/javac"
-HOST="${VPS_HOST:-10.9.0.1}"
+HOST="${VPS_HOST:-}"
 PORT="${VPS_PORT:-5555}"
 SSH_ALIAS="${VPS_SSH:-vps}"
 export DISPLAY=:95
@@ -29,6 +29,11 @@ say() { echo "==> $*"; }
 
 if [ -z "${VPS_KEY:-}" ]; then
   echo "FALTA VPS_KEY (clave de --password del servicio en el VPS)" >&2
+  exit 2
+fi
+
+if [ -z "$HOST" ]; then
+  echo "FALTA VPS_HOST (IP del VPS; no se versiona — ver ~/.ssh/config, alias 'vps')" >&2
   exit 2
 fi
 
@@ -222,8 +227,13 @@ else
 fi
 
 # HUD con ping real medido por el cliente (texto azulado oscuro: OCR invertido
-# y binarizado; región correcta: x 440..768, y 0..28 de la ventana).
-t=$(OCR_INVERT=1 OCR_THRESH=60 python3 "$HERE/ocr_region.py" "$CAP/17c-vps-match-moved.png" 0 36 440 0 768 28)
+# y binarizado; región correcta: x 440..768, y 0..28 de la ventana). Se prueban
+# varios umbrales porque según el fondo el texto pasa más o menos fino.
+t=""
+for thr in 50 80 60 70; do
+  t=$(OCR_INVERT=1 OCR_THRESH=$thr python3 "$HERE/ocr_region.py" "$CAP/17c-vps-match-moved.png" 0 36 440 0 768 28)
+  if echo "$t" | grep -qE "PING [0-9]+ ms"; then break; fi
+done
 echo "HUD Ana: $t" | tee "$WORK/hud-ana.txt"
 if echo "$t" | grep -qE "PING [0-9]+ ms"; then
   echo "OK   VPS: HUD del cliente muestra el ping medido contra el VPS ($t)"
