@@ -1,4 +1,6 @@
-%% UML v6 (F2 fase 3, 24/12) — Clases del dominio (core) + capa cliente (modo solo y red)
+%% UML v7 (F2 fase 4, 24/12) — Clases del dominio (core) + mapas procedurales
+%% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
+%% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
 %% + cliente de red (menú Solo/Online, lobby, NetSession, ClientSocket,
 %%   SnapshotBuffer, HeroPrediction, CollisionGrid) + servidor headless
 %% (salas, game loop, sesiones de red).
@@ -53,6 +55,13 @@ classDiagram
         +float CHARGE_DURATION_SECONDS$
         +float CHARGE_SPEED_MULT$
         +int MAX_ARTIFICIAL_WALLS$
+        +int MAP_GENERATION_ATTEMPTS$
+        +int MAP_FAIRNESS_SPAWN_CORE$
+        +int MAP_FAIRNESS_CORE_ZONE$
+        +float MAP_FLOOR_MIN_RATIO$
+        +float MAP_FLOOR_MAX_RATIO$
+        +int MAP_GUARD_MIN_SPAWN_DISTANCE$
+        +int MAP_GUARD_MIN_CORE_DISTANCE$
         +effectiveSpeed(base, crystals)$ float
         +glowRadius(crystals)$ float
         +detectRadius(crystals)$ float
@@ -149,6 +158,119 @@ classDiagram
 
     class MapIntegrityException {
         <<excepción de dominio>>
+    }
+
+    class MapStyle {
+        <<record inmutable: parámetros de un estilo (doc 14 §5)>>
+        +String name
+        +int targetWalls
+        +int minSegment
+        +int maxSegment
+        +int targetBlocks
+        +double barrierChance
+        +MapStyle LABERINTO$
+        +MapStyle ABIERTO$
+        +MapStyle CRUCES$
+        +from(netStyle)$ MapStyle
+    }
+
+    class Violation {
+        <<record inmutable>>
+        +String rule
+        +String detail
+    }
+
+    class MapRule {
+        <<interface: Strategy de validación (R1–R8)>>
+        +id() String*
+        +check(map) Optional~Violation~*
+    }
+
+    class MapValidator {
+        <<composición de reglas>>
+        -List~MapRule~ rules
+        +MapValidator(rules)
+        +standard()$ MapValidator
+        +rules() List~MapRule~
+        +validate(map) List~Violation~
+    }
+
+    class ConnectivityRule {
+        <<R1 conectividad total>>
+    }
+
+    class EssentialRoutesRule {
+        <<R2 rutas esenciales>>
+    }
+
+    class FairnessRule {
+        <<R3 justicia de ida / R4 de entrega>>
+        -Kind kind
+        -int tolerance
+        +ida()$ FairnessRule
+        +entrega()$ FairnessRule
+    }
+
+    class NoChokepointRule {
+        <<R5 sin cuello de botella>>
+    }
+
+    class DensityRule {
+        <<R6 densidad 55–85 % piso>>
+    }
+
+    class NoDeadEndRule {
+        <<R7 sin callejones>>
+    }
+
+    class GuardPlacementRule {
+        <<R8 guardias lejos de spawns y Núcleo>>
+    }
+
+    class GeneratedMap {
+        <<record inmutable>>
+        +WorldMap map
+        +long seed
+        +MapStyle style
+        +int attempts
+        +boolean fallback
+    }
+
+    class MapGenerator {
+        <<interface: Strategy de generación>>
+        +generate(seed, style) GeneratedMap*
+    }
+
+    class RuleBasedMapGenerator {
+        <<puerto de mapgen_prototype.py + fillDeadEnds tras bloques>>
+        -MapValidator validator
+        -MapGenerator fallback
+        -int maxAttempts
+        +RuleBasedMapGenerator(validator, fallback, maxAttempts)
+        +standard()$ RuleBasedMapGenerator
+        +generate(seed, style) GeneratedMap
+    }
+
+    class FixedMapGenerator {
+        <<respaldo: devuelve vault01 marcado como fallback>>
+        +generate(seed, style) GeneratedMap
+    }
+
+    class MapGraph {
+        <<package-private: BFS y camino más corto>>
+        +bfs(map, srcCol, srcRow, bannedCol, bannedRow)$ int[]
+        +shortestPath(map, srcCol, srcRow, goals)$ List~int[]~
+    }
+
+    class ProtectedCells {
+        <<package-private: celdas protegidas del generador>>
+        +forTemplate()$ boolean[][]
+        +forMap(map)$ boolean[][]
+    }
+
+    class MapTemplate {
+        <<package-private: esqueleto fijo de 31 × 19>>
+        +baseGrid()$ char[][]
     }
 
     class ProtocolException {
@@ -906,7 +1028,6 @@ classDiagram
 
     class MatchSession {
         <<partida en curso (un hilo: el de la sala)>>
-        +long FIXED_SEED$
         -World world
         -long seed
         -MapStyle style
@@ -995,11 +1116,14 @@ classDiagram
         -ServerConfig config
         -Clock clock
         -RoomManager manager
+        -MapGenerator mapGenerator
+        -Random seedRandom
         -ConcurrentLinkedQueue~RoomCommand~ inbox
         -List~Seat~ seats
         -List~Integer~ waiters
         -MapStyle mapStyle
         -GameMode mode
+        -long seed
         -volatile RoomState state
         -MatchSession session
         -GameLoop loop
@@ -1009,6 +1133,7 @@ classDiagram
         -volatile boolean closed
         +code() String
         +state() RoomState
+        +nextMatchSeed() long
         +start()
         +stop()
         +submit(command)
@@ -1024,6 +1149,8 @@ classDiagram
         -removeSeat(playerId)
         -startMatch()
         -endMatch()
+        -afterMatch()
+        -nextSeed() long
         -closeRoom()
         -hostId() int
         -allReady() boolean
@@ -1044,6 +1171,8 @@ classDiagram
         +String CODE_ALPHABET$
         -ServerConfig config
         -Clock clock
+        -MapGenerator mapGenerator
+        -Random seedRandom
         -AtomicReference~Room~ room
         -Map~Integer,ClientSession~ sessions
         -Map~Integer,String~ names
@@ -1073,6 +1202,7 @@ classDiagram
         -ServerSocket serverSocket
         -Thread acceptor
         +GameServer(config, clock)
+        +GameServer(config, clock, mapGenerator, random)
         +port() int
         +roomCode() String
         +manager() RoomManager
@@ -1109,6 +1239,42 @@ classDiagram
         +main(args)$
     }
 
+    %% Relaciones de los mapas procedurales (F2 fase 4)
+    MapGenerator <|.. RuleBasedMapGenerator
+    MapGenerator <|.. FixedMapGenerator
+    RuleBasedMapGenerator --> MapValidator : valida cada candidato
+    RuleBasedMapGenerator --> MapStyle : parámetros del estilo
+    RuleBasedMapGenerator --> MapGenerator : respaldo si agota intentos
+    RuleBasedMapGenerator ..> GeneratedMap : devuelve
+    RuleBasedMapGenerator ..> MapLoader : parse() del intento
+    RuleBasedMapGenerator ..> ProtectedCells : celdas intocables
+    RuleBasedMapGenerator ..> MapTemplate : esqueleto fijo
+    RuleBasedMapGenerator ..> MapGraph : distancias de guardias
+    RuleBasedMapGenerator ..> GameConfig : intentos y distancias
+    MapValidator o-- MapRule : composición
+    MapRule <|.. ConnectivityRule
+    MapRule <|.. EssentialRoutesRule
+    MapRule <|.. FairnessRule
+    MapRule <|.. NoChokepointRule
+    MapRule <|.. DensityRule
+    MapRule <|.. NoDeadEndRule
+    MapRule <|.. GuardPlacementRule
+    ConnectivityRule ..> MapGraph
+    EssentialRoutesRule ..> MapGraph
+    FairnessRule ..> MapGraph
+    FairnessRule ..> GameConfig : tolerancias
+    NoChokepointRule ..> MapGraph
+    NoChokepointRule ..> ProtectedCells
+    DensityRule ..> GameConfig : 55–85 %
+    NoDeadEndRule ..> ProtectedCells
+    GuardPlacementRule ..> MapGraph
+    GuardPlacementRule ..> GameConfig : 9 / 6 pasos
+    ProtectedCells ..> MapTemplate : plantilla estándar
+    FixedMapGenerator ..> MapLoader : loadVault01()
+    FixedMapGenerator ..> GeneratedMap : fallback=true
+    MapStyle ..> GeneratedMap : viaja en la semilla/estilo
+    GeneratedMap o-- WorldMap
+
     %% Relaciones de la capa servidor
     MessageRateLimiter --> Clock
     GameLoop --> MatchSession : tick() / broadcastSnapshot()
@@ -1134,17 +1300,20 @@ classDiagram
     Room o-- MatchSession : partida en curso
     Room o-- GameLoop : game loop
     Room ..> RoomCommand : inbox (drainInbox)
-    Room ..> MapLoader : loadVault01() en startMatch()
+    Room ..> MapGenerator : genera el mapa en startMatch()
+    Room ..> GeneratedMap : mapa, fallback
     Room ..> HeroFactory : crea héroes en startMatch()
     Room ..> World : create in startMatch()
 
     RoomManager --> ServerConfig
     RoomManager --> Clock
+    RoomManager --> MapGenerator : inyectado por GameServer
     RoomManager o-- Room : sala actual
     RoomManager o-- ClientSession : conexiones vivas
     RoomManager ..> RoomCommand : dispatch → inbox
 
     GameServer --> ServerConfig
+    GameServer --> MapGenerator : inyectado (standard por defecto)
     GameServer o-- RoomManager : crea al iniciar
     GameServer ..> ClientSession : una por conexión
 

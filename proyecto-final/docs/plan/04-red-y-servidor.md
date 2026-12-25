@@ -67,7 +67,7 @@ Cada mensaje viaja como `[int longitud][byte tipo][payload]`:
 - `tipo` = `ordinal()` de `MessageType`.
 - `payload` = campos en big-endian con `DataOutputStream`/`DataInputStream` (**prohibido `ObjectOutputStream`**).
 - `MessageCodec.write(Message, DataOutputStream)` / `read(DataInputStream)`. El `read` devuelve `null` ante un EOF ordenado (desconexión limpia) y lanza `ProtocolException` ante longitud inválida (≤0 o >64 KB), tipo desconocido, frame truncado o payload corrupto (código de enum fuera de rango, cadena UTF inválida) → se cierra **esa** conexión y el servidor sigue (§7).
-- `Protocol.VERSION = 1` (se fijó en F2, ver `docs/decisiones.md`); todo cambio de mensaje la sube y actualiza esta sección y `15` §6.
+- `Protocol.VERSION = 2` (1 en la fase 1–3 de F2; 2 en la fase 4 al añadir `seed` a `RoomUpdate`, ver `docs/decisiones.md`); todo cambio de mensaje la sube y actualiza esta sección y `15` §6.
 
 ### Mensajes de F2 (18)
 
@@ -76,7 +76,7 @@ Cada mensaje viaja como `[int longitud][byte tipo][payload]`:
 | C→S | `Hello` | `protocolVersion`, `name` (1–16: letras, números, espacio, `_`, `-`; se recorta, doc 15 §7), `serverPassword` | Primer mensaje obligatorio (5 s) |
 | S→C | `HelloAccepted` | `yourId` | Conexión aceptada |
 | S→C | `RoomJoined` | `code`, `hostId`, `slot` (0–2 por orden de llegada) | Al conectar se entra en la sala única |
-| S→C | `RoomUpdate` | `code`, `players[]` (`id`, `name`, `slot`, `heroClass` ó nulo, `ready`, `isHost`), `mapStyle`, `mode`, `state` | Cualquier cambio del lobby |
+| S→C | `RoomUpdate` | `code`, `players[]` (`id`, `name`, `slot`, `heroClass` ó nulo, `ready`, `isHost`), `mapStyle`, `mode`, `state`, `seed` (semilla del próximo mapa, fase 4) | Cualquier cambio del lobby |
 | C→S | `ChooseClass` | `heroClass` | Elegir clase en el lobby |
 | C→S | `ReadyToggle` | `ready` | Marcar listo |
 | C→S | `ConfigureMatch` | `mapStyle`, `mode` | Solo el anfitrión; si no → `NO_ERES_ANFITRION` |

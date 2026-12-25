@@ -79,6 +79,8 @@ Entrada: semilla (long) y estilo (parámetros)
 5.  Rellenar los CALLEJONES SIN SALIDA (celdas con un solo vecino libre) hasta que no queden.
 6.  Elegir celdas candidatas en la mitad izquierda, mezclarlas y colocar BLOQUES con su espejo
       (con la misma comprobación de que no desconecten el mapa) hasta el objetivo del estilo.
+6b. Volver a rellenar CALLEJONES SIN SALIDA (el prototipo no lo hacía tras los bloques y
+      los bloques dejaban callejones que violaban R7; medición del 24/12: 300/300 por estilo).
 7.  VALIDAR con todas las reglas (sección 6). Si falla → volver al paso 1 con otra semilla derivada.
 8.  Elegir los guardias: celdas de la mitad inferior lejos de los spawns y del Núcleo, con su espejo.
 9.  Si tras 200 intentos no hay mapa válido → usar el mapa de respaldo.
@@ -168,15 +170,15 @@ classDiagram
   }
   class MapValidator {
     -List~MapRule~ rules
-    +validate(GameMap m) List~Violation~
+    +validate(WorldMap m) List~Violation~
   }
   class MapRule {
     <<interface>>
-    +check(GameMap m) Optional~Violation~
+    +check(WorldMap m) Optional~Violation~
   }
   class GeneratedMap {
     <<record>>
-    +GameMap map
+    +WorldMap map
     +long seed
     +MapStyle style
     +int attempts

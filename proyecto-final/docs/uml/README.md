@@ -9,7 +9,7 @@ cambia una clase pública, actualiza el `.mmd` correspondiente en la misma PR.
 | Archivo | Diagrama | Fase |
 |---|---|---|
 | `01-casos-de-uso.mmd` | Casos de uso (v1; versión final en F5) | F0 |
-| `02-clases-dominio-f0.mmd` | Clases del dominio `core` + capa cliente (modo solo) + **cliente de red** (v6, estado F2 fase 3: `MainView`, `OnlineView`, `NetSession`, `NetConnection`, `ClientSocket`, `SnapshotBuffer`, `HeroPrediction`, `CollisionGrid`, `LauncherConfig`, `DesktopLauncher`) **+ servidor headless** (`Room`, `MatchSession`, `GameLoop`, `RoomManager`, `GameServer`, `ClientSession`, `ServerConfig`, `MessageRateLimiter`, `RoomCommand`, `Clock`/`SystemClock`) | F0, se actualiza cada fase |
+| `02-clases-dominio-f0.mmd` | Clases del dominio `core` + **mapas procedurales** (v7, estado F2 fase 4: `MapGenerator`, `RuleBasedMapGenerator`, `FixedMapGenerator`, `MapValidator`, `MapRule` y las 8 reglas R1–R8, `MapStyle` (record), `GeneratedMap`, `MapGraph`, `ProtectedCells`, `MapTemplate`) + capa cliente (modo solo) + **cliente de red** (v6: `MainView`, `OnlineView`, `NetSession`, `NetConnection`, `ClientSocket`, `SnapshotBuffer`, `HeroPrediction`, `CollisionGrid`, `LauncherConfig`, `DesktopLauncher`) **+ servidor headless** (`Room`, `MatchSession`, `GameLoop`, `RoomManager`, `GameServer`, `ClientSession`, `ServerConfig`, `MessageRateLimiter`, `RoomCommand`, `Clock`/`SystemClock`) | F0, se actualiza cada fase |
 | `03-estados-partida.mmd` | Estados de la partida: Lobby → CuentaInicial → EnJuego → CuentaFinal → Fin (implementados en `Room`, F2) | F2 |
 | `04-secuencia-tick.mmd` | Secuencia de un fotograma del modo solo: input → `LocalSession.advance` → `World.tick` → eventos → render (un solo hilo) | F1 |
 
