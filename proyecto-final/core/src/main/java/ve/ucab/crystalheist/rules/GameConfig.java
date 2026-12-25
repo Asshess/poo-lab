@@ -78,6 +78,22 @@ public final class GameConfig {
     // Habilidad del Saboteador (enunciado §4.2: hasta 3 trampas activas)
     public static final int MAX_ARTIFICIAL_WALLS = 3;
 
+    // Mapas procedurales (plan 14; tolerancias medidas con mapgen_prototype.py)
+    /** Tope de intentos del generador antes de caer al mapa de respaldo. */
+    public static final int MAP_GENERATION_ATTEMPTS = 200;
+    /** Diferencia máxima (pasos) de la distancia spawn → Núcleo entre jugadores (R3). */
+    public static final int MAP_FAIRNESS_SPAWN_CORE = 2;
+    /** Diferencia máxima (pasos) de la distancia Núcleo → zona entre jugadores (R4). */
+    public static final int MAP_FAIRNESS_CORE_ZONE = 3;
+    /** Fracción mínima de piso del mapa (R6). */
+    public static final float MAP_FLOOR_MIN_RATIO = 0.55f;
+    /** Fracción máxima de piso del mapa (R6). */
+    public static final float MAP_FLOOR_MAX_RATIO = 0.85f;
+    /** Distancia mínima (pasos) de un guardia a cualquier spawn (R8). */
+    public static final int MAP_GUARD_MIN_SPAWN_DISTANCE = 9;
+    /** Distancia mínima (pasos) de un guardia al Núcleo (R8). */
+    public static final int MAP_GUARD_MIN_CORE_DISTANCE = 6;
+
     /**
      * Velocidad efectiva de un héroe con cristales en el inventario:
      * {@code base / (1 + coef * n)}. Con 10 cristales queda al 40 %.
