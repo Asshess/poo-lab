@@ -184,6 +184,8 @@ public final class OnlineView {
             String hostHint = (me != null && me.isHost()) ? "   (M: mapa, N: modo)" : "";
             font.draw(batch, "Mapa: " + room.mapStyle() + "   Modo: " + room.mode() + hostHint,
                     8, h - 70);
+            font.setColor(GameView.Palette.WALL_TOP);
+            font.draw(batch, "Semilla: " + room.seed(), 8, h - 90);
         }
         // tarjetas: una por puesto (slot 0..2)
         float cardW = 220f;
@@ -231,7 +233,9 @@ public final class OnlineView {
         font.setColor(GameView.Palette.GLOW);
         font.draw(batch, "¡Comenzando!", w / 2f - 60, h / 2f);
         font.setColor(GameView.Palette.WALL_TOP);
-        font.draw(batch, "SALA " + session.roomCode(), 8, h - 50);
+        RoomUpdate room = session.latestRoomUpdate();
+        String seedText = room == null ? "" : "   Semilla: " + room.seed();
+        font.draw(batch, "SALA " + session.roomCode() + seedText, 8, h - 50);
         batch.end();
     }
 

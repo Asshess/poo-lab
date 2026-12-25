@@ -144,7 +144,7 @@ class NetSessionTest {
         return new RoomUpdate("ABCD",
                 List.of(new RoomUpdate.RoomPlayer(id, nombre, id - 1,
                         HeroClass.SHOOTER, listo, true)),
-                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN);
+                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 777L);
     }
 
     @Test
@@ -193,7 +193,7 @@ class NetSessionTest {
         canal.enqueue(new RoomUpdate("WXYZ",
                 List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0,
                         HeroClass.TANK, true, true)),
-                MapStyle.ABIERTO, GameMode.SUPERVIVENCIA, RoomState.COUNTDOWN));
+                MapStyle.ABIERTO, GameMode.SUPERVIVENCIA, RoomState.COUNTDOWN, 888L));
         await(() -> session.state() == NetSession.State.COUNTDOWN);
         assertEquals(NetSession.State.COUNTDOWN, session.state());
         session.close();
