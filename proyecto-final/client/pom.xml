@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  client: libGDX (render, audio, input, menús). Depende de core, nunca de server.
-  Empaqueta jar ejecutable con main ve.ucab.crystalheist.client.DesktopLauncher.
+  client: libGDX (render, audio, input, menús). Depende de core y, desde la
+  fase 5 (EmbeddedServer del botón "Alojar partida"), también de server: es
+  la única excepción a "client y server nunca se importan entre sí" y está
+  anotada en docs/decisiones.md. Empaqueta jar ejecutable con main
+  ve.ucab.crystalheist.client.DesktopLauncher.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -18,6 +21,11 @@
     <dependency>
       <groupId>ve.ucab.crystalheist</groupId>
       <artifactId>core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>ve.ucab.crystalheist</groupId>
+      <artifactId>server</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>

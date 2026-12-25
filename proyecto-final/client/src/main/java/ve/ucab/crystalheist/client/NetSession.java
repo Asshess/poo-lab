@@ -3,8 +3,10 @@ package ve.ucab.crystalheist.client;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.LongSupplier;
+import ve.ucab.crystalheist.net.ConnectionTarget;
 import ve.ucab.crystalheist.net.ErrorCode;
 import ve.ucab.crystalheist.net.ErrorMsg;
 import ve.ucab.crystalheist.net.GameEventMsg;
@@ -130,8 +132,63 @@ public final class NetSession implements AutoCloseable {
      *         mensaje claro)
      */
     public static NetSession connect(String host, int port, String name, String password) {
-        return new NetSession(() -> ClientSocket.connect(host, port, CONNECT_TIMEOUT_MILLIS),
-                host, port, name, password, System::currentTimeMillis);
+        return connect(host, port, name, password, 0L);
+    }
+
+    /**
+     * Abre una sesión contra un servidor real, con latencia simulada
+     * opcional ({@code --lag}, tarea 2.9): si {@code lagMillis > 0}, el
+     * canal real se envuelve en un {@link LaggySocket}.
+     *
+     * @param host nombre o IP del servidor
+     * @param port puerto TCP
+     * @param name nombre visible del jugador
+     * @param password clave del servidor (vacía si no la exige)
+     * @param lagMillis latencia simulada de ida y vuelta en ms (0 = sin lag)
+     * @return la sesión, ya conectando
+     */
+    public static NetSession connect(String host, int port, String name, String password,
+            long lagMillis) {
+        ConnectionTarget target = isLocalHost(host)
+                ? ConnectionTarget.local(port)
+                : ConnectionTarget.other(host, port);
+        return connect(target, name, password, lagMillis);
+    }
+
+    /**
+     * Abre una sesión contra el destino elegido en el menú Online/LAN: el
+     * cliente de red no sabe si habla con el VPS o con la laptop de un
+     * anfitrión (doc 13 §1).
+     *
+     * @param target destino de la conexión (modo, host y puerto)
+     * @param name nombre visible del jugador
+     * @param password clave del servidor (vacía si no la exige)
+     * @param lagMillis latencia simulada de ida y vuelta en ms (0 = sin lag)
+     * @return la sesión, ya conectando
+     */
+    public static NetSession connect(ConnectionTarget target, String name, String password,
+            long lagMillis) {
+        ConnectionFactory real = () ->
+                ClientSocket.connect(target.host(), target.port(), CONNECT_TIMEOUT_MILLIS);
+        ConnectionFactory factory;
+        if (lagMillis > 0) {
+            factory = () -> {
+                ClientSocket socket = ClientSocket.connect(target.host(), target.port(),
+                        CONNECT_TIMEOUT_MILLIS);
+                LaggySocket laggy = LaggySocket.wrap(socket, lagMillis,
+                        new Random(lagMillis * 7919L + 17L));
+                socket.routePingsThrough(laggy);
+                return laggy;
+            };
+        } else {
+            factory = real;
+        }
+        return new NetSession(factory, target.host(), target.port(), name, password,
+                System::currentTimeMillis);
+    }
+
+    private static boolean isLocalHost(String host) {
+        return ConnectionTarget.LOCAL_HOST.equalsIgnoreCase(host) || "127.0.0.1".equals(host);
     }
 
     /**
@@ -275,6 +332,7 @@ public final class NetSession implements AutoCloseable {
             case SALA_EN_PARTIDA -> "La sala ya está en partida";
             case SALA_LLENA -> "La sala está llena; espera a que se libre un puesto";
             case SALA_NO_EXISTE -> "La sala no existe";
+            case SERVIDOR_CERRADO -> "El anfitrión cerró la partida";
         };
     }
 

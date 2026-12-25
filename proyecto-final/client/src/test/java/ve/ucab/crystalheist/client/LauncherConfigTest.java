@@ -26,8 +26,60 @@ class LauncherConfigTest {
         assertEquals("Jugador", config.name());
         assertEquals("menu", config.mode());
         assertEquals("", config.key());
+        assertEquals(0L, config.lagMillis());
+        assertFalse(config.hasSimulatedLag());
         assertFalse(config.isOnline());
         assertFalse(config.isSolo());
+        assertFalse(config.isHost());
+    }
+
+    @Test
+    void elFlagLagActivaLaLatenciaSimulada() {
+        LauncherConfig config = LauncherConfig.parse(new String[] {"--lag", "200"});
+        assertEquals(200L, config.lagMillis());
+        assertTrue(config.hasSimulatedLag());
+        // un lag negativo se trata como 0
+        assertEquals(0L, LauncherConfig.parse(new String[] {"--lag", "-50"}).lagMillis());
+    }
+
+    @Test
+    void elModoHostSeReconoce() {
+        LauncherConfig config = LauncherConfig.parse(new String[] {"--mode", "host"});
+        assertTrue(config.isHost());
+        assertFalse(config.isOnline());
+        assertFalse(config.isSolo());
+    }
+
+    @Test
+    void seAceptanLosAliasDeclientPropertiesDelPlan13() {
+        Properties props = new Properties();
+        props.setProperty("online.host", "vps.crystalheist.test");
+        props.setProperty("online.port", "5600");
+        props.setProperty("online.serverPassword", "clave13");
+        props.setProperty("player.name", "Sofi");
+        props.setProperty("lan.port", "5557");
+        props.setProperty("lag", "150");
+        LauncherConfig config = LauncherConfig.parse(props, new String[0]);
+        assertEquals("vps.crystalheist.test", config.host());
+        assertEquals(5600, config.port());
+        assertEquals("clave13", config.key());
+        assertEquals("Sofi", config.name());
+        assertEquals(150L, config.lagMillis());
+    }
+
+    @Test
+    void withConnectionConservaNombreModoYlag() {
+        LauncherConfig base = LauncherConfig.parse(new String[] {
+            "--host", "vps.crystalheist.test", "--port", "5555", "--name", "Ana",
+            "--mode", "host", "--key", "vieja", "--lag", "200",
+        });
+        LauncherConfig local = base.withConnection("localhost", 5600, "");
+        assertEquals("localhost", local.host());
+        assertEquals(5600, local.port());
+        assertEquals("", local.key());
+        assertEquals("Ana", local.name());
+        assertEquals("host", local.mode());
+        assertEquals(200L, local.lagMillis());
     }
 
     @Test

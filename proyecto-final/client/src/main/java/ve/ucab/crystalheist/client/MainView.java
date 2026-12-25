@@ -9,35 +9,50 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import java.io.IOException;
+import java.net.BindException;
+import java.util.List;
+import ve.ucab.crystalheist.net.ConnectionTarget;
 
 /**
- * Punto de entrada de la ventana (F2 fase 3): menú Solo/Online.
+ * Punto de entrada de la ventana: menú Solo / Online-LAN / Alojar partida.
  *
  * <ul>
  *   <li><b>Solo</b> ({@code --mode solo} o el menú): delega entero en la
  *       vista de F1 ({@link GameView}) sin tocarla.</li>
- *   <li><b>Online</b> ({@code --mode online} o el menú): abre la sesión de
- *       red ({@link OnlineView}: lobby, countdown, partida con
- *       interpolación y predicción).</li>
- *   <li>Por defecto ({@code --mode menu}) se muestra este menú; A/D o
- *       1/2 elige y ENTER confirma.</li>
+ *   <li><b>Online / LAN</b> ({@code --mode online} o el menú): abre la
+ *       conexión ({@link ConnectView}: servidor público, local u otra IP;
+ *       puerto y clave) y luego {@link OnlineView}.</li>
+ *   <li><b>Alojar partida</b> ({@code --mode host} o el menú): arranca el
+ *       {@link EmbeddedServer} en esta PC y conecta el cliente a
+ *       {@code localhost}; el lobby muestra las IP locales para que los
+ *       demás entren por LAN (doc 13 §3–4).</li>
  * </ul>
  */
 public final class MainView implements ApplicationListener {
 
-    private static final String[] OPCIONES = {"SOLO", "ONLINE"};
+    private static final String[] OPCIONES = {"SOLO", "ONLINE / LAN", "ALOJAR PARTIDA"};
+
+    private static final String[][] DESCRIPCIONES = {
+        {"Partida local:", "tu héroe contra la IA."},
+        {"Servidor público, local", "u otra IP (3 jugadores)."},
+        {"Servidor embebido en esta PC:", "los demás entran por IP."},
+    };
 
     private final LauncherConfig config;
     private GameView soloView;
     private OnlineView onlineView;
+    private ConnectView connectView;
+    private EmbeddedServer hostedServer;
     private SpriteBatch batch;
     private BitmapFont font;
     private Texture whiteSprite;
     private int menuCursor;
     private int pendingMode = -1;
+    private String menuError;
 
     /**
-     * @param config arranque del cliente (host, puerto, nombre, modo, clave)
+     * @param config arranque del cliente (host, puerto, nombre, modo, clave, lag)
      */
     public MainView(LauncherConfig config) {
         this.config = config;
@@ -48,19 +63,23 @@ public final class MainView implements ApplicationListener {
         if (config.isSolo()) {
             this.soloView = new GameView(config);
             soloView.create();
+        } else if (config.isHost()) {
+            startHosting();
         } else if (config.isOnline()) {
-            this.onlineView = new OnlineView(config);
-            onlineView.create();
+            openOnline(config.connectionTarget(), config, null, List.of());
         } else {
-            // menú: recursos propios (libGDX solo desde create(), lección F0)
-            this.batch = new SpriteBatch();
-            this.font = new BitmapFont();
-            Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
-            pixmap.setColor(Color.WHITE);
-            pixmap.fill();
-            this.whiteSprite = new Texture(pixmap);
-            pixmap.dispose();
+            createMenuResources();
         }
+    }
+
+    private void createMenuResources() {
+        this.batch = new SpriteBatch();
+        this.font = new BitmapFont();
+        Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
+        pixmap.setColor(Color.WHITE);
+        pixmap.fill();
+        this.whiteSprite = new Texture(pixmap);
+        pixmap.dispose();
     }
 
     @Override
@@ -78,6 +97,8 @@ public final class MainView implements ApplicationListener {
             soloView.render();
         } else if (onlineView != null) {
             onlineView.render();
+        } else if (connectView != null) {
+            connectView.render();
         } else {
             renderMenu();
         }
@@ -96,16 +117,28 @@ public final class MainView implements ApplicationListener {
         if (soloView != null) {
             soloView.dispose();
         } else if (onlineView != null) {
+            // primero la sesión del cliente (Leave), después el servidor
+            // embebido: sus hilos daemon no deben quedar huérfanos (doc 13 §4.2)
             onlineView.dispose();
-        } else {
+            if (hostedServer != null) {
+                hostedServer.close();
+                hostedServer = null;
+            }
+        } else if (connectView != null) {
+            connectView.dispose();
+        } else if (batch != null) {
             batch.dispose();
             font.dispose();
             whiteSprite.dispose();
         }
+        if (hostedServer != null) {
+            hostedServer.close();
+            hostedServer = null;
+        }
     }
 
     // ------------------------------------------------------------------
-    // Menú Solo/Online
+    // Menú Solo / Online-LAN / Alojar
     // ------------------------------------------------------------------
 
     private void renderMenu() {
@@ -122,10 +155,10 @@ public final class MainView implements ApplicationListener {
             if (!debeEsperarConfirmacion(true, confirmPulsada)) {
                 int modo = pendingMode;
                 pendingMode = -1;
-                if (modo == 0) {
-                    startSolo();
-                } else {
-                    startOnline();
+                switch (modo) {
+                    case 0 -> startSolo();
+                    case 1 -> startConnect();
+                    default -> startHosting();
                 }
             }
             return;
@@ -142,6 +175,9 @@ public final class MainView implements ApplicationListener {
         if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_2)) {
             menuCursor = 1;
         }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_3)) {
+            menuCursor = 2;
+        }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             Gdx.app.exit();
         }
@@ -155,14 +191,14 @@ public final class MainView implements ApplicationListener {
         int h = Gdx.graphics.getHeight();
         batch.begin();
         font.setColor(GameView.Palette.WHITE);
-        font.draw(batch, "CRYSTAL HEIST", 0, h - 320);
+        font.draw(batch, "CRYSTAL HEIST", 24, h - 36);
         font.setColor(GameView.Palette.GLOW);
-        font.draw(batch, "Elige un modo", 0, h - 292);
-        float cardW = 300f;
-        float cardH = 150f;
-        float gap = 40f;
-        float firstX = (w - 2 * cardW - gap) / 2f;
-        float y = 60f;
+        font.draw(batch, "Elige un modo", 24, h - 62);
+        float cardW = 220f;
+        float cardH = 186f;
+        float gap = 16f;
+        float firstX = (w - (OPCIONES.length * cardW + (OPCIONES.length - 1) * gap)) / 2f;
+        float y = 110f;
         for (int i = 0; i < OPCIONES.length; i++) {
             float x = firstX + i * (cardW + gap);
             boolean cursor = (i == menuCursor);
@@ -171,17 +207,25 @@ public final class MainView implements ApplicationListener {
             batch.setColor(GameView.Palette.BG);
             batch.draw(whiteSprite, x, y, cardW, cardH);
             font.setColor(cursor ? GameView.Palette.GLOW : GameView.Palette.WHITE);
-            font.draw(batch, OPCIONES[i], x + 16, y + cardH - 40);
+            font.draw(batch, OPCIONES[i], x + 14, y + cardH - 36);
             font.setColor(GameView.Palette.WALL_TOP);
-            font.draw(batch, i == 0
-                    ? "Partida local, tu héroe contra la simulación (F1)."
-                    : "Conectar a un servidor: lobby, 3 jugadores, red.", x + 16, y + cardH - 66);
+            font.draw(batch, DESCRIPCIONES[i][0], x + 14, y + cardH - 70);
+            font.draw(batch, DESCRIPCIONES[i][1], x + 14, y + cardH - 90);
+            font.setColor(GameView.Palette.WALL_TOP);
+            font.draw(batch, "tecla " + (i + 1), x + 14, y + 20);
+        }
+        if (menuError != null) {
+            font.setColor(GameView.Palette.GUARD);
+            font.draw(batch, menuError, 24, 74);
         }
         font.setColor(GameView.Palette.GLOW);
-        font.draw(batch, "A / D o 1 / 2: elegir    ENTER o J: confirmar    ESC: salir", 0, 28);
+        font.draw(batch, "A / D o 1 / 2 / 3: elegir    ENTER o J: confirmar    ESC: salir",
+                24, 46);
         font.setColor(GameView.Palette.WALL_TOP);
-        font.draw(batch, "Online: " + config.host() + ":" + config.port() + " como " + config.name(),
-                0, 12);
+        font.draw(batch, "Jugador: " + config.name() + "   Servidor por defecto: "
+                + config.host() + ":" + config.port()
+                + (config.hasSimulatedLag() ? "   lag=" + config.lagMillis() + "ms" : ""),
+                24, 24);
         batch.end();
     }
 
@@ -200,6 +244,24 @@ public final class MainView implements ApplicationListener {
         return hayModoPendiente && confirmPulsada;
     }
 
+    /**
+     * Traduce el error de arranque del servidor embebido a un mensaje para
+     * el menú (doc 13 §4.2 regla 4: "Puerto en uso", no el texto técnico).
+     *
+     * @param error la excepción del bind
+     * @return el mensaje visible
+     */
+    static String describeHostError(IOException error) {
+        if (error instanceof BindException) {
+            return "Puerto en uso: elige otro con --port o cierra el servidor que lo ocupa";
+        }
+        String detail = error.getMessage() == null ? "" : error.getMessage();
+        if (detail.contains("in use") || detail.contains("Address already in use")) {
+            return "Puerto en uso: elige otro con --port o cierra el servidor que lo ocupa";
+        }
+        return "No se pudo alojar el servidor: " + detail;
+    }
+
     /** Elige Solo: libera el menú y delega en la vista de F1. */
     private void startSolo() {
         disposeMenu();
@@ -207,19 +269,59 @@ public final class MainView implements ApplicationListener {
         soloView.create();
     }
 
-    /** Elige Online: libera el menú y abre la sesión de red. */
-    private void startOnline() {
+    /** Elige Online / LAN: libera el menú y abre la pantalla de conexión. */
+    private void startConnect() {
         disposeMenu();
-        this.onlineView = new OnlineView(config);
+        this.connectView = new ConnectView(config, resolved ->
+                openOnline(resolved.connectionTarget(), resolved, null, List.of()));
+        connectView.create();
+    }
+
+    /**
+     * Arranca el servidor embebido (Alojar partida) y conecta el cliente a
+     * {@code localhost}. Si el puerto está ocupado vuelve al menú con un
+     * mensaje claro.
+     */
+    private void startHosting() {
+        String key = config.key() == null ? "" : config.key();
+        EmbeddedServer server = new EmbeddedServer(config.port(), key);
+        try {
+            server.start();
+        } catch (IOException e) {
+            server.close();
+            menuError = describeHostError(e);
+            if (batch == null) {
+                createMenuResources();
+            }
+            return;
+        }
+        int actualPort = server.port();
+        LauncherConfig local = config.withConnection(ConnectionTarget.LOCAL_HOST, actualPort, key);
+        this.hostedServer = server;
+        List<String> ips = EmbeddedServer.localIpv4();
+        openOnline(ConnectionTarget.local(actualPort), local, server, ips);
+    }
+
+    /** Abre la vista online con el destino y (si aloja) el servidor embebido. */
+    private void openOnline(ConnectionTarget target, LauncherConfig onlineConfig,
+            EmbeddedServer hosted, List<String> hostedIps) {
+        disposeMenu();
+        if (connectView != null) {
+            connectView.dispose();
+            connectView = null;
+        }
+        this.onlineView = new OnlineView(target, onlineConfig, hosted, hostedIps);
         onlineView.create();
     }
 
     private void disposeMenu() {
-        batch.dispose();
-        font.dispose();
-        whiteSprite.dispose();
-        batch = null;
-        font = null;
-        whiteSprite = null;
+        if (batch != null) {
+            batch.dispose();
+            font.dispose();
+            whiteSprite.dispose();
+            batch = null;
+            font = null;
+            whiteSprite = null;
+        }
     }
 }

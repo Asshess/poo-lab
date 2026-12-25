@@ -119,6 +119,19 @@
     <Bug pattern="EI_EXPOSE_REP" />
   </Match>
 
+  <!-- EI_EXPOSE_REP2 en el constructor de LaggySocket (campos delegate y
+       random).
+       Decisión: el canal real delegado y el Random se INYECTAN (fase 5,
+       tarea 2.9), igual que en ClientSocket (Socket) y World.random. El
+       delegado es un recurso de E/S vivo que no se puede copiar, y la
+       semilla del Random ya quedó fijada al construirlo: copiarlo rompería
+       la simulación determinista de latencia y pérdida de snapshots. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.LaggySocket" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+
   <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2 en el record SnapshotBuffer.Sample
         (heroes, projectiles).
         Decisión: Sample es un mensaje de valor (la muestra interpolada de un

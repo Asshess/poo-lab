@@ -1,16 +1,18 @@
 # Crystal Heist - cliente
 # Copia este archivo a client.properties (en el directorio donde corras el
 # cliente) para fijar los valores por defecto. Los argumentos de la línea
-# de comandos (--host, --port, --name, --mode, --key) los anulan.
+# de comandos (--host, --port, --name, --mode, --key, --lag) los anulan.
 #
-# host:        nombre o IP del servidor
-# port:        puerto TCP del servidor
-# name:        nombre visible del jugador (1-16 caracteres)
-# mode:        menu | solo | online
-# key:         clave del servidor (vacía si no la exige)
+# host:        nombre o IP del servidor (alias: online.host)
+# port:        puerto TCP del servidor (alias: online.port, lan.port)
+# name:        nombre visible del jugador (1-16 caracteres; alias: player.name)
+# mode:        menu | solo | online | host
+# key:         clave del servidor, vacía si no la exige (alias: online.serverPassword)
+# lag:         latencia simulada de ida y vuelta en ms (0 = red real; --lag 200)
 
 host=localhost
 port=5555
 name=Jugador
 mode=menu
 key=
+lag=0

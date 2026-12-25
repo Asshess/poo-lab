@@ -3,6 +3,8 @@ package ve.ucab.crystalheist.client;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.net.BindException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -24,5 +26,18 @@ class MainViewTest {
                 "al soltar la tecla se abre la vista elegida");
         assertFalse(MainView.debeEsperarConfirmacion(false, true),
                 "sin modo pendiente no hay nada que esperar");
+    }
+
+    /**
+     * Doc 13 §4.2 regla 4: si el puerto está ocupado al alojar, el menú
+     * muestra "Puerto en uso" y no el texto técnico del BindException.
+     */
+    @Test
+    void elPuertoOcupadoSeTraduceAMensajeClaro() {
+        String mensaje = MainView.describeHostError(
+                new BindException("Address already in use"));
+        assertTrue(mensaje.contains("Puerto en uso"), mensaje);
+        String otro = MainView.describeHostError(new IOException("permiso denegado"));
+        assertTrue(otro.startsWith("No se pudo alojar"), otro);
     }
 }

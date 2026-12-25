@@ -358,4 +358,11 @@ class NetSessionTest {
             assertFalse(NetSession.describeError(code).isBlank());
         }
     }
+
+    /** Cuando el anfitrión cierra el servidor embebido, el jugador lo entiende. */
+    @Test
+    void servidorCerradoSeExplicaComoQueElAnfitrionCierroLaPartida() {
+        assertEquals("El anfitrión cerró la partida",
+                NetSession.describeError(ErrorCode.SERVIDOR_CERRADO));
+    }
 }

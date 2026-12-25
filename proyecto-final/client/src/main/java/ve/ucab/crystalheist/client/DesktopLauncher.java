@@ -28,17 +28,35 @@ public final class DesktopLauncher {
     /** Archivo de propiedades en el directorio de trabajo (opcional). */
     static final Path PROPERTIES_FILE = Path.of("client.properties");
 
+    /**
+     * Tope de cuadros por segundo. Sin esto, cuando el vsync no existe
+     * (Xvfb, software GL, algunos drivers) el bucle de render corre sin
+     * límite y 3 clientes saturan las 4–5 CPU del equipo (medido: ~360 %
+     * por cliente, 88 °C). A 60 FPS alcanza para la lógica del juego.
+     */
+    static final int FOREGROUND_FPS = 60;
+
+    /** FPS cuando la ventana está minimizada o sin foco. */
+    static final int IDLE_FPS = 15;
+
     private DesktopLauncher() {
     }
 
-    public static void main(String[] args) {
-        LauncherConfig config = LauncherConfig.load(PROPERTIES_FILE, args);
+    /** @return la configuración de ventana (vsync + tope de FPS). */
+    static Lwjgl3ApplicationConfiguration windowConfig() {
         Lwjgl3ApplicationConfiguration cfg = new Lwjgl3ApplicationConfiguration();
         cfg.setTitle("Crystal Heist");
         cfg.setWindowedMode(WINDOW_WIDTH, WINDOW_HEIGHT);
         cfg.setResizable(false);
         cfg.useVsync(true);
-        new Lwjgl3Application(new MainView(config), cfg);
+        cfg.setForegroundFPS(FOREGROUND_FPS);
+        cfg.setIdleFPS(IDLE_FPS);
+        return cfg;
+    }
+
+    public static void main(String[] args) {
+        LauncherConfig config = LauncherConfig.load(PROPERTIES_FILE, args);
+        new Lwjgl3Application(new MainView(config), windowConfig());
         Gdx.app.log(DesktopLauncher.class.getName(),
                 "ventana lista (" + WINDOW_WIDTH + "x" + WINDOW_HEIGHT + "), config: " + config);
     }

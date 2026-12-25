@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import ve.ucab.crystalheist.hero.HeroClass;
@@ -22,6 +23,7 @@ import ve.ucab.crystalheist.model.Direction;
 import ve.ucab.crystalheist.net.AbilityIntent;
 import ve.ucab.crystalheist.net.ChooseClass;
 import ve.ucab.crystalheist.net.ConfigureMatch;
+import ve.ucab.crystalheist.net.ConnectionTarget;
 import ve.ucab.crystalheist.net.EventKind;
 import ve.ucab.crystalheist.net.GameEventMsg;
 import ve.ucab.crystalheist.net.GameMode;
@@ -61,7 +63,10 @@ public final class OnlineView {
     /** Retardo de dibujo de la interpolación (plan 04 §5: 100 ms). */
     private static final long DRAW_DELAY_MILLIS = SnapshotBuffer.DEFAULT_DRAW_DELAY_MILLIS;
 
+    private final ConnectionTarget target;
     private final LauncherConfig config;
+    private final EmbeddedServer hosted;
+    private final List<String> hostedIps;
     private final CameraController camera = new CameraController();
     private final Map<Integer, String> nombresPorId = new HashMap<>();
 
@@ -91,10 +96,29 @@ public final class OnlineView {
     private boolean paused;
 
     /**
-     * @param config arranque del cliente (host, puerto, nombre, clave)
+     * Vista online con el destino deducido de la configuración (arranque
+     * directo {@code --mode online}).
+     *
+     * @param config arranque del cliente (host, puerto, nombre, clave, lag)
      */
     public OnlineView(LauncherConfig config) {
+        this(config.connectionTarget(), config, null, List.of());
+    }
+
+    /**
+     * Vista online con el destino elegido en el menú (o alojado en esta PC).
+     *
+     * @param target destino de conexión (modo, host, puerto)
+     * @param config arranque del cliente (nombre, clave, lag)
+     * @param hosted servidor embebido si esta ventana aloja la partida
+     * @param hostedIps direcciones IPv4 locales para dictar a los demás
+     */
+    public OnlineView(ConnectionTarget target, LauncherConfig config, EmbeddedServer hosted,
+            List<String> hostedIps) {
+        this.target = target;
         this.config = config;
+        this.hosted = hosted;
+        this.hostedIps = List.copyOf(hostedIps);
     }
 
     /** Crea los recursos GL y abre la sesión de red (el hilo lector arranca solo). */
@@ -110,7 +134,8 @@ public final class OnlineView {
         this.hitSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/hit.wav"));
         this.blockBreakSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/block_break.wav"));
         this.abilitySfx = Gdx.audio.newSound(Gdx.files.internal("sfx/ability.wav"));
-        this.session = NetSession.connect(config.host(), config.port(), config.name(), config.key());
+        this.session = NetSession.connect(target, config.name(), config.key(),
+                config.lagMillis());
     }
 
     /** La ventana no es redimensionable (768×448); no hay que hacer nada. */
@@ -157,10 +182,28 @@ public final class OnlineView {
         font.setColor(GameView.Palette.WHITE);
         font.draw(batch, "CRYSTAL HEIST", 0, Gdx.graphics.getHeight() - 320);
         font.setColor(GameView.Palette.GLOW);
-        font.draw(batch, "Conectando a " + config.host() + ":" + config.port() + "…",
+        font.draw(batch, "Conectando a " + target.host() + ":" + target.port() + "...",
                 w / 2f - 110, Gdx.graphics.getHeight() / 2f);
         font.setColor(GameView.Palette.WALL_TOP);
         font.draw(batch, "como " + config.name(), w / 2f - 50, Gdx.graphics.getHeight() / 2f - 22);
+        if (hosted != null) {
+            font.setColor(GameView.Palette.GLOW);
+            font.draw(batch, "Alojando en esta PC · puerto " + hosted.port(),
+                    w / 2f - 100, Gdx.graphics.getHeight() / 2f - 48);
+            font.setColor(GameView.Palette.WALL_TOP);
+            int line = 0;
+            for (String ip : hostedIps) {
+                font.draw(batch, ip, w / 2f - 100,
+                        Gdx.graphics.getHeight() / 2f - 68 - line * 16);
+                line++;
+                if (line >= 3) {
+                    break;
+                }
+            }
+        } else if (config.hasSimulatedLag()) {
+            font.draw(batch, "Latencia simulada: " + config.lagMillis() + " ms",
+                    w / 2f - 80, Gdx.graphics.getHeight() / 2f - 48);
+        }
         font.draw(batch, "ESC: salir", w / 2f - 30, 30);
         batch.end();
     }
@@ -178,14 +221,19 @@ public final class OnlineView {
         font.draw(batch, "CRYSTAL HEIST", 0, h - 26);
         font.setColor(GameView.Palette.GLOW);
         String code = session.roomCode();
-        font.draw(batch, code.isEmpty() ? "Entrando en la sala…" : "SALA " + code, 8, h - 50);
+        font.draw(batch, code.isEmpty() ? "Entrando en la sala..." : "SALA " + code, 8, h - 50);
         if (room != null) {
             font.setColor(GameView.Palette.WALL_TOP);
-            String hostHint = (me != null && me.isHost()) ? "   (M: mapa, N: modo)" : "";
+            String hostHint = (me != null && me.isHost())
+                    ? "   (M: mapa, N: modo)"
+                    : "   (los define el anfitrión)";
             font.draw(batch, "Mapa: " + room.mapStyle() + "   Modo: " + room.mode() + hostHint,
                     8, h - 70);
             font.setColor(GameView.Palette.WALL_TOP);
             font.draw(batch, "Semilla: " + room.seed(), 8, h - 90);
+            if (hosted != null) {
+                drawHostingInfo(h);
+            }
         }
         // tarjetas: una por puesto (slot 0..2)
         float cardW = 220f;
@@ -206,7 +254,7 @@ public final class OnlineView {
             font.setColor(soyYo ? GameView.Palette.GLOW : GameView.Palette.WALL_TOP);
             font.draw(batch, "Puesto " + (slot + 1), x + 12, y + cardH - 26);
             font.setColor(GameView.Palette.WHITE);
-            font.draw(batch, p == null ? "—" : p.name() + (p.isHost() ? "  ★" : ""),
+            font.draw(batch, p == null ? "-" : p.name() + (p.isHost() ? "  (anfitrión)" : ""),
                     x + 12, y + cardH - 50);
             if (p != null) {
                 font.setColor(p.heroClass() == null ? GameView.Palette.WALL_TOP
@@ -220,6 +268,32 @@ public final class OnlineView {
         font.setColor(GameView.Palette.GLOW);
         font.draw(batch, "A / D: clase    J o ENTER: elegir    R: listo", 8, 30);
         batch.end();
+    }
+
+    /**
+     * Panel de "Alojar partida" en el lobby (doc 13 §4.2–4.3): puerto,
+     * jugadores conectados y TODAS las IPv4 locales con el nombre del
+     * adaptador, para que el anfitrión dicte la de su WiFi.
+     */
+    private void drawHostingInfo(int h) {
+        font.setColor(GameView.Palette.GLOW);
+        font.draw(batch, "Aloja LAN · puerto " + hosted.port() + " · "
+                + hosted.playersConnected() + "/3 jugadores", 8, h - 110);
+        font.setColor(GameView.Palette.WALL_TOP);
+        int line = 0;
+        for (String ip : hostedIps) {
+            if (line >= 3) {
+                break;
+            }
+            font.draw(batch, "IP local: " + ip, 8, h - 128 - line * 18);
+            line++;
+        }
+        if (hostedIps.isEmpty()) {
+            font.draw(batch, "IP local: (sin red detectada; usa localhost)", 8, h - 128);
+        } else if (hostedIps.size() > 3) {
+            font.draw(batch, "... y " + (hostedIps.size() - 3) + " interfaz(es) más",
+                    8, h - 128 - line * 18);
+        }
     }
 
     private void renderCountdown() {
@@ -332,7 +406,7 @@ public final class OnlineView {
         styleCursor = 0;
         modeCursor = 0;
         session.close();
-        session = NetSession.connect(config.host(), config.port(), config.name(), config.key());
+        session = NetSession.connect(target, config.name(), config.key(), config.lagMillis());
     }
 
     private void resetMatch() {
@@ -356,7 +430,7 @@ public final class OnlineView {
         if (m == null) {
             batch.begin();
             font.setColor(GameView.Palette.GLOW);
-            font.draw(batch, "Cargando mapa…", 0, Gdx.graphics.getHeight() - 40);
+            font.draw(batch, "Cargando mapa...", 0, Gdx.graphics.getHeight() - 40);
             batch.end();
             return;
         }
@@ -587,7 +661,7 @@ public final class OnlineView {
         font.setColor(prediction.heroClass() == null ? GameView.Palette.WHITE
                 : claseColor(prediction.heroClass()));
         font.draw(batch, config.name() + " ("
-                + (prediction.heroClass() == null ? "…" : nombreClase(prediction.heroClass())) + ")",
+                + (prediction.heroClass() == null ? "..." : nombreClase(prediction.heroClass())) + ")",
                 8, hudY);
         int maxHp = prediction.heroClass() == null ? 100 : prediction.heroClass().maxHp();
         int hp = Math.max(0, Math.min(maxHp, prediction.hp()));
@@ -598,7 +672,11 @@ public final class OnlineView {
         batch.draw(whiteSprite, 8, hudY - 12, barW * hp / (float) maxHp, 8);
         long ping = session.pingMillis();
         font.setColor(ping >= 0 && ping > 150 ? GameView.Palette.GUARD : GameView.Palette.WALL_TOP);
-        font.draw(batch, ping >= 0 ? "PING " + ping + " ms" : "PING …", w - 110, hudY);
+        font.draw(batch, ping >= 0 ? "PING " + ping + " ms" : "PING ...", w - 110, hudY);
+        if (config.hasSimulatedLag()) {
+            font.setColor(GameView.Palette.GLOW);
+            font.draw(batch, "LAG " + config.lagMillis() + " ms", w - 205, hudY);
+        }
     }
 
     private void overlayPausa() {

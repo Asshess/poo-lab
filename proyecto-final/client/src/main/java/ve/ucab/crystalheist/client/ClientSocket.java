@@ -36,6 +36,13 @@ public final class ClientSocket implements NetConnection {
     private final DataInputStream in;
     private final DataOutputStream out;
     private final Thread pingThread;
+
+    /**
+     * Canal por el que salen los {@code Ping}. Por defecto este mismo
+     * socket; el {@link LaggySocket} se engancha aquí al envolverlo
+     * ({@code --lag}) para que el Ping no esquive la latencia simulada.
+     */
+    private volatile NetConnection pingOutbound;
     private final Object writeLock = new Object();
     private volatile boolean closed;
 
@@ -49,6 +56,7 @@ public final class ClientSocket implements NetConnection {
     public ClientSocket(Socket socket, LongSupplier clock, long pingIntervalMillis)
             throws IOException {
         socket.setTcpNoDelay(true);
+        socket.setKeepAlive(true);
         socket.setSoTimeout(SOCKET_TIMEOUT_MILLIS);
         this.socket = socket;
         this.in = new DataInputStream(socket.getInputStream());
@@ -72,7 +80,8 @@ public final class ClientSocket implements NetConnection {
                     return;
                 }
                 try {
-                    write(new Ping(clock.getAsLong()));
+                    NetConnection out = pingOutbound;
+                    (out == null ? this : out).write(new Ping(clock.getAsLong()));
                 } catch (IOException e) {
                     return; // el canal murió: el hilo de la sesión lo gestiona
                 }
@@ -161,6 +170,18 @@ public final class ClientSocket implements NetConnection {
     /** @return true si el canal fue cerrado. */
     public boolean isClosed() {
         return closed;
+    }
+
+    /**
+     * Hace que los {@code Ping} periódicos salgan por otro canal
+     * (p. ej. el {@link LaggySocket} que envuelve a este socket con
+     * {@code --lag}); así el ping medido incluye la latencia simulada de
+     * ida y vuelta en vez de solo la de vuelta.
+     *
+     * @param outbound canal decorado que reemplaza a este socket para Ping
+     */
+    void routePingsThrough(NetConnection outbound) {
+        this.pingOutbound = outbound;
     }
 
     /** @return la versión de protocolo que habla este cliente. */
