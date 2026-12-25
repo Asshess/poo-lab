@@ -131,7 +131,7 @@ Resultado: **`VPSCHECK FASE 5: TODO OK`** (exit 0). Cifras reales:
 | Cierre brusco del anfitrión sin aviso | Si el proceso del anfitrión muere (`kill`, cierre de ventana sin `dispose`), los invitados no recibían `SERVIDOR_CERRADO` | Solo `dispose()` llamaba a `EmbeddedServer.close()` | Shutdown hook en `start()` (se quita en `close()`), `close()` con `AtomicBoolean` idempotente; verificado con SIGTERM en vivo (`09-host-closed.png`) y en `EmbeddedServerTest` |
 | `--lag 200` medía ~100 ms | El HUD mostraba `PING 101 ms` con RTT 200 ms | El hilo de ping de `ClientSocket` escribía directo al socket real, esquivando el `LaggySocket` (solo la vuelta tenía 100 ms) | `ClientSocket.routePingsThrough(laggy)` en `NetSession.connect` con lag; `EmbeddedServerTest.laPartidaSigueConLatenciaDe200MsYPerdidaDeSnapshots` exige ping 150–450 ms; en vivo **201 ms** |
 | CPU en Xvfb | 3 clientes a 360–480 % y 88 °C | Render sin tope al no haber vsync | `DesktopLauncher.windowConfig()` con `setForegroundFPS(60)` y `setIdleFPS(15)`; test `DesktopLauncherTest` con reflexión sobre la configuración |
-| `client → server` | — | `EmbeddedServer` (pedido por PROMPT-F2 §5 y doc 13 §4.2) envuelve `server.GameServer` | Dependencia `server` en `client/pom.xml` como única excepción; documentada en `AGENTS.md`, `docs/plan/02` y `decisiones.md` (🟡 a confirmar por el usuario) |
+| `client → server` | — | `EmbeddedServer` (pedido por PROMPT-F2 §5 y doc 13 §4.2) envuelve `server.GameServer` | Dependencia `server` en `client/pom.xml` como única excepción; documentada en `AGENTS.md`, `docs/plan/02` y `decisiones.md` (**✅ aprobada por el usuario 25/12/2026**, opción A) |
 
 **Sobre el protocolo**: `ErrorCode.SERVIDOR_CERRADO` y `Protocol.VERSION = 3`
 es un cambio de protocolo que AGENTS.md manda preguntar; PROMPT-F2 §5 pide
@@ -159,13 +159,15 @@ en `docs/decisiones.md`, `04` §4 y `15` §6.
 
 ## 4. Lo que debe hacer el usuario
 
-### 4.1 Valorar y dar OK a lo pendiente de confirmación
+### 4.1 Valorar y dar OK a lo pendiente de confirmación — RESUELTO
 
-- **🟡 Excepción `client → server`** (dependencia `server` en `client/pom.xml`
+- **✅ Excepción `client → server`** (dependencia `server` en `client/pom.xml`
   solo para `EmbeddedServer`, exigido por PROMPT-F2 §5 y doc 13 §4.2):
-  ¿se aprueba o prefieres otra ubicación (`server` expone `EmbeddedServer` y
-  `client` solo lo usa por reflexión/clase separada)? Recomendación: aprobar la
-  excepción, ya está documentada en `AGENTS.md` y `plan/02`.
+  **aprobada por el usuario el 25/12/2026 (opción A).** Queda documentada en
+  `AGENTS.md`, `docs/plan/02` y `docs/decisiones.md` como excepción consciente:
+  el enunciado pide que el cliente aloje, `server` es headless y sin libGDX (no
+  hay contaminación gráfica) y no hay ciclo de dependencias. No se movió a
+  reflexión/subprocess (opción B) ni se renunció al botón (opción C).
 
 ### 4.2 VPS: comandos con sudo (EJECUTADOS por el usuario, 25/12/2026)
 
@@ -248,20 +250,21 @@ Si A tiene `ufw`: `sudo ufw allow 5555/tcp`.
 
 ## 5. Decisiones pendientes
 
-1. **🟡 `client → server`** (ver §4.1): recomendación, aprobar la excepción.
-2. **🟡 Clave del VPS**: la fija el usuario; `deploy/crystalheist.service` deja
-   `CAMBIAME` como plantilla y el servicio real vive en `/etc/systemd/system/`
-   del VPS (no en el repo). Ya elegida y aplicada por el usuario (25/12).
-3. **🟡 IP/hostname del VPS ya versionados en fases previas**: `AGENTS.md` prohíbe
-   commitear la IP/hostname real, y lo commiteado en esta fase queda saneado
-   (`<vps-ip>`/`vps`/`[REDACTED]`). Pero `10.9.0.1`/`ashesvps` (y `10.9.0.3` del
-   contenedor de artifacts) siguen en archivos de fases anteriores:
-   `docs/decisiones.md`, `docs/PROMPT-F2.md`, `LauncherConfigTest.java` (fixture de
-   test) y `DesktopLauncher.java` (Javadoc). **Decisión:** ¿los saneo también
-   (IPs a placeholders / `203.0.113.x` de documentación) o se dejan como están por
-   ser IPs privadas de un proyecto de curso? Recomendación: sanear al menos los dos
-   `.java` (coste nulo, tests verdes) y dejar `decisiones.md`/`PROMPT-F2.md` si el
-   usuario prefiere conservar el historial tal cual.
+1. **✅ `client → server`** (ver §4.1): **resuelto — aprobado por el usuario
+   (25/12/2026, opción A).** Excepción documentada en `AGENTS.md`, `plan/02` y
+   `decisiones.md`.
+2. **✅ Clave del VPS**: la fijó y aplicó el usuario (25/12); vive en el unit
+   systemd del VPS, fuera del repo (`deploy/crystalheist.service` deja
+   `CAMBIAME` como plantilla).
+3. **✅ IP/hostname del VPS ya versionados en fases previas**: **resuelto — opción
+   B (el usuario, 25/12/2026).** Se saniaron los dos `.java`
+   (`LauncherConfigTest.java` fixture y `DesktopLauncher.java` Javadoc:
+   `10.9.0.1` → `203.0.113.10`, rango TEST-NET-3 reservado a documentación;
+   tests del cliente verdes, 120/120). Los `.md` (`docs/decisiones.md`,
+   `docs/PROMPT-F2.md`) se **dejan tal cual** a petición del usuario: son su
+   historial de decisiones y son IPs privadas RFC 1918 de un proyecto de curso
+   (riesgo práctico bajo). Si algún día el VPS pasa a IP pública, sanearlos
+   también.
 4. Recordatorio fase 3 (sigue abierta, no bloquea): reconciliación por
    secuencia vs tolerancia — recomendación A (tolerancia en F2; añadir la
    secuencia al `Snapshot` cuando se toque el protocolo por otro motivo).
