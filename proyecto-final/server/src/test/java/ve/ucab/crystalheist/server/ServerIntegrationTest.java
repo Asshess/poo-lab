@@ -10,7 +10,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Random;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.map.FixedMapGenerator;
+import ve.ucab.crystalheist.map.GeneratedMap;
+import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.map.WorldMap;
 import ve.ucab.crystalheist.model.Direction;
 import ve.ucab.crystalheist.net.ChooseClass;
@@ -47,12 +51,14 @@ import org.junit.jupiter.api.Test;
  * (determinismo del game loop con reloj inyectado) vive en
  * {@link GameLoopTest}.
  *
- * <p>El mapa de la partida es siempre {@code vault01} con la semilla fija,
- * así que la geometría es conocida: los spawns están en (15,1), (3,9) y
- * (27,9). Desde (3.5, 9.5) una bala hacia el ESTE recorre la fila 9 (piso
- * continuo) y llega al héroe de (27.5, 9.5) a los ~1.2 s; sin guardias ni
- * cristales en F2, ese es el único daño posible y el test lo puede
- * afirmar con exactitud.</p>
+ * <p>El mapa por defecto lo genera {@code RuleBasedMapGenerator} (fase 4).
+ * El test de partida completa inyecta {@link FixedMapGenerator} para tener
+ * geometría conocida ({@code vault01}: spawns en (15,1), (3,9) y (27,9);
+ * desde (3.5, 9.5) una bala hacia el ESTE recorre la fila 9 y llega al
+ * héroe de (27.5, 9.5) a los ~1.2 s). El test
+ * {@link #elServidorGeneraElMapaProceduralAnunciadoEnElLobby()} usa el
+ * servidor por defecto y comprueba que el mapa viajado es exactamente el
+ * que produce el generador con la semilla y el estilo del lobby.</p>
  */
 class ServerIntegrationTest {
 
@@ -70,6 +76,14 @@ class ServerIntegrationTest {
 
     private static GameServer servidor(ServerConfig config) throws IOException {
         GameServer server = new GameServer(config, new SystemClock());
+        server.start();
+        return server;
+    }
+
+    /** Servidor con el mapa de respaldo (vault01) y semillas de un Random con semilla. */
+    private static GameServer servidorConMapaFijo(ServerConfig config) throws IOException {
+        GameServer server = new GameServer(config, new SystemClock(),
+                new FixedMapGenerator(), new Random(2026L));
         server.start();
         return server;
     }
@@ -98,7 +112,7 @@ class ServerIntegrationTest {
      */
     @Test
     void tresClientesJueganUnaPartidaCompleta() throws Exception {
-        GameServer server = servidor(configDePrueba(16, 16, 60, 300));
+        GameServer server = servidorConMapaFijo(configDePrueba(16, 16, 60, 300));
         try {
             FakeClient ana = FakeClient.connect(server.port());
             FakeClient bob = FakeClient.connect(server.port());
@@ -125,6 +139,9 @@ class ServerIntegrationTest {
                 update = (RoomUpdate) cal.readUntil(MessageType.ROOM_UPDATE);
             } while (jugadorDe(update, idCal).heroClass() != HeroClass.TANK);
             assertEquals(HeroClass.TANK, jugadorDe(update, idCal).heroClass());
+            long semillaDelLobby = update.seed();
+            assertEquals(server.manager().currentRoom().nextMatchSeed(), semillaDelLobby,
+                    "el RoomUpdate anuncia la semilla del próximo mapa");
 
             // Los tres listos: COUNTDOWN (300 ms) y MatchStart.
             ana.send(new ReadyToggle(true));
@@ -132,7 +149,8 @@ class ServerIntegrationTest {
             cal.send(new ReadyToggle(true));
 
             MatchStart start = (MatchStart) ana.readUntil(MessageType.MATCH_START);
-            assertEquals(MatchSession.FIXED_SEED, start.seed());
+            assertEquals(semillaDelLobby, start.seed(),
+                    "el MatchStart lleva la semilla que anunció el lobby");
             assertEquals(1, start.hostId());
             WorldMap mapa = TestMaps.vault01();
             assertEquals(mapa.width(), start.cols());
@@ -191,6 +209,63 @@ class ServerIntegrationTest {
             assertEquals(3, conDaño.heroes().size(), "los tres héroes siguen en la partida");
             assertTrue(eventoDeDañoVisto, "debe llegar el evento HERO_DAMAGED(3, 10)");
             assertTrue(anaSeMovi, "el MoveIntent de Ana debe desplazarla en el snapshot");
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
+     * Fase 4 de {@code docs/PROMPT-F2.md}: con el servidor por defecto el
+     * mapa lo genera {@code RuleBasedMapGenerator}. El lobby anuncia la
+     * semilla (en {@code RoomUpdate} y en {@code nextMatchSeed()}), el
+     * anfitrión elige el estilo, y el {@code MatchStart} trae exactamente
+     * la cuadrícula que produce el generador con esa semilla y ese estilo
+     * (y no es vault01).
+     */
+    @Test
+    void elServidorGeneraElMapaProceduralAnunciadoEnElLobby() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 16, 60, 300));
+        try {
+            FakeClient ana = FakeClient.connect(server.port());
+            FakeClient bob = FakeClient.connect(server.port());
+            FakeClient cal = FakeClient.connect(server.port());
+            ana.join(Protocol.VERSION, "Ana", CLAVE);
+            bob.join(Protocol.VERSION, "Bob", CLAVE);
+            cal.join(Protocol.VERSION, "Cal", CLAVE);
+            ana.readUntil(MessageType.ROOM_JOINED);
+            bob.readUntil(MessageType.ROOM_JOINED);
+            cal.readUntil(MessageType.ROOM_JOINED);
+
+            // La anfitriona elige ABIERTO y el lobby anuncia la semilla.
+            ana.send(new ConfigureMatch(MapStyle.ABIERTO, GameMode.EXTRACCION));
+            RoomUpdate update;
+            do {
+                update = (RoomUpdate) ana.readUntil(MessageType.ROOM_UPDATE);
+            } while (update.mapStyle() != MapStyle.ABIERTO);
+            long seed = update.seed();
+            assertEquals(server.manager().currentRoom().nextMatchSeed(), seed,
+                    "el lobby y la sala comparten la semilla del próximo mapa");
+
+            ana.send(new ReadyToggle(true));
+            bob.send(new ReadyToggle(true));
+            cal.send(new ReadyToggle(true));
+            MatchStart start = (MatchStart) ana.readUntil(MessageType.MATCH_START);
+            assertEquals(seed, start.seed(), "el MatchStart lleva la semilla del lobby");
+            assertEquals(MapStyle.ABIERTO, start.mapStyle(),
+                    "el MatchStart lleva el estilo elegido en el lobby");
+
+            GeneratedMap expected = RuleBasedMapGenerator.standard()
+                    .generate(seed, ve.ucab.crystalheist.map.MapStyle.ABIERTO);
+            assertTrue(!expected.fallback(), "el mapa de la partida no es el de respaldo");
+            assertArrayEquals(cuadraticaDelMapa(expected.map()), start.grid(),
+                    "la cuadrícula viajada es la del generador para esa semilla y estilo");
+            assertTrue(!java.util.Arrays.equals(cuadraticaDelMapa(TestMaps.vault01()), start.grid()),
+                    "el mapa generado no es vault01");
+            assertEquals(Math.round(expected.map().core().x()), start.core().col());
+            assertEquals(Math.round(expected.map().core().y()), start.core().row());
+            assertEquals(3, start.zonas().size(), "tres zonas de escape");
+            assertNotNull(bob.readUntil(MessageType.MATCH_START));
+            assertNotNull(cal.readUntil(MessageType.MATCH_START));
         } finally {
             server.stop();
         }

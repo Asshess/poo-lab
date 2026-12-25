@@ -34,15 +34,12 @@ import ve.ucab.crystalheist.rules.GameConfig;
  * {@code docs/PROMPT-F2.md}). No es un hilo: el game loop lo avanza la
  * sala con el reloj inyectado ({@link GameLoop}).</p>
  *
- * <p>En F2 el mapa es siempre {@code vault01} (decisión 4); el estilo
- * elegido en el lobby viaja en el {@link MatchStart} porque en la fase 4
- * será el que use el generador procedural. La semilla es fija hasta la
- * fase 4 (la muestra el lobby).</p>
+ * <p>Desde la fase 4 el mapa lo genera la sala con
+ * {@code RuleBasedMapGenerator} a partir de la semilla y el estilo elegidos
+ * en el lobby; esta clase solo los transporta en el {@link MatchStart} ya
+ * junto con la cuadrícula resultante.</p>
  */
 public final class MatchSession {
-
-    /** Semilla de F2: mapa fijo vault01; la fase 4 la derivará del generador. */
-    public static final long FIXED_SEED = 12345L;
 
     private final World world;
     private final long seed;

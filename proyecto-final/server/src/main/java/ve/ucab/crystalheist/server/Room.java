@@ -8,8 +8,9 @@ import java.util.logging.Logger;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.hero.HeroFactory;
-import ve.ucab.crystalheist.map.MapIntegrityException;
-import ve.ucab.crystalheist.map.MapLoader;
+import ve.ucab.crystalheist.map.GeneratedMap;
+import ve.ucab.crystalheist.map.MapGenerator;
+import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.map.WorldMap;
 import ve.ucab.crystalheist.net.ErrorCode;
 import ve.ucab.crystalheist.net.ErrorMsg;
@@ -53,6 +54,8 @@ public final class Room {
     private final ServerConfig config;
     private final Clock clock;
     private final RoomManager manager;
+    private final MapGenerator mapGenerator;
+    private final Random seedRandom;
     private final ConcurrentLinkedQueue<RoomCommand> inbox = new ConcurrentLinkedQueue<>();
 
     // Estado del lobby (solo lo toca el hilo de la sala).
@@ -60,6 +63,7 @@ public final class Room {
     private final List<Integer> waiters = new ArrayList<>();
     private MapStyle mapStyle = MapStyle.LABERINTO;
     private GameMode mode = GameMode.EXTRACCION;
+    private long seed;
     private volatile RoomState state = RoomState.OPEN;
 
     // Estado de partida (solo lo toca el hilo de la sala).
@@ -84,10 +88,42 @@ public final class Room {
     }
 
     Room(String code, ServerConfig config, Clock clock, RoomManager manager) {
+        this(code, config, clock, manager, RuleBasedMapGenerator.standard(), new Random(0L));
+    }
+
+    /**
+     * Construye la sala con generador de mapas y fuente de semillas
+     * inyectados (regla 4: aleatoriedad con {@code Random} inyectado; los
+     * tests usan {@code FixedMapGenerator} para geometría conocida).
+     *
+     * @param mapGenerator generador de mapas de la partida
+     * @param seedRandom aleatorio del que se saca la semilla de cada partida
+     */
+    Room(String code, ServerConfig config, Clock clock, RoomManager manager,
+            MapGenerator mapGenerator, Random seedRandom) {
+        if (mapGenerator == null) {
+            throw new NullPointerException("mapGenerator no puede ser null");
+        }
+        if (seedRandom == null) {
+            throw new NullPointerException("seedRandom no puede ser null");
+        }
         this.code = code;
         this.config = config;
         this.clock = clock;
         this.manager = manager;
+        this.mapGenerator = mapGenerator;
+        this.seedRandom = seedRandom;
+        this.seed = nextSeed();
+    }
+
+    /** @return el estado actual del lobby (lo consultan los tests). */
+    long seed() {
+        return seed;
+    }
+
+    /** @return una semilla nueva, no negativa, del generador inyectado. */
+    private long nextSeed() {
+        return seedRandom.nextLong() & Long.MAX_VALUE;
     }
 
     /** Arranca el hilo de la sala. */
@@ -121,6 +157,11 @@ public final class Room {
     /** @return el estado actual (lo consultan los tests). */
     public RoomState state() {
         return state;
+    }
+
+    /** @return la semilla del próximo mapa. */
+    public long nextMatchSeed() {
+        return seed;
     }
 
     /** Mete un comando en la inbox (lo llaman los hilos de red). */
@@ -326,15 +367,14 @@ public final class Room {
     }
 
     private void startMatch() {
-        WorldMap map;
-        try {
-            map = MapLoader.loadVault01();
-        } catch (MapIntegrityException e) {
-            // El mapa de respaldo es un recurso empaquetado: si falla, es un
-            // bug del build, no un caso de juego.
-            throw new IllegalStateException("vault01 no carga del build", e);
+        GeneratedMap generated = mapGenerator.generate(seed,
+                ve.ucab.crystalheist.map.MapStyle.from(mapStyle));
+        if (generated.fallback()) {
+            LOG.warning(() -> "sala " + code + ": mapa de respaldo (semilla " + seed
+                    + ", estilo " + mapStyle + ")");
         }
-        World world = new World(map, new Random(MatchSession.FIXED_SEED));
+        WorldMap map = generated.map();
+        World world = new World(map, new Random(seed));
         List<MatchSession.MatchPlayer> players = new ArrayList<>(seats.size());
         for (int i = 0; i < seats.size(); i++) {
             Seat seat = seats.get(i);
@@ -343,7 +383,7 @@ public final class Room {
             world.addHero(HeroFactory.create(seat.playerId, seat.name, heroClass,
                     map.spawnCenter(i + 1)));
         }
-        session = new MatchSession(world, MatchSession.FIXED_SEED, mapStyle, players,
+        session = new MatchSession(world, seed, mapStyle, players,
                 message -> {
                     for (Seat seat : seats) {
                         manager.sendTo(seat.playerId, message);
@@ -355,16 +395,26 @@ public final class Room {
             manager.sendTo(seat.playerId, session.buildMatchStart(host));
         }
         state = RoomState.IN_MATCH;
-        LOG.info(() -> "sala " + code + ": partida empezó con " + seats.size() + " jugadores");
+        LOG.info(() -> "sala " + code + ": partida empezó con " + seats.size()
+                + " jugadores (semilla " + seed + ", estilo " + mapStyle + ")");
     }
 
     private void endMatch() {
         LOG.info(() -> "sala " + code + ": partida terminó, vuelve el lobby");
         session = null;
         loop = null;
+        afterMatch();
+    }
+
+    /**
+     * Deja la sala en el lobby: limpia los listos y sortea la semilla del
+     * próximo mapa (la revancha se juega en un mapa distinto).
+     */
+    private void afterMatch() {
         for (Seat seat : seats) {
             seat.ready = false;
         }
+        seed = nextSeed();
         state = RoomState.OPEN;
         broadcastUpdate();
     }
@@ -414,7 +464,7 @@ public final class Room {
             players.add(new RoomUpdate.RoomPlayer(seat.playerId, seat.name, i,
                     seat.heroClass, seat.ready, seat.playerId == host));
         }
-        Message update = new RoomUpdate(code, players, mapStyle, mode, state);
+        Message update = new RoomUpdate(code, players, mapStyle, mode, state, seed);
         for (Seat seat : seats) {
             manager.sendTo(seat.playerId, update);
         }

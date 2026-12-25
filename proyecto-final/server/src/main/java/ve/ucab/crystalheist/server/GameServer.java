@@ -7,6 +7,8 @@ import java.net.Socket;
 import java.util.Random;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import ve.ucab.crystalheist.map.MapGenerator;
+import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.net.ErrorCode;
 import ve.ucab.crystalheist.net.ErrorMsg;
 import ve.ucab.crystalheist.util.Clock;
@@ -38,9 +40,25 @@ public final class GameServer {
      * @param clock reloj de tiempo de pared (reloj inyectado, regla 4)
      */
     public GameServer(ServerConfig config, Clock clock) {
+        this(config, clock, RuleBasedMapGenerator.standard(), new Random());
+    }
+
+    /**
+     * Crea el servidor con el generador de mapas y la fuente de aleatoriedad
+     * inyectados (regla 4 de {@code AGENTS.md}): los tests usan
+     * {@code FixedMapGenerator} y un {@code Random} con semilla para tener
+     * geometría y semillas conocidas.
+     *
+     * @param config configuración de red
+     * @param clock reloj de tiempo de pared
+     * @param mapGenerator generador de mapas de las partidas
+     * @param random aleatorio para el código de sala y las semillas
+     */
+    public GameServer(ServerConfig config, Clock clock, MapGenerator mapGenerator,
+            Random random) {
         this.config = config;
         this.manager = new RoomManager(config, clock,
-                RoomManager.generateRoomCode(new Random()));
+                RoomManager.generateRoomCode(random), mapGenerator, random);
     }
 
     /** @return el puerto real de escucha (distinto de {@code config.port()} si este era 0). */

@@ -1,9 +1,12 @@
 package ve.ucab.crystalheist.server;
 
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import ve.ucab.crystalheist.map.MapGenerator;
+import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.net.AbilityIntent;
 import ve.ucab.crystalheist.net.ChooseClass;
 import ve.ucab.crystalheist.net.ConfigureMatch;
@@ -37,12 +40,30 @@ public final class RoomManager {
     private final Map<String, Integer> connectionsPerIp = new ConcurrentHashMap<>();
     private final AtomicInteger nextClientId = new AtomicInteger(1);
     private final String roomCode;
+    private final MapGenerator mapGenerator;
+    private final Random seedRandom;
 
     RoomManager(ServerConfig config, Clock clock, String roomCode) {
+        this(config, clock, roomCode, RuleBasedMapGenerator.standard(), new Random(0L));
+    }
+
+    /**
+     * Construye el gestor con generador de mapas y fuente de semillas
+     * inyectados (regla 4 de {@code AGENTS.md}: aleatoriedad con
+     * {@code Random} inyectado; los tests usan {@code FixedMapGenerator}
+     * para geometría conocida).
+     *
+     * @param mapGenerator generador de mapas de cada partida
+     * @param seedRandom aleatorio del que la sala saca la semilla del mapa
+     */
+    RoomManager(ServerConfig config, Clock clock, String roomCode,
+            MapGenerator mapGenerator, Random seedRandom) {
         this.config = config;
         this.clock = clock;
         this.roomCode = roomCode;
-        Room initial = new Room(roomCode, config, clock, this);
+        this.mapGenerator = mapGenerator;
+        this.seedRandom = seedRandom;
+        Room initial = new Room(roomCode, config, clock, this, mapGenerator, seedRandom);
         room.set(initial);
         initial.start();
     }
@@ -150,7 +171,7 @@ public final class RoomManager {
      */
     public void roomClosed(String code) {
         Room old = room.get();
-        Room fresh = new Room(code, config, clock, this);
+        Room fresh = new Room(code, config, clock, this, mapGenerator, seedRandom);
         if (room.compareAndSet(old, fresh)) {
             fresh.start();
             old.stop();
