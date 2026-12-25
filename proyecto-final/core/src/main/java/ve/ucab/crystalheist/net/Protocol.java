@@ -15,8 +15,11 @@ package ve.ucab.crystalheist.net;
  */
 public final class Protocol {
 
-    /** Versión del protocolo fijada en F2 (decisiones.md, 22/12). */
-    public static final int VERSION = 1;
+    /**
+     * Versión del protocolo (decisiones.md): 1 en F2; 2 en la fase 4 al
+     * añadir {@code seed} a {@code RoomUpdate} (el lobby muestra la semilla).
+     */
+    public static final int VERSION = 2;
 
     /** Límite de tamaño por mensaje (64 KB, doc 04 §4). */
     public static final int MAX_MESSAGE_BYTES = 64 * 1024;

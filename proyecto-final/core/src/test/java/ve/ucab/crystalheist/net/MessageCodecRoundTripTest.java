@@ -1,5 +1,6 @@
 package ve.ucab.crystalheist.net;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -12,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import ve.ucab.crystalheist.ability.AbilityType;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
+import ve.ucab.crystalheist.map.WorldMap;
 import ve.ucab.crystalheist.model.Direction;
 
 /**
@@ -63,7 +66,7 @@ class MessageCodecRoundTripTest {
         Message original = new RoomUpdate("KQTR",
                 List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0, HeroClass.TANK, true, true),
                         new RoomUpdate.RoomPlayer(2, "Luis", 1, null, false, false)),
-                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN);
+                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 48213L);
         roundTrip(original);
     }
 
@@ -97,6 +100,40 @@ class MessageCodecRoundTripTest {
                         List.of(new MatchStart.Cell(4, 2))),
                 1);
         roundTrip(original);
+    }
+
+    /**
+     * Punto (h) de la fase 4: la cuadrícula de un mapa generado de verdad
+     * (31 × 19) viaja en {@code MatchStart} y vuelve byte a byte igual.
+     */
+    @Test
+    void matchStartDeMapaGeneradoConservaLaCuadriculaByteAByte() throws Exception {
+        WorldMap map = RuleBasedMapGenerator.standard()
+                .generate(2026L, ve.ucab.crystalheist.map.MapStyle.LABERINTO).map();
+        int cols = map.width();
+        int rows = map.height();
+        byte[] grid = new byte[cols * rows];
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                grid[row * cols + col] = map.tileAt(col, row).code();
+            }
+        }
+        MatchStart original = new MatchStart(2026L, MapStyle.LABERINTO, cols, rows, grid,
+                new MatchStart.Cell(Math.round(map.core().x()), Math.round(map.core().y())),
+                List.of(new MatchStart.Cell(Math.round(map.spawn(1).x()), Math.round(map.spawn(1).y())),
+                        new MatchStart.Cell(Math.round(map.spawn(2).x()), Math.round(map.spawn(2).y())),
+                        new MatchStart.Cell(Math.round(map.spawn(3).x()), Math.round(map.spawn(3).y()))),
+                List.of(
+                        List.of(new MatchStart.Cell(14, 0), new MatchStart.Cell(15, 0),
+                                new MatchStart.Cell(16, 0)),
+                        List.of(new MatchStart.Cell(0, 8), new MatchStart.Cell(0, 9),
+                                new MatchStart.Cell(0, 10)),
+                        List.of(new MatchStart.Cell(30, 8), new MatchStart.Cell(30, 9),
+                                new MatchStart.Cell(30, 10))),
+                1);
+        MatchStart decoded = (MatchStart) roundTrip(original);
+        assertArrayEquals(grid, decoded.grid(),
+                "la cuadrícula del MatchStart debe conservarse byte a byte");
     }
 
     @Test

@@ -13,9 +13,11 @@ import ve.ucab.crystalheist.hero.HeroClass;
  * @param mapStyle estilo de mapa elegido (lo decide el anfitrión)
  * @param mode modo de la partida (lo decide el anfitrión)
  * @param state estado de la sala
+ * @param seed semilla del próximo mapa (se muestra en el lobby y es la que
+ *             llevará el {@code MatchStart}; fase 4)
  */
 public record RoomUpdate(String code, List<RoomPlayer> players, MapStyle mapStyle,
-                         GameMode mode, RoomState state) implements Message {
+                         GameMode mode, RoomState state, long seed) implements Message {
 
     public RoomUpdate {
         if (code == null) {

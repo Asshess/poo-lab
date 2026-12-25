@@ -144,6 +144,7 @@ public final class MessageCodec {
         d.writeByte(m.mapStyle().ordinal());
         d.writeByte(m.mode().ordinal());
         d.writeByte(m.state().ordinal());
+        d.writeLong(m.seed());
     }
 
     private static void writeMatchStart(MatchStart m, DataOutputStream d) throws IOException {
@@ -304,7 +305,8 @@ public final class MessageCodec {
         MapStyle mapStyle = enumAt(MapStyle.class, d.readUnsignedByte(), "estilo de mapa");
         GameMode mode = enumAt(GameMode.class, d.readUnsignedByte(), "modo");
         RoomState state = enumAt(RoomState.class, d.readUnsignedByte(), "estado de sala");
-        return new RoomUpdate(code, players, mapStyle, mode, state);
+        long seed = d.readLong();
+        return new RoomUpdate(code, players, mapStyle, mode, state, seed);
     }
 
     private static MatchStart readMatchStart(DataInputStream d)
