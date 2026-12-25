@@ -85,10 +85,10 @@ class LauncherConfigTest {
     @Test
     void losArgumentosAnulanLosDefaults() {
         LauncherConfig config = LauncherConfig.parse(new String[] {
-            "--host", "10.9.0.1", "--port", "5600",
+            "--host", "203.0.113.10", "--port", "5600",
             "--name", "Ana", "--mode", "online", "--key", "abc",
         });
-        assertEquals("10.9.0.1", config.host());
+        assertEquals("203.0.113.10", config.host());
         assertEquals(5600, config.port());
         assertEquals("Ana", config.name());
         assertEquals("online", config.mode());

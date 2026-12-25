@@ -13,7 +13,7 @@ import java.nio.file.Path;
  * <pre>
  * java -jar client/target/client.jar                                  # menú
  * java -jar client/target/client.jar --mode online --name Ana         # directo a red
- * java -jar client/target/client.jar --host 10.9.0.1 --key abc --mode online
+ * java -jar client/target/client.jar --host 203.0.113.10 --key abc --mode online
  * </pre>
  *
  * <p>Los defaults pueden fijarse en {@code client.properties} (ver
