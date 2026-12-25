@@ -196,5 +196,14 @@ class MessageCodecRoundTripTest {
     void errorMsgIdaYVuelta() throws Exception {
         roundTrip(new ErrorMsg(ErrorCode.SALA_LLENA));
         roundTrip(new ErrorMsg(ErrorCode.VERSION_INCOMPATIBLE));
+        roundTrip(new ErrorMsg(ErrorCode.SERVIDOR_CERRADO));
+    }
+
+    /** Todo código de ErrorCode sobrevive el codec (incluye los de F3 y SERVIDOR_CERRADO). */
+    @Test
+    void todosLosCodigosDeErrorIdaYVuelta() throws Exception {
+        for (ErrorCode code : ErrorCode.values()) {
+            roundTrip(new ErrorMsg(code));
+        }
     }
 }

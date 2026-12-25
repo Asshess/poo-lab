@@ -25,7 +25,9 @@ public enum ErrorCode {
     /** La sala ya tiene 3 jugadores. */
     SALA_LLENA,
     /** El código de sala no existe (F3). */
-    SALA_NO_EXISTE;
+    SALA_NO_EXISTE,
+    /** El servidor se está cerrando (p. ej. el anfitrión LAN cerró la partida). */
+    SERVIDOR_CERRADO;
 
     /**
      * Devuelve el código que corresponde a un byte de red.
