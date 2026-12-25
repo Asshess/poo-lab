@@ -27,15 +27,28 @@ WHAT="${1:-all}"
 say() { echo "==> $*"; }
 
 stop_all() {
-  pkill -9 -f "java -jar client/target/client.jar" 2>/dev/null
-  pkill -9 -f "java -jar server/target/server.jar" 2>/dev/null
+  # Matar por pidfile (guardado al lanzar): los patrones de pkill -f coinciden
+  # con el texto del comando que lanza el script y matarían la shell padre.
+  # Solo clientes (*.log.pid) y servidores (server-*.pid): el xvfb.pid se
+  # gestiona aparte para no tumbar la pantalla a mitad de un escenario.
+  local pidfile pid
+  for pidfile in "$WORK"/*.log.pid "$WORK"/server-*.pid; do
+    [ -e "$pidfile" ] || continue
+    pid=$(cat "$pidfile" 2>/dev/null)
+    [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null
+    rm -f "$pidfile"
+  done
   sleep 0.4
 }
 
 start_xvfb() {
-  pkill -9 -f "Xvfb :95" 2>/dev/null
+  if [ -f "$WORK/xvfb.pid" ]; then
+    kill -9 "$(cat "$WORK/xvfb.pid")" 2>/dev/null
+    rm -f "$WORK/xvfb.pid"
+  fi
   sleep 0.6
   setsid Xvfb :95 -screen 0 2400x520x24 -nolisten tcp >"$WORK/xvfb.log" 2>&1 < /dev/null &
+  echo "$!" > "$WORK/xvfb.pid"
   sleep 1.5
 }
 
@@ -318,6 +331,7 @@ run_lag() {
   say "LAG: --lag 200 en vivo"
   (cd "$PROJ" && exec setsid "$J" -jar server/target/server.jar --port 5556) \
       > "$WORK/server-lag.log" 2>&1 < /dev/null &
+  echo "$!" > "$WORK/server-lag.pid"
   for i in $(seq 1 40); do ss -ltn 2>/dev/null | grep -q ":5556 " && break; sleep 0.25; done
   local A L S
   A=$(launch_client "lag-Ana.log" --mode online --host 127.0.0.1 --port 5556 --name Ana --lag 200) || return 1
@@ -353,6 +367,7 @@ run_errors() {
   say "ERRORS: puerto ocupado y clave incorrecta"
   (cd "$PROJ" && exec setsid "$J" -jar server/target/server.jar --port 5558) \
       > "$WORK/server-5558.log" 2>&1 < /dev/null &
+  echo "$!" > "$WORK/server-5558.pid"
   for i in $(seq 1 40); do ss -ltn 2>/dev/null | grep -q ":5558 " && break; sleep 0.25; done
   local W t
   W=$(launch_client "menu-ocupado.log" --mode menu --name Ana --port 5558) || return 1
@@ -364,11 +379,14 @@ run_errors() {
   shot "11-puerto-ocupado.png"
   t=$(ocr "11-puerto-ocupado.png" 0 0 0 768 448)
   expect_in "$t" "Puerto en uso" "menú: error claro de puerto ocupado"
-  stop_all
-  pkill -9 -f "server.jar --port 5558" 2>/dev/null
+  if [ -f "$WORK/server-5558.pid" ]; then
+    kill -9 "$(cat "$WORK/server-5558.pid")" 2>/dev/null
+    rm -f "$WORK/server-5558.pid"
+  fi
 
   (cd "$PROJ" && exec setsid "$J" -jar server/target/server.jar --port 5557 --password secreta) \
       > "$WORK/server-key.log" 2>&1 < /dev/null &
+  echo "$!" > "$WORK/server-key.pid"
   for i in $(seq 1 40); do ss -ltn 2>/dev/null | grep -q ":5557 " && break; sleep 0.25; done
   W=$(launch_client "clave-mala.log" --mode online --host 127.0.0.1 --port 5557 --name Ana --key mala) || return 1
   place "$W" 0
@@ -390,7 +408,10 @@ esac
 
 # No dejar Xvfb ni clientes calientes después de la verificación.
 stop_all
-pkill -9 -f "Xvfb :95" 2>/dev/null
+if [ -f "$WORK/xvfb.pid" ]; then
+  kill -9 "$(cat "$WORK/xvfb.pid")" 2>/dev/null
+  rm -f "$WORK/xvfb.pid"
+fi
 
 echo
 if [ "$FAIL" -eq 0 ]; then
