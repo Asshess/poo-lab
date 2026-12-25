@@ -251,9 +251,19 @@ Si A tiene `ufw`: `sudo ufw allow 5555/tcp`.
 1. **🟡 `client → server`** (ver §4.1): recomendación, aprobar la excepción.
 2. **🟡 Clave del VPS**: la fija el usuario; `deploy/crystalheist.service` deja
    `CAMBIAME` como plantilla y el servicio real vive en `/etc/systemd/system/`
-   del VPS (no en el repo).
-3. Recordatorio fase 3 (sigue abierta, no bloquea): reconciliación por
+   del VPS (no en el repo). Ya elegida y aplicada por el usuario (25/12).
+3. **🟡 IP/hostname del VPS ya versionados en fases previas**: `AGENTS.md` prohíbe
+   commitear la IP/hostname real, y lo commiteado en esta fase queda saneado
+   (`<vps-ip>`/`vps`/`[REDACTED]`). Pero `10.9.0.1`/`ashesvps` (y `10.9.0.3` del
+   contenedor de artifacts) siguen en archivos de fases anteriores:
+   `docs/decisiones.md`, `docs/PROMPT-F2.md`, `LauncherConfigTest.java` (fixture de
+   test) y `DesktopLauncher.java` (Javadoc). **Decisión:** ¿los saneo también
+   (IPs a placeholders / `203.0.113.x` de documentación) o se dejan como están por
+   ser IPs privadas de un proyecto de curso? Recomendación: sanear al menos los dos
+   `.java` (coste nulo, tests verdes) y dejar `decisiones.md`/`PROMPT-F2.md` si el
+   usuario prefiere conservar el historial tal cual.
+4. Recordatorio fase 3 (sigue abierta, no bloquea): reconciliación por
    secuencia vs tolerancia — recomendación A (tolerancia en F2; añadir la
    secuencia al `Snapshot` cuando se toque el protocolo por otro motivo).
-4. `docs/playtests.md` aún no existe (solo se menciona en checklists); se crea
+5. `docs/playtests.md` aún no existe (solo se menciona en checklists); se crea
    cuando haya una sesión de playtest real.
