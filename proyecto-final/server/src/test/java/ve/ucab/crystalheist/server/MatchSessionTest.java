@@ -10,6 +10,8 @@ import java.util.Random;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.AbilityUsed;
 import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.CrystalPicked;
+import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.WallRejected;
@@ -76,6 +78,14 @@ class MatchSessionTest {
                 MatchSession.toMessage(new BlockDestroyed(3, 4)));
         assertEquals(GameEventMsg.wallRejected(1, 5, 6),
                 MatchSession.toMessage(new WallRejected(1, 5, 6)));
+        // Cristales (F3 fase 1): sin estos casos el hilo de la sala revienta
+        // con IllegalArgumentException en cada tick que emite un cristal.
+        // CrystalPicked viaja como (crystalId, heroId); el mensaje de red
+        // solo lleva el héroe que recogió (la posición va en el Snapshot).
+        assertEquals(GameEventMsg.crystalSpawned(),
+                MatchSession.toMessage(new CrystalSpawned(3)));
+        assertEquals(GameEventMsg.crystalPicked(7),
+                MatchSession.toMessage(new CrystalPicked(3, 7)));
     }
 
     /** Evento del mundo sin mensaje de protocolo (no existe en el core todavía). */

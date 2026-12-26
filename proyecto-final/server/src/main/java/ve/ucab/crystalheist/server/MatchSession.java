@@ -8,11 +8,14 @@ import java.util.function.Consumer;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.AbilityUsed;
 import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.CrystalPicked;
+import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.WorldMap;
 import ve.ucab.crystalheist.model.Direction;
 import ve.ucab.crystalheist.model.Vec2;
@@ -149,7 +152,8 @@ public final class MatchSession {
                     (short) hero.hp(),
                     hero.isAlive(),
                     heroState(hero),
-                    hero.heroClass()));
+                    hero.heroClass(),
+                    hero.crystalCount()));
         }
         List<Snapshot.SnapshotProjectile> projectiles = new ArrayList<>();
         world.projectiles().forEach(p -> {
@@ -159,7 +163,15 @@ public final class MatchSession {
                     (short) Math.round(pos.y() * 10),
                     velocityToDirection(p.velocity())));
         });
-        return new Snapshot(world.tickCount(), heroes, projectiles);
+        List<Snapshot.SnapshotCrystal> crystals = new ArrayList<>(world.crystals().size());
+        for (Crystal crystal : world.crystals()) {
+            Vec2 pos = crystal.position();
+            crystals.add(new Snapshot.SnapshotCrystal(crystal.id(),
+                    (short) Math.round(pos.x() * 10),
+                    (short) Math.round(pos.y() * 10),
+                    crystal.carrierId()));
+        }
+        return new Snapshot(world.tickCount(), heroes, projectiles, crystals);
     }
 
     /**
@@ -222,6 +234,13 @@ public final class MatchSession {
         }
         if (event instanceof WallRejected rejected) {
             return GameEventMsg.wallRejected(rejected.heroId(), rejected.col(), rejected.row());
+        }
+        if (event instanceof CrystalSpawned) {
+            // Sin payload: la posición del cristal viaja en el Snapshot.
+            return GameEventMsg.crystalSpawned();
+        }
+        if (event instanceof CrystalPicked picked) {
+            return GameEventMsg.crystalPicked(picked.heroId());
         }
         throw new IllegalArgumentException("evento sin mensaje de protocolo: " + event);
     }
