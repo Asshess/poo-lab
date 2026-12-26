@@ -1,0 +1,33 @@
+%% Secuencia de desconexión a mitad de partida (F2 fase 6, 25/12/2026).
+%% Caso invitado: el lector detecta EOF / soTimeout / LEAVE y mete un
+%% RoomCommand.Disconnect en la inbox; MatchSession marca el héroe como dormido
+%% (dormantSinceTick en TreeMap, determinista) y lo retira a los dormantTicks
+%% (30 s) con World.removeHero. Los demás siguen jugando.
+%% Caso anfitrión (F2 fase 5): el cierre del anfitrión dispara el shutdown hook
+%% → RoomManager.shutdown() ordena las sesiones (TreeMap) y envía
+%% ErrorMsg(SERVIDOR_CERRADO) a los invitados: «El anfitrión cerró la partida».
+sequenceDiagram
+    autonumber
+    participant A as Ana (anfitrión)
+    participant B as Luis (invitado)
+    participant C as Sofi (invitado)
+    participant S as Servidor (Room/MatchSession)
+
+    Note over B,S: Caso 1 — se cae un invitado (socket closed, kill o LEAVE)
+    Note over B: la conexión de Luis se pierde (EOF / soTimeout / LEAVE)
+    S->>S: lector → RoomCommand.Disconnect(B) → inbox de la Room
+    S-->>A: Snapshot / GameEventMsg (héroe de Luis → dormido, translúcido)
+    S-->>C: Snapshot / GameEventMsg (ídem)
+    Note over S: MatchSession.dormantSinceTick[B] = tick actual (TreeMap)
+    Note over A,C: Ana y Sofi siguen jugando sin enterearse
+    S->>S: tras 30 s (dormantTicks) → World.removeHero(B)
+    S-->>A: Snapshot (Luis retirado)
+    S-->>C: Snapshot (Luis retirado)
+
+    Note over A,S: Caso 2 — cierra el anfitrión (cierre limpio, fase 5)
+    Note over A: Ana cierra el cliente / EmbeddedServer.close() (shutdown hook)
+    S->>S: RoomManager.shutdown() (sesiones ordenadas, TreeMap)
+    S-->>B: ErrorMsg(SERVIDOR_CERRADO)
+    S-->>C: ErrorMsg(SERVIDOR_CERRADO)
+    Note over B,C: «El anfitrión cerró la partida»
+    S-->>A: (servidor ordenado, sin excepciones en el journal)

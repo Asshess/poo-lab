@@ -1,0 +1,35 @@
+%% Secuencia de latencia e interpolación (F2 fase 6, 25/12/2026). Con --lag 200
+%% el LaggySocket envuelve el socket real: +100 ms por sentido (DelayQueue) y 5 %
+%% de pérdida de Snapshot (Random con semilla). El ping se rutea por el LaggySocket
+%% (ClientSocket.routePingsThrough) para que el RTT medida sea real (201 ms en vivo).
+%% SnapshotBuffer guarda ~3 snapshots (~150 ms a 20 Hz) y dibuja el estado de hace
+%% ~100 ms interpolando linealmente entre los dos vecinos; si un snapshot se pierde
+%% (hueco), la interpolación cruza el hueco. HeroPrediction avanza la intención local
+%% al instante para que el control se sienta responsive (reconciliación por tolerancia).
+sequenceDiagram
+    autonumber
+    participant CL as Cliente (NetSession/HeroPrediction)
+    participant SB as SnapshotBuffer
+    participant LS as LaggySocket (lag 200)
+    participant SV as Servidor (autoritativo)
+
+    Note over CL,SV: el LaggySocket añade +100 ms por sentido y pierde 5 % de los Snapshot
+    CL->>CL: intención local (HeroPrediction avanza ya, control responsive)
+    CL->>LS: MoveIntent
+    LS->>SV: MoveIntent (+100 ms, DelayQueue)
+    SV->>SV: procesa autoritativo (World.tick)
+    SV->>LS: Snapshot (20 Hz, todos los héroes)
+    LS->>CL: Snapshot (+100 ms y 5 % de probabilidad de perderse)
+    CL->>SB: push(snapshot)
+    Note over SB: conserva ~3 snapshots (~150 ms), dibuja el estado de hace ~100 ms
+    loop cada fotograma dibujado
+        SB->>CL: sample(t - 100 ms) = lerp entre los dos snapshots vecinos
+        Note over CL: entidades remotas se mueven suave pese al jitter,<br/>si faltó un snapshot, la interpolación cruza el hueco
+    end
+    loop ping cada 2 s (ruteado por el LaggySocket)
+        CL->>LS: Ping
+        LS->>SV: Ping (+100 ms)
+        SV->>LS: Pong (+100 ms)
+        LS->>CL: Pong
+        CL->>CL: RTT = ahora - enviado, HUD muestra PING 200 ms
+    end
