@@ -254,41 +254,43 @@ en el salón (¿el WiFi del aula bloquea puertos?), puede haya que fijar otro.
   cambiar el default en `ServerConfig.defaultConfig` y en los runbooks (un solo
   lugar). **Pregunta:** ¿lo dejamos en 5555 o probamos primero en el salón?
 
-### 4.3 Hallazgo de robustez: sala del VPS atascada (requiere reinicio del servicio)
+### 4.3 Sala del VPS atascada por asientos fantasma (hallazgo **CONOCIDO** de fase 5)
 
-**Observación (fase 6, re-ejecución del chequeo del VPS):** la sala del servicio
-`crystalheist` del VPS lleva **13 h sin reciclarse**. Evidencia: la semilla que
-muestra el lobby es **idéntica** (`7188486030596049235`) en dos corridas 20 min
-apartes, y esa semilla se fija en `endMatch` (fase 5, 06:47) — si la sala se
-hubiera reciclado (se cierra a los 10 s vacía y se re-abre con una `Room`
-nueva), la semilla habría cambiado. El efecto: las corridas nuevas entran como
-**esperadores** a una sala con asientos fantasma de fase 5 (mismos nombres
-Ana/Luis/Sofi ⇒ el OCR no los distingue), su `R` (listo) se ignora y **la
-partida no arranca**.
+**No es nuevo.** `checkpoint-F2-fase-5.md` (líneas 112-120) ya documenta que tras
+un `kill -9` de un cliente **sobre Tailscale** la sala queda con *asientos
+fantasma* (jugadores desconectados pero no liberados) y un cliente nuevo entra en
+espera; en **loopback** el mismo corte abrupto sí se limpia (la sala se vacía,
+cierra y re-abre con código nuevo). Se resolvió reiniciando el servicio, y el
+chequeo del VPS usa `kill -9` al terminar.
 
-**Qué está correcto en papel (verificado leyendo el código):** la liberación de
-asientos (`ClientSession.readLoop` detecta EOF → `close()` → `clientLeft` →
-`Disconnect` → `removeSeat`), el timeout de inactividad (10 s), el cierre de sala
-vacía (10 s) y la re-apertura con `Room` nueva (`RoomManager.roomClosed`,
-`compareAndSet`). Todos los caminos existen y parecen correctos.
+**Hoy (fase 6) se corroboró.** La re-ejecución del chequeo del VPS no arrancó
+partida. La semilla del lobby era **idéntica** (`7188486030596049235`) en dos
+corridas 20 min apartes, y esa semilla se fija en `endMatch` de fase 5 (06:47):
+la sala **no se recicló en 13 h**. Los asientos fantasma de fase 5 seguían
+ocupados, las corridas nuevas entraron como **esperadores** (mismos nombres
+Ana/Luis/Sofi ⇒ el OCR no los distingue de los fantasmas) y su `R` (listo) se
+ignoró. En cambio el DoD de localhost (§1.6) sí arrancó partida: en loopback el
+corte sí libera asientos.
 
-**Qué NO se pudo determinar:** el mecanismo exacto por el que los asientos de
-fase 5 no se liberaron (¿hilo de la sala atascado en runtime? ¿race entre
-`kill -9` y la detección de EOF? ¿conexión Tailscale que no propaga el FIN y el
-idle-timeout no disparó?). Hacer falta `jstack`/logs del proceso del VPS, que
-corren como usuario `crystal` y requieren **sudo** (el JRE headless no trae
-jstack). **SIN VERIFICAR el mecanismo exacto.**
+**Matiz respecto a fase 5.** El checkpoint sugería «reiniciar el servicio *o
+esperar el cierre por inactividad*». Hoy el cierre por inactividad (10 s) **no
+liberó** los fantasmas de Tailscale en 13 h, así que para el VPS el reinicio es
+el arreglo fiable. Los caminos de liberación (EOF → `close()` → `clientLeft` →
+`Disconnect` → `removeSeat`), el timeout de inactividad y la re-apertura con
+`Room` nueva son correctos en papel (verificado leyendo el código); el mecanismo
+por el que el idle-timeout no libera los fantasmas de Tailscale **quedó SIN
+VERIFICAR** (haría falta `jstack`/logs del proceso del VPS, que corren como
+usuario `crystal` y necesitan sudo; el JRE headless no trae jstack).
 
-- **Arreglo inmediato:** `sudo systemctl restart crystalheist` limpia la sala
-  (ver §3.5). **No bloquea F2:** el DoD se cumple en localhost (§1.6) y el VPS
-  ya quedó verificado en fase 5 con servicio fresco (sala BWUX, 99,46 %,
-  ping 40 ms).
-- **Recomendación:** tratarlo como **bug de robustez a investigar** (un servidor
-  debe recuperarse de desconexiones abruptas sin reinicio). **Pregunta:** ¿lo
-  abrimos como issue/tarea de F3 o backlog (reproducir con desconexiones
-  abruptas + `jstack`, añadir un test de «la sala se recicla tras N
-  desconexiones abruptas»), o aceptamos la evidencia de fase 5 y lo dejamos
-  anotado?
+- **Arreglo inmediato (conocido):** `sudo systemctl restart crystalheist` (§3.5).
+- **No bloquea F2:** el DoD se cumple en localhost/loopback (§1.6) y el VPS ya
+  quedó verificado en fase 5 con servicio fresco (sala BWUX, 99,46 %, ping 40 ms).
+- **Recomendación:** dejar anotado que re-ejecutar el chequeo del VPS exige
+  reiniciar el servicio antes (el `kill -9` deja fantasmas en Tailscale).
+  Opcional: tarea de backlog para que el servidor libere los fantasmas de
+  Tailscale sin reinicio (p. ej. un heartbeat de aplicación que el idle-timeout
+  sí capture). **Pregunta:** ¿lo dejamos anotado, o lo abrimos como tarea de
+  F3/backlog?
 
 ---
 
