@@ -18,6 +18,7 @@ import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.ArtificialWall;
 import ve.ucab.crystalheist.map.DestructibleBlock;
 import ve.ucab.crystalheist.map.FloorTile;
@@ -235,6 +236,9 @@ public final class GameView implements ApplicationListener {
                 abilitySfx.play();
             } else if (event instanceof WallRejected) {
                 hitSfx.play();
+            } else if (event instanceof ve.ucab.crystalheist.event.CrystalPicked) {
+                // El SFX propio de cristales llega con el audio de F4.
+                abilitySfx.play();
             }
         }
         // El disparo no emite evento: lo detecta el nacimiento de un
@@ -316,6 +320,32 @@ public final class GameView implements ApplicationListener {
             float py = worldH - p.position().y() * tile - camY - 3f;
             batch.draw(whiteSprite, px, py, 6f, 6f);
         }
+        // cristales (F3 fase 1): sueltos en el mapa; los que lleva el héroe
+        // local lo siguen (el servidor los reubica) y flotan sobre su cabeza
+        float crystalSize = tile * 0.3f;
+        for (Crystal crystal : session.world().crystals()) {
+            boolean carried = crystal.carrierId() >= 0;
+            float cx = crystal.position().x() * tile - camX;
+            float cy = worldH - crystal.position().y() * tile - camY;
+            float size = carried ? crystalSize * 0.7f : crystalSize;
+            float lift = carried ? tile * 0.45f : 0f;
+            // borde oscuro: la casilla del Núcleo ya se pinta CRYSTAL y el
+            // cristal necesita destacar sobre ella (arte final: F4)
+            batch.setColor(Palette.BLACK);
+            batch.draw(whiteSprite, cx - size / 2f - 2f, cy - size / 2f + lift - 2f,
+                    size + 4f, size + 4f);
+            batch.setColor(Palette.CRYSTAL.r, Palette.CRYSTAL.g, Palette.CRYSTAL.b,
+                    carried ? 0.75f : 1f);
+            batch.draw(whiteSprite, cx - size / 2f, cy - size / 2f + lift, size, size);
+        }
+        // halo de brillo del botín (RF-13): crece con los cristales cargados
+        int carriedCount = hero.crystalCount();
+        if (carriedCount > 0) {
+            float glow = hero.glowRadius() * tile;
+            batch.setColor(Palette.GLOW.r, Palette.GLOW.g, Palette.GLOW.b, 0.35f);
+            batch.draw(whiteSprite, heroScreenX - camX - glow / 2f,
+                    heroScreenY - camY - glow / 2f, glow, glow);
+        }
         // héroe local: cuadrado de 0.6 celda con el color de su clase
         float heroSize = tile * 0.6f;
         batch.setColor(claseColor(hero.heroClass()));
@@ -352,6 +382,8 @@ public final class GameView implements ApplicationListener {
         font.setColor(Palette.WHITE);
         font.draw(batch, remaining <= 0f ? "K listo" : String.format("K %.1f s", remaining),
                 8 + barW + 8, hudY - 26);
+        font.setColor(Palette.CRYSTAL);
+        font.draw(batch, "Cristales: " + hero.crystalCount(), 8, hudY - 40);
 
         if (session.isPaused()) {
             renderPauseOverlay();

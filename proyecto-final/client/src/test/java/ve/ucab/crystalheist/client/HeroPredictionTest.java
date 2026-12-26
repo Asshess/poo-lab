@@ -36,7 +36,7 @@ class HeroPredictionTest {
     private static Snapshot.SnapshotHero hero(int id, int xTenths, int yTenths,
             short hp, boolean alive, HeroState state) {
         return new Snapshot.SnapshotHero(id, (short) xTenths, (short) yTenths, hp,
-                alive, state, HeroClass.SHOOTER);
+                alive, state, HeroClass.SHOOTER, 0);
     }
 
     private static HeroPrediction prediccion() {

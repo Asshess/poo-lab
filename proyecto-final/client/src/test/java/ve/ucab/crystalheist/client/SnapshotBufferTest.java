@@ -21,7 +21,8 @@ class SnapshotBufferTest {
         return new Snapshot(1L,
                 java.util.List.of(new Snapshot.SnapshotHero(1,
                         (short) xTenths, (short) yTenths, (short) 100,
-                        true, HeroState.ACTIVE, HeroClass.SHOOTER)),
+                        true, HeroState.ACTIVE, HeroClass.SHOOTER, 0)),
+                java.util.List.of(),
                 java.util.List.of());
     }
 
@@ -114,11 +115,13 @@ class SnapshotBufferTest {
         Snapshot s1 = new Snapshot(1,
                 java.util.List.of(),
                 java.util.List.of(new Snapshot.SnapshotProjectile(7, (short) 100,
-                        (short) 50, ve.ucab.crystalheist.model.Direction.EAST)));
+                        (short) 50, ve.ucab.crystalheist.model.Direction.EAST)),
+                java.util.List.of());
         Snapshot s2 = new Snapshot(2,
                 java.util.List.of(),
                 java.util.List.of(new Snapshot.SnapshotProjectile(7, (short) 300,
-                        (short) 50, ve.ucab.crystalheist.model.Direction.EAST)));
+                        (short) 50, ve.ucab.crystalheist.model.Direction.EAST)),
+                java.util.List.of());
         SnapshotBuffer buffer = new SnapshotBuffer();
         buffer.add(s1, 1000);
         buffer.add(s2, 1100);

@@ -533,6 +533,12 @@ public final class OnlineView {
                     grid.setTile(e.col(), e.row(), FloorTile.INSTANCE);
                 }
                 case WALL_REJECTED -> hitSfx.play();
+                // El SFX propio de cristales llega con el audio de F4; la
+                // recogida reutiliza el chime de habilidad por ahora.
+                case CRYSTAL_PICKED -> abilitySfx.play();
+                // El Núcleo es ambiental: no suena cada nacimiento.
+                case CRYSTAL_SPAWNED -> { /* sin SFX */ }
+                default -> { /* tipos futuros: el cliente no decide lógica */ }
             }
         }
         // El disparo no emite evento: lo detecta el nacimiento de un
@@ -620,6 +626,25 @@ public final class OnlineView {
                 float py = worldH - p.y() * tile - camY - 3f;
                 batch.draw(whiteSprite, px, py, 6f, 6f);
             }
+            // cristales (F3 fase 1): no se interpolan — los sueltos están
+            // quietos y los llevados siguen a su portador (el servidor los
+            // reubica); se dibujan desde el snapshot de referencia
+            float crystalSize = tile * 0.3f;
+            for (Snapshot.SnapshotCrystal c : sample.reference().crystals()) {
+                boolean carried = c.carrierId() >= 0;
+                float cx = c.xTenths() / 10f * tile - camX;
+                float cy = worldH - c.yTenths() / 10f * tile - camY;
+                float size = carried ? crystalSize * 0.7f : crystalSize;
+                float lift = carried ? tile * 0.45f : 0f;
+                // borde oscuro: la casilla del Núcleo ya se pinta CRYSTAL
+                // (arte final: F4)
+                batch.setColor(GameView.Palette.BLACK);
+                batch.draw(whiteSprite, cx - size / 2f - 2f, cy - size / 2f + lift - 2f,
+                        size + 4f, size + 4f);
+                batch.setColor(GameView.Palette.CRYSTAL.r, GameView.Palette.CRYSTAL.g,
+                        GameView.Palette.CRYSTAL.b, carried ? 0.75f : 1f);
+                batch.draw(whiteSprite, cx - size / 2f, cy - size / 2f + lift, size, size);
+            }
             // héroes remotos interpolados (el local se dibuja con la predicción)
             float heroSize = tile * 0.6f;
             for (SnapshotBuffer.InterpolatedHero h : sample.heroes()) {
@@ -628,6 +653,13 @@ public final class OnlineView {
                 }
                 float hx = h.x() * tile - camX;
                 float hy = worldH - h.y() * tile - camY;
+                // halo de brillo del botín (RF-13): crece con los cristales
+                if (h.carried() > 0) {
+                    float glow = GameConfig.glowRadius(h.carried()) * tile;
+                    batch.setColor(GameView.Palette.GLOW.r, GameView.Palette.GLOW.g,
+                            GameView.Palette.GLOW.b, 0.35f);
+                    batch.draw(whiteSprite, hx - glow / 2f, hy - glow / 2f, glow, glow);
+                }
                 Color c = claseColor(h.heroClass());
                 batch.setColor(c.r, c.g, c.b, alphaFor(h.state()));
                 batch.draw(whiteSprite, hx - heroSize / 2f, hy - heroSize / 2f, heroSize, heroSize);
@@ -640,6 +672,14 @@ public final class OnlineView {
             float heroSize = tile * 0.6f;
             float lx = prediction.x() * tile - camX;
             float ly = worldH - prediction.y() * tile - camY;
+            // halo de brillo del botín local (RF-13)
+            int carried = localCarried();
+            if (carried > 0) {
+                float glow = GameConfig.glowRadius(carried) * tile;
+                batch.setColor(GameView.Palette.GLOW.r, GameView.Palette.GLOW.g,
+                        GameView.Palette.GLOW.b, 0.35f);
+                batch.draw(whiteSprite, lx - glow / 2f, ly - glow / 2f, glow, glow);
+            }
             Color c = claseColor(prediction.heroClass());
             batch.setColor(c.r, c.g, c.b, prediction.isDimmed() ? 0.4f : 1f);
             batch.draw(whiteSprite, lx - heroSize / 2f, ly - heroSize / 2f, heroSize, heroSize);
@@ -651,6 +691,23 @@ public final class OnlineView {
             overlayPausa();
         }
         batch.end();
+    }
+
+    /**
+     * Cristales que lleva el héroe local según el snapshot más reciente
+     * (la predicción no los lleva; 100 ms de retardo es invisible aquí).
+     */
+    private int localCarried() {
+        Snapshot latest = session.snapshotBuffer().latest();
+        if (latest == null) {
+            return 0;
+        }
+        for (Snapshot.SnapshotHero h : latest.heroes()) {
+            if (h.id() == session.localId()) {
+                return h.carried();
+            }
+        }
+        return 0;
     }
 
     /** HUD: nombre/clase, barra de vida (predicción) y ping. */
@@ -670,6 +727,13 @@ public final class OnlineView {
         batch.draw(whiteSprite, 8, hudY - 12, barW, 8);
         batch.setColor(hp > maxHp / 3f ? GameView.Palette.FLOOR_A : GameView.Palette.GUARD);
         batch.draw(whiteSprite, 8, hudY - 12, barW * hp / (float) maxHp, 8);
+        int carried = localCarried();
+        if (carried > 0) {
+            // font.draw usa el color de la fuente (font.setColor), no el del
+            // batch: con batch.setColor el texto salía del color de la clase.
+            font.setColor(GameView.Palette.CRYSTAL);
+            font.draw(batch, "Cristales: " + carried, 8, hudY - 26);
+        }
         long ping = session.pingMillis();
         font.setColor(ping >= 0 && ping > 150 ? GameView.Palette.GUARD : GameView.Palette.WALL_TOP);
         font.draw(batch, ping >= 0 ? "PING " + ping + " ms" : "PING ...", w - 110, hudY);

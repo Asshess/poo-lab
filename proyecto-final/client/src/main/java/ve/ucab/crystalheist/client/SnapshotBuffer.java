@@ -135,6 +135,9 @@ public final class SnapshotBuffer {
             }
             projectiles.add(new InterpolatedProjectile(projectile.id(), x, y, projectile.direction()));
         }
+        // Los cristales no se interpolan: los sueltos están quietos y los
+        // llevados siguen a su portador (el servidor los reubica); el dibujo
+        // los toma del snapshot de referencia (Sample.reference()).
         return new Sample(heroes, projectiles, sa);
     }
 
@@ -166,12 +169,16 @@ public final class SnapshotBuffer {
             y += (later.yTenths() / 10f - y) * ratio;
         }
         return new InterpolatedHero(base.id(), x, y, base.hp(), base.alive(),
-                base.state(), base.heroClass());
+                base.state(), base.heroClass(), base.carried());
     }
 
-    /** Héroe interpolado en unidades de casilla (X = columna, Y = fila). */
+    /**
+     * Héroe interpolado en unidades de casilla (X = columna, Y = fila).
+     *
+     * @param carried cristales que lleva (del snapshot base; no se interpola)
+     */
     public record InterpolatedHero(int id, float x, float y, int hp, boolean alive,
-            HeroState state, HeroClass heroClass) {
+            HeroState state, HeroClass heroClass, int carried) {
     }
 
     /** Proyectil interpolado en unidades de casilla. */

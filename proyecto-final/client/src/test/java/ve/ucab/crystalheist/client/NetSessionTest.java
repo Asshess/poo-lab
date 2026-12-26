@@ -224,7 +224,8 @@ class NetSessionTest {
                 "Ana", "", () -> reloj[0]);
         canal.enqueue(new Snapshot(1L,
                 List.of(new Snapshot.SnapshotHero(1, (short) 100, (short) 50,
-                        (short) 100, true, HeroState.ACTIVE, HeroClass.SHOOTER)),
+                        (short) 100, true, HeroState.ACTIVE, HeroClass.SHOOTER, 0)),
+                List.of(),
                 List.of()));
         await(() -> !session.snapshotBuffer().isEmpty());
         reloj[0] = 1050;
