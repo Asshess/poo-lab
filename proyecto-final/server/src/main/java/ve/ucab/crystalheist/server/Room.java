@@ -380,8 +380,10 @@ public final class Room {
             Seat seat = seats.get(i);
             HeroClass heroClass = seat.heroClass == null ? HeroClass.SHOOTER : seat.heroClass;
             players.add(new MatchSession.MatchPlayer(seat.playerId, seat.name, heroClass, i));
+            // el índice de jugador (i+1) casa con el spawn y la zona que
+            // MatchStart manda para ese puesto (respawn y depósito, fase 2)
             world.addHero(HeroFactory.create(seat.playerId, seat.name, heroClass,
-                    map.spawnCenter(i + 1)));
+                    map.spawnCenter(i + 1)), i + 1);
         }
         session = new MatchSession(world, seed, mapStyle, players,
                 message -> {

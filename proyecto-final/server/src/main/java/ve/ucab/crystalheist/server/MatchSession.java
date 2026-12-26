@@ -8,10 +8,14 @@ import java.util.function.Consumer;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.AbilityUsed;
 import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.CrystalDeposited;
+import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.HeroDamaged;
+import ve.ucab.crystalheist.event.HeroDied;
+import ve.ucab.crystalheist.event.HeroRespawned;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
@@ -153,7 +157,9 @@ public final class MatchSession {
                     hero.isAlive(),
                     heroState(hero),
                     hero.heroClass(),
-                    hero.crystalCount()));
+                    hero.crystalCount(),
+                    hero.depositedCount(),
+                    respawnTicks(hero)));
         }
         List<Snapshot.SnapshotProjectile> projectiles = new ArrayList<>();
         world.projectiles().forEach(p -> {
@@ -242,7 +248,30 @@ public final class MatchSession {
         if (event instanceof CrystalPicked picked) {
             return GameEventMsg.crystalPicked(picked.heroId());
         }
+        if (event instanceof HeroDied died) {
+            return GameEventMsg.heroDied(died.heroId());
+        }
+        if (event instanceof HeroRespawned respawned) {
+            return GameEventMsg.heroRespawned(respawned.heroId());
+        }
+        if (event instanceof CrystalDropped dropped) {
+            return GameEventMsg.crystalDropped(dropped.heroId());
+        }
+        if (event instanceof CrystalDeposited deposited) {
+            return GameEventMsg.crystalDeposited(deposited.heroId());
+        }
         throw new IllegalArgumentException("evento sin mensaje de protocolo: " + event);
+    }
+
+    /**
+     * Ticks de respawn restantes de un héroe muerto (RF-17, fase 2): 0 si
+     * no está esperando renacer. El cliente lo convierte a segundos
+     * dividiendo por {@link GameConfig#TICK_RATE}.
+     */
+    static int respawnTicks(Hero hero) {
+        return hero.isDead()
+                ? (int) Math.ceil(hero.respawnSecondsLeft() * GameConfig.TICK_RATE)
+                : 0;
     }
 
     /**

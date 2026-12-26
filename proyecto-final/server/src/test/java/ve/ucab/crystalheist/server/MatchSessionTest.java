@@ -10,11 +10,16 @@ import java.util.Random;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.AbilityUsed;
 import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.CrystalDeposited;
+import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.HeroDamaged;
+import ve.ucab.crystalheist.event.HeroDied;
+import ve.ucab.crystalheist.event.HeroRespawned;
 import ve.ucab.crystalheist.event.WallRejected;
+import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.hero.HeroFactory;
 import ve.ucab.crystalheist.ability.AbilityType;
@@ -39,8 +44,8 @@ class MatchSessionTest {
         WorldMap map = TestMaps.vault01();
         World world = new World(map, new Random(7L));
         // Dos héroes juntos en el corredor superior (fila 1, todo piso).
-        world.addHero(HeroFactory.create(1, "A", HeroClass.SHOOTER, new Vec2(14f, 1.5f)));
-        world.addHero(HeroFactory.create(2, "B", HeroClass.TANK, new Vec2(15f, 1.5f)));
+        world.addHero(HeroFactory.create(1, "A", HeroClass.SHOOTER, new Vec2(14f, 1.5f)), 1);
+        world.addHero(HeroFactory.create(2, "B", HeroClass.TANK, new Vec2(15f, 1.5f)), 2);
         return world;
     }
 
@@ -86,6 +91,48 @@ class MatchSessionTest {
                 MatchSession.toMessage(new CrystalSpawned(3)));
         assertEquals(GameEventMsg.crystalPicked(7),
                 MatchSession.toMessage(new CrystalPicked(3, 7)));
+        // Muerte/respawn/depósito (F3 fase 2): sin estos casos el hilo de la
+        // sala revienta con IllegalArgumentException en cada tick que emite
+        // uno de estos eventos (mismo bug que la fase 1 con los cristales).
+        assertEquals(GameEventMsg.heroDied(2),
+                MatchSession.toMessage(new HeroDied(2)));
+        assertEquals(GameEventMsg.heroRespawned(3),
+                MatchSession.toMessage(new HeroRespawned(3)));
+        assertEquals(GameEventMsg.crystalDropped(1),
+                MatchSession.toMessage(new CrystalDropped(5, 1)));
+        assertEquals(GameEventMsg.crystalDeposited(2),
+                MatchSession.toMessage(new CrystalDeposited(2, 4)));
+    }
+
+    // respawnTicks (RF-17): 0 para un héroe vivo; para uno muerto, los
+    // segundos restantes en ticks (30 Hz). Caso que la viola: ticks en
+    // lugar de segundos o un vivo con cuenta positiva.
+    @Test
+    void respawnTicksCuentaSegundosDelMuertoYCeroDelVivo() throws Exception {
+        World world = new World(MapLoader.load(new java.io.StringReader("""
+                ####
+                #..#
+                ####
+                """)), new Random(1));
+        Hero vivo = HeroFactory.create(1, "A", HeroClass.SHOOTER, new Vec2(1.5f, 1.5f));
+        world.addHero(vivo, 1);
+        assertEquals(0, MatchSession.respawnTicks(vivo),
+                "un héroe vivo no tiene ticks de respawn");
+        vivo.takeDamage(9999);
+        world.tick(1f / GameConfig.TICK_RATE);
+        assertTrue(vivo.isDead(), "el héroe debe estar muerto");
+        assertEquals((int) (GameConfig.RESPAWN_SECONDS * GameConfig.TICK_RATE),
+                MatchSession.respawnTicks(vivo),
+                "apenas muerto debe restar la cuenta completa (5 s = 150 ticks)");
+        for (int i = 0; i < 30; i++) {
+            world.tick(1f / GameConfig.TICK_RATE);
+        }
+        // tolerancia ±1 tick: la cuenta resta 1/30 por tick y la deriva de
+        // coma flotante puede redondear 119.999998 a 120 o a 121; un error
+        // de unidad (segundos en vez de ticks, o transcurrido en vez de
+        // restante) daría 4 o 30, muy fuera de la tolerancia.
+        assertEquals(120, MatchSession.respawnTicks(vivo), 1,
+                "tras 1 s deben quedar ~4 s = ~120 ticks");
     }
 
     /** Evento del mundo sin mensaje de protocolo (no existe en el core todavía). */

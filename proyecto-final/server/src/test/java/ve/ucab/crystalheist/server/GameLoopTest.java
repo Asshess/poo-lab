@@ -27,7 +27,7 @@ class GameLoopTest {
         WorldMap map = TestMaps.vault01();
         World world = new World(map, new Random(seed));
         for (int i = 1; i <= 3; i++) {
-            world.addHero(HeroFactory.create(i, "j" + i, HeroClass.SHOOTER, map.spawnCenter(i)));
+            world.addHero(HeroFactory.create(i, "j" + i, HeroClass.SHOOTER, map.spawnCenter(i)), i);
         }
         return world;
     }
@@ -42,9 +42,9 @@ class GameLoopTest {
     void mismaSemillaYMismaSecuenciaDeIntencionesDanMundosIdenticos() throws Exception {
         WorldMap map = MapLoader.loadVault01();
         World mundo1 = new World(map, new Random(42L));
-        mundo1.addHero(HeroFactory.create(1, "A", HeroClass.SHOOTER, map.spawnCenter(1)));
+        mundo1.addHero(HeroFactory.create(1, "A", HeroClass.SHOOTER, map.spawnCenter(1)), 1);
         World mundo2 = new World(map, new Random(42L));
-        mundo2.addHero(HeroFactory.create(1, "A", HeroClass.SHOOTER, map.spawnCenter(1)));
+        mundo2.addHero(HeroFactory.create(1, "A", HeroClass.SHOOTER, map.spawnCenter(1)), 1);
         MatchSession sesion1 = session(mundo1);
         MatchSession sesion2 = session(mundo2);
         GameLoop loop1 = new GameLoop(sesion1);
