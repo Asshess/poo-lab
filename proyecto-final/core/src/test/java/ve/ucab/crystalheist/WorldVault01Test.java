@@ -102,8 +102,14 @@ class WorldVault01Test {
                     "el héroe " + hero.name() + " no se movió de su spawn en 20 s");
         }
         assertEquals(600, world.tickCount(), "el reloj de ticks debe contar cada tick");
-        assertTrue(world.drainEvents().isEmpty(),
-                "sin combate ni habilidades en F1-fase-1 no debe haber eventos");
+        // En F3 el Núcleo de Energía genera cristales (RF-10): sin combate ni
+        // habilidades, los únicos eventos posibles son de cristales.
+        for (ve.ucab.crystalheist.event.GameEvent evento : world.drainEvents()) {
+            assertTrue(evento instanceof ve.ucab.crystalheist.event.CrystalSpawned
+                            || evento instanceof ve.ucab.crystalheist.event.CrystalPicked,
+                    "sin combate ni habilidades solo pueden haber eventos de cristales, apareció: "
+                            + evento.getClass().getSimpleName());
+        }
     }
 
     /**

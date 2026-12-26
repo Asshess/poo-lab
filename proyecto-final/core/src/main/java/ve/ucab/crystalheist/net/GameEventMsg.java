@@ -49,6 +49,22 @@ public record GameEventMsg(EventKind kind, int heroId, int damage,
         return new GameEventMsg(EventKind.WALL_REJECTED, heroId, 0, null, col, row);
     }
 
+    /**
+     * {@code CrystalSpawned} → evento de red. No lleva payload: la posición
+     * del cristal viaja en el {@code Snapshot}; este evento solo dispara el
+     * efecto de aparición.
+     */
+    public static GameEventMsg crystalSpawned() {
+        return new GameEventMsg(EventKind.CRYSTAL_SPAWNED, 0, 0, null, 0, 0);
+    }
+
+    /**
+     * {@code CrystalPicked} → evento de red: {@code heroId} es quien recogió.
+     */
+    public static GameEventMsg crystalPicked(int heroId) {
+        return new GameEventMsg(EventKind.CRYSTAL_PICKED, heroId, 0, null, 0, 0);
+    }
+
     @Override
     public MessageType type() {
         return MessageType.GAME_EVENT;

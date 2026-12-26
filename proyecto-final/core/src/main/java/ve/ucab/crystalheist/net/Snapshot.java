@@ -8,19 +8,24 @@ import ve.ucab.crystalheist.model.Direction;
  * Estado absoluto del mundo, enviado a 20 Hz (doc 04 §4: posiciones
  * absolutas, no deltas, para tolerar pérdidas de estado).
  *
- * <p>Las posiciones viajan en <b>décimas de casilla</b> ({@code short});
- * en F2 no hay cristales, guardias ni bonus (llegan en F3).</p>
+ * <p>Las posiciones viajan en <b>décimas de casilla</b> ({@code short}).
+ * Desde F3 el snapshot lleva además los cristales ({@code crystals[]}) y,
+ * por héroe, los cristales que carga ({@code carried}); guardias y bonus se
+ * añaden en las fases 3 y 4.</p>
  *
  * @param tick número de tick del servidor
  * @param heroes héroes del mundo
  * @param projectiles proyectiles en vuelo
+ * @param crystals cristales del mundo (sueltos y llevados)
  */
 public record Snapshot(long tick, List<SnapshotHero> heroes,
-                       List<SnapshotProjectile> projectiles) implements Message {
+                       List<SnapshotProjectile> projectiles,
+                       List<SnapshotCrystal> crystals) implements Message {
 
     public Snapshot {
         heroes = List.copyOf(heroes);
         projectiles = List.copyOf(projectiles);
+        crystals = List.copyOf(crystals);
     }
 
     @Override
@@ -38,9 +43,11 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
      * @param alive si tiene vida
      * @param state activo / dormido (desconectado) / muerto
      * @param heroClass clase del héroe
+     * @param carried cristales en el inventario (F3 fase 1: peso y brillo)
      */
     public record SnapshotHero(int id, short xTenths, short yTenths, short hp,
-                               boolean alive, HeroState state, HeroClass heroClass) {
+                               boolean alive, HeroState state, HeroClass heroClass,
+                               int carried) {
 
         public SnapshotHero {
             if (state == null) {
@@ -68,5 +75,17 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
                 throw new NullPointerException("direction no puede ser null");
             }
         }
+    }
+
+    /**
+     * Un cristal dentro del snapshot (F3 fase 1).
+     *
+     * @param id id del cristal
+     * @param xTenths posición X en décimas de casilla (la del portador si lo
+     *                lleva: el servidor los hace seguir)
+     * @param yTenths posición Y en décimas de casilla
+     * @param carrierId id del héroe que lo lleva, o -1 si está suelto
+     */
+    public record SnapshotCrystal(int id, short xTenths, short yTenths, int carrierId) {
     }
 }

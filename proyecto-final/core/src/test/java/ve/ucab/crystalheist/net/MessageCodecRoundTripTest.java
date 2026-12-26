@@ -157,13 +157,15 @@ class MessageCodecRoundTripTest {
     @Test
     void snapshotIdaYVuelta() throws Exception {
         Message original = new Snapshot(1234L,
-                List.of(new Snapshot.SnapshotHero(0, (short) 310, (short) 190, (short) 90, true, HeroState.ACTIVE, HeroClass.SHOOTER),
-                        new Snapshot.SnapshotHero(1, (short) 100, (short) 200, (short) 0, false, HeroState.DORMANT, HeroClass.TANK),
-                        new Snapshot.SnapshotHero(2, (short) 50, (short) 50, (short) 77, true, HeroState.DEAD, HeroClass.SABOTEUR)),
+                List.of(new Snapshot.SnapshotHero(0, (short) 310, (short) 190, (short) 90, true, HeroState.ACTIVE, HeroClass.SHOOTER, 3),
+                        new Snapshot.SnapshotHero(1, (short) 100, (short) 200, (short) 0, false, HeroState.DORMANT, HeroClass.TANK, 0),
+                        new Snapshot.SnapshotHero(2, (short) 50, (short) 50, (short) 77, true, HeroState.DEAD, HeroClass.SABOTEUR, 10)),
                 List.of(new Snapshot.SnapshotProjectile(1, (short) 320, (short) 191, Direction.EAST),
-                        new Snapshot.SnapshotProjectile(2, (short) 100, (short) 100, Direction.SOUTH)));
+                        new Snapshot.SnapshotProjectile(2, (short) 100, (short) 100, Direction.SOUTH)),
+                List.of(new Snapshot.SnapshotCrystal(7, (short) 155, (short) 260, -1),
+                        new Snapshot.SnapshotCrystal(8, (short) 310, (short) 190, 0)));
         roundTrip(original);
-        roundTrip(new Snapshot(0L, List.of(), List.of()));
+        roundTrip(new Snapshot(0L, List.of(), List.of(), List.of()));
     }
 
     @Test
@@ -172,6 +174,8 @@ class MessageCodecRoundTripTest {
         roundTrip(GameEventMsg.abilityUsed(1, AbilityType.TANK_SHIELD));
         roundTrip(GameEventMsg.blockDestroyed(3, 4));
         roundTrip(GameEventMsg.wallRejected(2, 5, 6));
+        roundTrip(GameEventMsg.crystalSpawned());
+        roundTrip(GameEventMsg.crystalPicked(4));
     }
 
     @Test

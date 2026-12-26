@@ -4,6 +4,8 @@ import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.ability.Cooldown;
 import ve.ucab.crystalheist.ability.SpecialAbility;
 import ve.ucab.crystalheist.event.AbilityUsed;
+import ve.ucab.crystalheist.item.Crystal;
+import ve.ucab.crystalheist.item.Inventory;
 import ve.ucab.crystalheist.model.Character;
 import ve.ucab.crystalheist.model.Rect;
 import ve.ucab.crystalheist.model.Vec2;
@@ -27,6 +29,7 @@ public abstract class Hero extends Character {
     private final SpecialAbility ability;
     private final Cooldown attackCooldown;
     private final Cooldown abilityCooldown;
+    private final Inventory<Crystal> inventory = new Inventory<>();
     private Vec2 moveIntent = Vec2.ZERO;
     private Vec2 facing = new Vec2(1f, 0f);
     private float chargeSecondsLeft;
@@ -79,6 +82,39 @@ public abstract class Hero extends Character {
         if (direction.length() > 0f) {
             facing = direction.normalized();
         }
+    }
+
+    /**
+     * Recoge un cristal al inventario (RF-11): lo llama el {@link World} al
+     * resolver la colisión de recogida. La cantidad portée pesa (reduce la
+     * velocidad) y brilla (aumenta el radio de detección de los guardias).
+     *
+     * @param crystal el cristal recogido
+     */
+    public void pickUp(Crystal crystal) {
+        inventory.add(crystal);
+    }
+
+    /** @return cristales en el inventario. */
+    public int crystalCount() {
+        return inventory.count();
+    }
+
+    /**
+     * Radio de brillo del héroe (RF-13): {@code 1.5 + 0.35 * n} casillas;
+     * crece con el botín y lo delata. Los guardias lo usarán para detectar
+     * (fase 3) y el cliente lo dibuja como halo.
+     */
+    public float glowRadius() {
+        return GameConfig.glowRadius(crystalCount());
+    }
+
+    /**
+     * Radio de detección de los guardias (RF-13, {@code 01} §4.3):
+     * {@code 4.0 + 0.5 * n} casillas.
+     */
+    public float detectRadius() {
+        return GameConfig.detectRadius(crystalCount());
     }
 
     /**
@@ -174,7 +210,10 @@ public abstract class Hero extends Character {
             setVelocity(Vec2.ZERO);
             return;
         }
-        float speed = baseSpeed() * speedMultiplier();
+        // RF-12: el botín pesa — la velocidad base se divide por
+        // (1 + 0.15 * cristales), fórmula de 01 §4.3 en GameConfig.
+        float speed = GameConfig.effectiveSpeed(baseSpeed(), crystalCount())
+                * speedMultiplier();
         Vec2 step = direction.normalized().times(speed * dt);
         setPosition(world.resolveMovement(position(), step));
         setVelocity(direction.normalized().times(speed));

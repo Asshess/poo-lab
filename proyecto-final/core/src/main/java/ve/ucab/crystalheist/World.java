@@ -7,9 +7,13 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.CrystalPicked;
+import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.hero.Hero;
+import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.ArtificialWall;
+import ve.ucab.crystalheist.map.EnergyCore;
 import ve.ucab.crystalheist.map.FloorTile;
 import ve.ucab.crystalheist.map.Tile;
 import ve.ucab.crystalheist.map.WorldMap;
@@ -20,8 +24,8 @@ import ve.ucab.crystalheist.rules.GameConfig;
 
 /**
  * El mundo de la partida: agregado que contiene la retícula de tiles (copia
- * mutable del {@link WorldMap} cargado), los héroes y el reloj de ticks
- * (doc 02, sección 8).
+ * mutable del {@link WorldMap} cargado), los héroes, los cristales, el
+ * {@link EnergyCore} y el reloj de ticks (doc 02, sección 8).
  *
  * <p>Un solo hilo toca el {@code World} a la vez: en F1 es la
  * {@code LocalSession} del cliente (modo solo) y en F2 será el hilo de la
@@ -43,9 +47,13 @@ public final class World {
     private final Random random;
     private final List<GameEvent> pendingEvents = new ArrayList<>();
     private final List<Projectile> projectiles = new ArrayList<>();
+    private final List<Crystal> crystals = new ArrayList<>();
+    /** El Núcleo de Energía (RF-10); {@code null} si el mapa no tiene casilla de Núcleo. */
+    private final EnergyCore energyCore;
     private long tickCount;
     private float timeSeconds;
     private int nextProjectileId = 1;
+    private int nextCrystalId = 1;
 
     /**
      * @param map mapa cargado (el {@code World} copia su retícula y la hace
@@ -60,6 +68,7 @@ public final class World {
         this.grid = map.grid();
         this.heroes = new ArrayList<>();
         this.random = random;
+        this.energyCore = map.core() == null ? null : new EnergyCore(map.core());
     }
 
     /** @return el mapa de origen (metadatos: Núcleo, spawns, zonas). */
@@ -102,12 +111,21 @@ public final class World {
      * @throws IllegalArgumentException si no existe
      */
     public Hero hero(int id) {
+        Hero found = findHero(id);
+        if (found == null) {
+            throw new IllegalArgumentException("no hay héroe con el id " + id);
+        }
+        return found;
+    }
+
+    /** @return el héroe con ese id, o {@code null} si no existe. */
+    private Hero findHero(int heroId) {
         for (Hero hero : heroes) {
-            if (hero.id() == id) {
+            if (hero.id() == heroId) {
                 return hero;
             }
         }
-        throw new IllegalArgumentException("no hay héroe con el id " + id);
+        return null;
     }
 
     /**
@@ -136,8 +154,8 @@ public final class World {
 
     /**
      * Avanza la simulación un tick (doc 02 §8, orden fijo: héroes y sus
-     * temporizadores, luego proyectiles; guardias, trampas, recolección y
-     * victoria se añaden en las siguientes fases manteniendo el orden).
+     * temporizadores, proyectiles, cristales —recogida y Núcleo—; guardias,
+     * trampas y victoria se añaden en las fases de F3 manteniendo el orden).
      *
      * @param dt duración del tick en segundos
      */
@@ -151,6 +169,10 @@ public final class World {
             projectile.update(dt, this);
         }
         projectiles.removeIf(p -> !p.isAlive());
+        updateCrystals();
+        if (energyCore != null) {
+            energyCore.tick(dt, this);
+        }
         tickCount++;
     }
 
@@ -202,6 +224,71 @@ public final class World {
     /** @return los proyectiles en vuelo (solo lectura). */
     public List<Projectile> projectiles() {
         return List.copyOf(projectiles);
+    }
+
+    /**
+     * Crea un cristal suelto en la posición dada, lo registra y emite
+     * {@link CrystalSpawned} (lo usa el {@link EnergyCore} al vencer su
+     * periodo; el derrame por muerte lo reutilizará la fase 2).
+     *
+     * @param position posición de nacimiento en casillas flotantes
+     * @return el cristal creado
+     */
+    public Crystal spawnCrystal(Vec2 position) {
+        Crystal crystal = new Crystal(nextCrystalId++, position);
+        crystals.add(crystal);
+        emitEvent(new CrystalSpawned(crystal.id()));
+        return crystal;
+    }
+
+    /** @return los cristales de la partida (sueltos y llevados), en orden de creación. */
+    public List<Crystal> crystals() {
+        return List.copyOf(crystals);
+    }
+
+    /** @return cuántos cristales sueltos hay en el mapa (tope del Núcleo, RF-10). */
+    public int looseCrystalCount() {
+        int count = 0;
+        for (Crystal crystal : crystals) {
+            if (crystal.isLoose()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Paso 6 del tick (doc 02 §8): los cristales que lleva un héroe siguen
+     * su posición —y se sueltan si el portador ya no está— y los cristales
+     * sueltos se recogen por colisión punto-vs-AABB con el héroe (RF-11).
+     * El orden es el de la lista (determinista, regla de oro 4).
+     */
+    private void updateCrystals() {
+        for (Crystal crystal : crystals) {
+            if (crystal.carrierId() == Crystal.LOOSE) {
+                continue;
+            }
+            Hero carrier = findHero(crystal.carrierId());
+            if (carrier == null) {
+                crystal.release(); // el portador se fue: queda suelto en el sitio
+                continue;
+            }
+            crystal.setPosition(carrier.position());
+        }
+        for (Crystal crystal : crystals) {
+            if (!crystal.isLoose()) {
+                continue;
+            }
+            for (Hero hero : heroes) {
+                if (hero.isAlive()
+                        && hero.bounds().contains(crystal.position().x(), crystal.position().y())) {
+                    crystal.assignTo(hero.id());
+                    hero.pickUp(crystal);
+                    emitEvent(new CrystalPicked(crystal.id(), hero.id()));
+                    break;
+                }
+            }
+        }
     }
 
     /**

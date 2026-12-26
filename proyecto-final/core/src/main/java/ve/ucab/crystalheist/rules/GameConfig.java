@@ -30,6 +30,13 @@ public final class GameConfig {
     public static final float DETECT_PER_CRYSTAL = 0.5f;
     public static final float CRYSTAL_SPAWN_SECONDS = 6f;
     public static final int MAX_LOOSE_CRYSTALS = 8;
+    /**
+     * Dispersión (en casillas) de los cristales al nacer del Núcleo: la
+     * posición es el centro de la casilla ± la mitad de este valor, para que
+     * los cristales apilados se distingan (determinista con la semilla
+     * inyectada).
+     */
+    public static final float CRYSTAL_SPAWN_SCATTER = 0.7f;
 
     // Respawn y bonus
     public static final float RESPAWN_SECONDS = 5f;

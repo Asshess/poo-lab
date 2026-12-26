@@ -19,9 +19,11 @@ public final class Protocol {
      * Versión del protocolo (decisiones.md): 1 en F2; 2 en la fase 4 al
      * añadir {@code seed} a {@code RoomUpdate} (el lobby muestra la semilla);
      * 3 en la fase 5 al añadir {@code SERVIDOR_CERRADO} a {@code ErrorCode}
-     * (el anfitrión LAN avisa a los demás al cerrar la partida).
+     * (el anfitrión LAN avisa a los demás al cerrar la partida); 4 en la fase 1
+     * de F3 al añadir {@code crystals[]} y {@code carried} al {@code Snapshot}
+     * (los cristales y el inventario viajan en el snapshot).
      */
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
 
     /** Límite de tamaño por mensaje (64 KB, doc 04 §4). */
     public static final int MAX_MESSAGE_BYTES = 64 * 1024;

@@ -184,6 +184,7 @@ public final class MessageCodec {
             d.writeBoolean(h.alive());
             d.writeByte(h.state().ordinal());
             d.writeByte(h.heroClass().ordinal());
+            d.writeInt(h.carried());
         }
         d.writeByte(s.projectiles().size());
         for (Snapshot.SnapshotProjectile p : s.projectiles()) {
@@ -191,6 +192,13 @@ public final class MessageCodec {
             d.writeShort(p.xTenths());
             d.writeShort(p.yTenths());
             d.writeByte(p.direction().ordinal());
+        }
+        d.writeByte(s.crystals().size());
+        for (Snapshot.SnapshotCrystal c : s.crystals()) {
+            d.writeInt(c.id());
+            d.writeShort(c.xTenths());
+            d.writeShort(c.yTenths());
+            d.writeInt(c.carrierId());
         }
     }
 
@@ -214,6 +222,10 @@ public final class MessageCodec {
                 d.writeShort(e.col());
                 d.writeShort(e.row());
             }
+            case CRYSTAL_SPAWNED -> {
+                // sin payload: la posición del cristal viaja en el Snapshot
+            }
+            case CRYSTAL_PICKED -> d.writeInt(e.heroId());
         }
     }
 
@@ -354,7 +366,8 @@ public final class MessageCodec {
             boolean alive = d.readBoolean();
             HeroState state = enumAt(HeroState.class, d.readUnsignedByte(), "estado de héroe");
             HeroClass heroClass = enumAt(HeroClass.class, d.readUnsignedByte(), "clase");
-            heroes.add(new Snapshot.SnapshotHero(id, x, y, hp, alive, state, heroClass));
+            int carried = d.readInt();
+            heroes.add(new Snapshot.SnapshotHero(id, x, y, hp, alive, state, heroClass, carried));
         }
         int projectileCount = d.readUnsignedByte();
         List<Snapshot.SnapshotProjectile> projectiles = new ArrayList<>(projectileCount);
@@ -365,7 +378,16 @@ public final class MessageCodec {
             Direction direction = enumAt(Direction.class, d.readUnsignedByte(), "dirección");
             projectiles.add(new Snapshot.SnapshotProjectile(id, x, y, direction));
         }
-        return new Snapshot(tick, heroes, projectiles);
+        int crystalCount = d.readUnsignedByte();
+        List<Snapshot.SnapshotCrystal> crystals = new ArrayList<>(crystalCount);
+        for (int i = 0; i < crystalCount; i++) {
+            int id = d.readInt();
+            short x = d.readShort();
+            short y = d.readShort();
+            int carrierId = d.readInt();
+            crystals.add(new Snapshot.SnapshotCrystal(id, x, y, carrierId));
+        }
+        return new Snapshot(tick, heroes, projectiles, crystals);
     }
 
     private static GameEventMsg readGameEvent(DataInputStream d)
@@ -380,6 +402,8 @@ public final class MessageCodec {
                     GameEventMsg.blockDestroyed(d.readUnsignedShort(), d.readUnsignedShort());
             case WALL_REJECTED -> GameEventMsg.wallRejected(d.readInt(),
                     d.readUnsignedShort(), d.readUnsignedShort());
+            case CRYSTAL_SPAWNED -> GameEventMsg.crystalSpawned();
+            case CRYSTAL_PICKED -> GameEventMsg.crystalPicked(d.readInt());
         };
     }
 
