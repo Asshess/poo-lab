@@ -16,6 +16,9 @@ bin/
 *.log
 dependency-reduced-pom.xml
 
+# Python (runbooks de verificación)
+__pycache__/
+
 # NetBeans
 nbproject/private/
 
