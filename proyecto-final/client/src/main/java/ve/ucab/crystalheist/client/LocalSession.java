@@ -66,7 +66,8 @@ public final class LocalSession {
         this.world = new World(map, new Random(seed));
         Vec2 spawn = map.spawnCenter(1);
         this.hero = HeroFactory.create(LOCAL_HERO_ID, playerName, heroClass, spawn);
-        this.world.addHero(hero);
+        // el modo solo juega el puesto 1: su spawn y su Zona de Escape (fase 2)
+        this.world.addHero(hero, 1);
     }
 
     /**

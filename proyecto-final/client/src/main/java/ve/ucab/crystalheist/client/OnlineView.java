@@ -673,7 +673,8 @@ public final class OnlineView {
             float lx = prediction.x() * tile - camX;
             float ly = worldH - prediction.y() * tile - camY;
             // halo de brillo del botín local (RF-13)
-            int carried = localCarried();
+            Snapshot.SnapshotHero local = localHero();
+            int carried = local == null ? 0 : local.carried();
             if (carried > 0) {
                 float glow = GameConfig.glowRadius(carried) * tile;
                 batch.setColor(GameView.Palette.GLOW.r, GameView.Palette.GLOW.g,
@@ -694,20 +695,21 @@ public final class OnlineView {
     }
 
     /**
-     * Cristales que lleva el héroe local según el snapshot más reciente
-     * (la predicción no los lleva; 100 ms de retardo es invisible aquí).
+     * El héroe local según el snapshot más reciente (la predicción no lleva
+     * cristales ni puntaje; 100 ms de retardo es invisible aquí), o
+     * {@code null} si aún no llegó ninguno.
      */
-    private int localCarried() {
+    private Snapshot.SnapshotHero localHero() {
         Snapshot latest = session.snapshotBuffer().latest();
         if (latest == null) {
-            return 0;
+            return null;
         }
         for (Snapshot.SnapshotHero h : latest.heroes()) {
             if (h.id() == session.localId()) {
-                return h.carried();
+                return h;
             }
         }
-        return 0;
+        return null;
     }
 
     /** HUD: nombre/clase, barra de vida (predicción) y ping. */
@@ -727,12 +729,27 @@ public final class OnlineView {
         batch.draw(whiteSprite, 8, hudY - 12, barW, 8);
         batch.setColor(hp > maxHp / 3f ? GameView.Palette.FLOOR_A : GameView.Palette.GUARD);
         batch.draw(whiteSprite, 8, hudY - 12, barW * hp / (float) maxHp, 8);
-        int carried = localCarried();
+        Snapshot.SnapshotHero local = localHero();
+        int carried = local == null ? 0 : local.carried();
         if (carried > 0) {
             // font.draw usa el color de la fuente (font.setColor), no el del
             // batch: con batch.setColor el texto salía del color de la clase.
             font.setColor(GameView.Palette.CRYSTAL);
             font.draw(batch, "Cristales: " + carried, 8, hudY - 26);
+        }
+        if (local != null && local.deposited() > 0) {
+            // WHITE y no ZONE: el teal de la zona (#2c4a5e) sobre el fondo
+            // oscuro del HUD era casi ilegible (lo descubrió el recorrido
+            // vivo: el contador ni el OCR lo leían). Un puntaje debe leerse.
+            font.setColor(GameView.Palette.WHITE);
+            font.draw(batch, "Depositados: " + local.deposited(), 8, hudY - 40);
+        }
+        if (local != null && local.state() == HeroState.DEAD && local.respawnTicks() > 0) {
+            // cuenta de respawn (RF-17): ticks → segundos redondeando hacia
+            // arriba para que el último segundo se vea como «1» y no como «0»
+            int seconds = (int) Math.ceil(local.respawnTicks() / (float) GameConfig.TICK_RATE);
+            font.setColor(GameView.Palette.GUARD);
+            font.draw(batch, "Respawn en " + seconds + " s", 8, hudY - 54);
         }
         long ping = session.pingMillis();
         font.setColor(ping >= 0 && ping > 150 ? GameView.Palette.GUARD : GameView.Palette.WALL_TOP);

@@ -72,7 +72,7 @@ class LaggySocketTest {
     private static Snapshot snapshot(long tick) {
         return new Snapshot(tick,
                 List.of(new Snapshot.SnapshotHero(1, (short) 10, (short) 20, (short) 100,
-                        true, HeroState.ACTIVE, HeroClass.SHOOTER, 0)),
+                        true, HeroState.ACTIVE, HeroClass.SHOOTER, 0, 0, 0)),
                 List.of(),
                 List.of());
     }

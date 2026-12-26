@@ -164,21 +164,29 @@ public final class SnapshotBuffer {
             Snapshot.SnapshotHero later, float ratio) {
         float x = base.xTenths() / 10f;
         float y = base.yTenths() / 10f;
-        if (later != null) {
+        // Si el estado cambió entre los dos snapshots (p. ej. DEAD→ACTIVE
+        // por un respawn, RF-17) la posición salta: no se interpola, sino
+        // que el héroe «deslizaría» a través del mapa entre la muerte y el
+        // spawn. Se usa la posición del snapshot base tal cual.
+        if (later != null && later.state() == base.state()) {
             x += (later.xTenths() / 10f - x) * ratio;
             y += (later.yTenths() / 10f - y) * ratio;
         }
         return new InterpolatedHero(base.id(), x, y, base.hp(), base.alive(),
-                base.state(), base.heroClass(), base.carried());
+                base.state(), base.heroClass(), base.carried(), base.deposited(),
+                base.respawnTicks());
     }
 
     /**
      * Héroe interpolado en unidades de casilla (X = columna, Y = fila).
      *
      * @param carried cristales que lleva (del snapshot base; no se interpola)
+     * @param deposited cristales depositados (del snapshot base; no se interpola)
+     * @param respawnTicks ticks de respawn si está muerto (del snapshot base)
      */
     public record InterpolatedHero(int id, float x, float y, int hp, boolean alive,
-            HeroState state, HeroClass heroClass, int carried) {
+            HeroState state, HeroClass heroClass, int carried, int deposited,
+            int respawnTicks) {
     }
 
     /** Proyectil interpolado en unidades de casilla. */

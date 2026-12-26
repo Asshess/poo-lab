@@ -347,8 +347,10 @@ public final class GameView implements ApplicationListener {
                     heroScreenY - camY - glow / 2f, glow, glow);
         }
         // héroe local: cuadrado de 0.6 celda con el color de su clase
+        // (translúcido mientras espera el respawn, RF-17)
         float heroSize = tile * 0.6f;
-        batch.setColor(claseColor(hero.heroClass()));
+        Color colorClase = claseColor(hero.heroClass());
+        batch.setColor(colorClase.r, colorClase.g, colorClase.b, hero.isDead() ? 0.4f : 1f);
         batch.draw(whiteSprite, heroScreenX - camX - heroSize / 2f, heroScreenY - camY - heroSize / 2f,
                 heroSize, heroSize);
         // escudo del Tanque: borde alrededor del héroe
@@ -384,6 +386,18 @@ public final class GameView implements ApplicationListener {
                 8 + barW + 8, hudY - 26);
         font.setColor(Palette.CRYSTAL);
         font.draw(batch, "Cristales: " + hero.crystalCount(), 8, hudY - 40);
+        // WHITE y no ZONE: el teal de la zona (#2c4a5e) sobre el fondo oscuro
+        // del HUD era casi ilegible (descubierto en el recorrido vivo de la
+        // fase 2 con OnlineView). Un puntaje debe leerse en ambos modos.
+        font.setColor(Palette.WHITE);
+        font.draw(batch, "Depositados: " + hero.depositedCount(), 8, hudY - 54);
+        if (hero.isDead()) {
+            // cuenta de respawn (RF-17): en solo no hay guardias todavía
+            // (fase 3), pero el mundo ya puede matar al héroe
+            int seconds = (int) Math.ceil(hero.respawnSecondsLeft());
+            font.setColor(Palette.GUARD);
+            font.draw(batch, "Respawn en " + seconds + " s", 8, hudY - 68);
+        }
 
         if (session.isPaused()) {
             renderPauseOverlay();

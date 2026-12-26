@@ -21,7 +21,7 @@ class SnapshotBufferTest {
         return new Snapshot(1L,
                 java.util.List.of(new Snapshot.SnapshotHero(1,
                         (short) xTenths, (short) yTenths, (short) 100,
-                        true, HeroState.ACTIVE, HeroClass.SHOOTER, 0)),
+                        true, HeroState.ACTIVE, HeroClass.SHOOTER, 0, 0, 0)),
                 java.util.List.of(),
                 java.util.List.of());
     }
@@ -72,6 +72,48 @@ class SnapshotBufferTest {
         SnapshotBuffer.InterpolatedHero despues = solo(buffer, 1300);
         assertEquals(20.0f, despues.x(), 0.001f,
                 "después de la última llegada: la última (sin extrapolar)");
+    }
+
+    private static Snapshot heroEstado(int xTenths, int yTenths, HeroState state,
+            int carried, int deposited, int respawnTicks) {
+        return new Snapshot(1L,
+                java.util.List.of(new Snapshot.SnapshotHero(1,
+                        (short) xTenths, (short) yTenths, (short) 100,
+                        state != HeroState.DEAD, state, HeroClass.SHOOTER,
+                        carried, deposited, respawnTicks)),
+                java.util.List.of(),
+                java.util.List.of());
+    }
+
+    // Un respawn es un teletransporte (muerto en el sitio de la muerte →
+    // vivo en el spawn): si se interpolara, el héroe «deslizaría» a través
+    // del mapa entre ambos. Caso que la viola: interpolación sin guarda.
+
+    @Test
+    void unRespawnNoInterpolaElSaltoDelMuertoAlSpawn() {
+        SnapshotBuffer buffer = new SnapshotBuffer();
+        buffer.add(heroEstado(100, 50, HeroState.DEAD, 0, 0, 150), 1000); // muerto en (10, 5)
+        buffer.add(heroEstado(20, 20, HeroState.ACTIVE, 0, 0, 0), 1100); // renace en (2, 2)
+        // t=1150 → dibujo en 1050: mitad entre las llegadas. Sin la guarda,
+        // x sería 10 + (2-10)*0.5 = 6 (deslizando); con la guarda, la posición
+        // base (la del snapshot muerto), sin interpolación.
+        SnapshotBuffer.InterpolatedHero h = solo(buffer, 1150);
+        assertEquals(10.0f, h.x(), 0.001f,
+                "un cambio de estado (respawn) no debe interpolar la posición");
+        assertEquals(HeroState.DEAD, h.state(), "a t=1050 aún no ha renacido");
+    }
+
+    // deposited y respawnTicks viajan en la muestra (F3 fase 2).
+
+    @Test
+    void depositedYRespawnTicksViajanEnLaMuestra() {
+        SnapshotBuffer buffer = new SnapshotBuffer();
+        buffer.add(heroEstado(50, 50, HeroState.DEAD, 3, 7, 150), 1000);
+        SnapshotBuffer.InterpolatedHero h = solo(buffer, 1200);
+        assertEquals(3, h.carried());
+        assertEquals(7, h.deposited(), "el puntaje depositado debe viajar en la muestra");
+        assertEquals(150, h.respawnTicks(), "los ticks de respawn deben viajar en la muestra");
+        assertEquals(HeroState.DEAD, h.state());
     }
 
     @Test
