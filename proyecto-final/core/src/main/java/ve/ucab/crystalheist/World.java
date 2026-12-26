@@ -3,13 +3,19 @@ package ve.ucab.crystalheist;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.CrystalDeposited;
+import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.GameEvent;
+import ve.ucab.crystalheist.event.HeroDied;
+import ve.ucab.crystalheist.event.HeroRespawned;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.ArtificialWall;
@@ -48,6 +54,12 @@ public final class World {
     private final List<GameEvent> pendingEvents = new ArrayList<>();
     private final List<Projectile> projectiles = new ArrayList<>();
     private final List<Crystal> crystals = new ArrayList<>();
+    /**
+     * Índice de jugador (1..3) de cada héroe: define su Spawn Point
+     * (respawn, RF-17) y su Zona de Escape (depósito, RF-11). Es el mismo
+     * índice que usa {@code MatchStart} para spawns y zonas.
+     */
+    private final Map<Integer, Integer> playerIndexByHero = new LinkedHashMap<>();
     /** El Núcleo de Energía (RF-10); {@code null} si el mapa no tiene casilla de Núcleo. */
     private final EnergyCore energyCore;
     private long tickCount;
@@ -87,17 +99,32 @@ public final class World {
     }
 
     /**
-     * Registra un héroe en la partida.
+     * Registra un héroe en la partida con su índice de jugador (1..3): el
+     * mismo que usa {@code MatchStart} para spawns y zonas. El índice
+     * define dónde renace (RF-17) y en qué Zona de Escape deposita (RF-11).
      *
-     * @throws IllegalArgumentException si ya existe un héroe con ese id
+     * @param hero        el héroe
+     * @param playerIndex índice de jugador (1..3)
+     * @throws IllegalArgumentException si ya existe un héroe con ese id o el
+     *                                  índice está fuera de 1..3
      */
-    public void addHero(Hero hero) {
+    public void addHero(Hero hero, int playerIndex) {
+        if (playerIndex < 1 || playerIndex > 3) {
+            throw new IllegalArgumentException(
+                    "el índice de jugador debe estar entre 1 y 3: " + playerIndex);
+        }
         for (Hero existing : heroes) {
             if (existing.id() == hero.id()) {
                 throw new IllegalArgumentException("ya existe un héroe con el id " + hero.id());
             }
         }
         heroes.add(hero);
+        playerIndexByHero.put(hero.id(), playerIndex);
+    }
+
+    /** @return el índice de jugador (1..3) del héroe, o {@code null} si no está registrado. */
+    public Integer playerIndexOf(int heroId) {
+        return playerIndexByHero.get(heroId);
     }
 
     /** @return la lista de héroes de la partida (orden de registro). */
@@ -140,6 +167,7 @@ public final class World {
     public void removeHero(int heroId) {
         Hero target = hero(heroId);
         heroes.remove(target);
+        playerIndexByHero.remove(heroId);
     }
 
     /**
@@ -154,8 +182,9 @@ public final class World {
 
     /**
      * Avanza la simulación un tick (doc 02 §8, orden fijo: héroes y sus
-     * temporizadores, proyectiles, cristales —recogida y Núcleo—; guardias,
-     * trampas y victoria se añaden en las fases de F3 manteniendo el orden).
+     * temporizadores, proyectiles, muerte/respawn, cristales —recogida y
+     * Núcleo—, depósito; guardias, trampas y victoria se añaden en las fases
+     * de F3 manteniendo el orden).
      *
      * @param dt duración del tick en segundos
      */
@@ -169,11 +198,113 @@ public final class World {
             projectile.update(dt, this);
         }
         projectiles.removeIf(p -> !p.isAlive());
+        updateHeroesLife();
         updateCrystals();
+        updateDeposits();
         if (energyCore != null) {
             energyCore.tick(dt, this);
         }
         tickCount++;
+    }
+
+    /**
+     * Paso de vida (fase 2 de F3, RF-14/17): procesa las muertes nuevas
+     * (HP llegó a 0: el inventario se derrama en el sitio y arranca la
+     * cuenta de respawn) y los respawn vencidos (vuelve al Spawn Point con
+     * HP completo e invulnerabilidad de spawn). El orden es el de registro
+     * de héroes (determinista, regla de oro 4).
+     */
+    private void updateHeroesLife() {
+        for (Hero hero : heroes) {
+            if (hero.isAlive()) {
+                continue;
+            }
+            if (!hero.isDead()) {
+                die(hero);
+            } else if (hero.respawnSecondsLeft() <= 0f) {
+                respawn(hero);
+            }
+        }
+    }
+
+    /**
+     * Procesa la muerte de un héroe (RF-14): emite {@link HeroDied}, vacía
+     * su inventario y derrama cada cristal <b>en el sitio de la muerte</b>
+     * (suelto y recogida por cualquiera; emite {@link CrystalDropped}).
+     *
+     * <p>El derrame va a la posición exacta de la muerte, sin dispersión:
+     * «en el sitio» literal del requisito, y una casilla adyacente puede
+     * ser muro (un cristal dispersado dentro de un muro sería irrecuperable
+     * y se perdería del juego).</p>
+     */
+    private void die(Hero hero) {
+        hero.beginDeath();
+        emitEvent(new HeroDied(hero.id()));
+        Vec2 deathSpot = hero.position();
+        for (Crystal crystal : hero.drainInventory()) {
+            crystal.release();
+            crystal.setPosition(deathSpot);
+            emitEvent(new CrystalDropped(crystal.id(), hero.id()));
+        }
+    }
+
+    /**
+     * Devuelve un héroe a su Spawn Point con HP completo e
+     * invulnerabilidad de spawn (RF-17) y emite {@link HeroRespawned}.
+     *
+     * <p>El mapa de una partida siempre tiene el spawn de cada jugador
+     * (la sala crea los héroes en {@code map.spawnCenter(i+1)}), así que
+     * {@code spawnCenter} no puede fallar aquí.</p>
+     */
+    private void respawn(Hero hero) {
+        Integer playerIndex = playerIndexByHero.get(hero.id());
+        hero.finishDeath();
+        hero.restore();
+        if (playerIndex != null) {
+            hero.setPosition(map.spawnCenter(playerIndex));
+        }
+        hero.setInvulnerable(GameConfig.SPAWN_INVULNERABLE_SECONDS);
+        emitEvent(new HeroRespawned(hero.id()));
+    }
+
+    /**
+     * Paso de depósito (fase 2 de F3, RF-11): un héroe vivo que pisa su
+     * propia Zona de Escape con cristales en el inventario los deposita
+     * todos de una vez —salen del mapa y suman a su puntaje
+     * {@code deposited}— y emite {@link CrystalDeposited}. Solo cuenta la
+     * zona del héroe (entrar a la de otro no deposita) y la casilla que se
+     * toma es la del centro del héroe.
+     */
+    private void updateDeposits() {
+        for (Hero hero : heroes) {
+            if (!hero.isAlive() || hero.crystalCount() == 0) {
+                continue;
+            }
+            Integer playerIndex = playerIndexByHero.get(hero.id());
+            if (playerIndex == null) {
+                continue;
+            }
+            int col = (int) Math.floor(hero.position().x());
+            int row = (int) Math.floor(hero.position().y());
+            boolean inOwnZone = false;
+            for (Vec2 cell : map.zoneCells(playerIndex)) {
+                if ((int) cell.x() == col && (int) cell.y() == row) {
+                    inOwnZone = true;
+                    break;
+                }
+            }
+            if (inOwnZone) {
+                deposit(hero);
+            }
+        }
+    }
+
+    /** Vacía el inventario del héroe: los cristales salen del mapa y suman al puntaje. */
+    private void deposit(Hero hero) {
+        List<Crystal> deposited = hero.drainInventory();
+        crystals.removeAll(deposited);
+        hero.addDeposited(deposited.size());
+        emitEvent(new CrystalDeposited(hero.id(), deposited.size()));
     }
 
     /**

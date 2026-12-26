@@ -17,7 +17,15 @@ public enum EventKind {
     /** Un cristal nació del Núcleo de Energía (F3 fase 1; la posición viaja en el snapshot). */
     CRYSTAL_SPAWNED,
     /** Un héroe recogió un cristal suelto (F3 fase 1). */
-    CRYSTAL_PICKED;
+    CRYSTAL_PICKED,
+    /** Un héroe murió: su inventario se derrama en el sitio (F3 fase 2, RF-14). */
+    HERO_DIED,
+    /** Un héroe renació en su Spawn Point con invulnerabilidad (F3 fase 2, RF-17). */
+    HERO_RESPAWNED,
+    /** Un cristal quedó suelto por el derrame de su portador muerto (F3 fase 2). */
+    CRYSTAL_DROPPED,
+    /** Un héroe depositó cristales en su Zona de Escape (F3 fase 2, RF-11). */
+    CRYSTAL_DEPOSITED;
 
     /**
      * Devuelve el tipo que corresponde a un byte de red.

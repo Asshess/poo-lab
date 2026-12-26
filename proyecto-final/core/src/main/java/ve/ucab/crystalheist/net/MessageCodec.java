@@ -185,6 +185,8 @@ public final class MessageCodec {
             d.writeByte(h.state().ordinal());
             d.writeByte(h.heroClass().ordinal());
             d.writeInt(h.carried());
+            d.writeInt(h.deposited());
+            d.writeInt(h.respawnTicks());
         }
         d.writeByte(s.projectiles().size());
         for (Snapshot.SnapshotProjectile p : s.projectiles()) {
@@ -226,6 +228,10 @@ public final class MessageCodec {
                 // sin payload: la posición del cristal viaja en el Snapshot
             }
             case CRYSTAL_PICKED -> d.writeInt(e.heroId());
+            case HERO_DIED -> d.writeInt(e.heroId());
+            case HERO_RESPAWNED -> d.writeInt(e.heroId());
+            case CRYSTAL_DROPPED -> d.writeInt(e.heroId());
+            case CRYSTAL_DEPOSITED -> d.writeInt(e.heroId());
         }
     }
 
@@ -367,7 +373,10 @@ public final class MessageCodec {
             HeroState state = enumAt(HeroState.class, d.readUnsignedByte(), "estado de héroe");
             HeroClass heroClass = enumAt(HeroClass.class, d.readUnsignedByte(), "clase");
             int carried = d.readInt();
-            heroes.add(new Snapshot.SnapshotHero(id, x, y, hp, alive, state, heroClass, carried));
+            int deposited = d.readInt();
+            int respawnTicks = d.readInt();
+            heroes.add(new Snapshot.SnapshotHero(id, x, y, hp, alive, state, heroClass,
+                    carried, deposited, respawnTicks));
         }
         int projectileCount = d.readUnsignedByte();
         List<Snapshot.SnapshotProjectile> projectiles = new ArrayList<>(projectileCount);
@@ -404,6 +413,10 @@ public final class MessageCodec {
                     d.readUnsignedShort(), d.readUnsignedShort());
             case CRYSTAL_SPAWNED -> GameEventMsg.crystalSpawned();
             case CRYSTAL_PICKED -> GameEventMsg.crystalPicked(d.readInt());
+            case HERO_DIED -> GameEventMsg.heroDied(d.readInt());
+            case HERO_RESPAWNED -> GameEventMsg.heroRespawned(d.readInt());
+            case CRYSTAL_DROPPED -> GameEventMsg.crystalDropped(d.readInt());
+            case CRYSTAL_DEPOSITED -> GameEventMsg.crystalDeposited(d.readInt());
         };
     }
 

@@ -1,5 +1,6 @@
 package ve.ucab.crystalheist.hero;
 
+import java.util.List;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.ability.Cooldown;
 import ve.ucab.crystalheist.ability.SpecialAbility;
@@ -33,6 +34,12 @@ public abstract class Hero extends Character {
     private Vec2 moveIntent = Vec2.ZERO;
     private Vec2 facing = new Vec2(1f, 0f);
     private float chargeSecondsLeft;
+    /** Segundos de respawn restantes (> 0 mientras el héroe espera renacer). */
+    private float respawnSecondsLeft;
+    /** true desde que el {@link World} procesó la muerte hasta el respawn. */
+    private boolean dead;
+    /** Cristales llevados a la Zona de Escape (puntaje, RF-11). */
+    private int depositedCount;
 
     protected Hero(int id, String name, HeroClass heroClass, Vec2 position,
             SpecialAbility ability) {
@@ -98,6 +105,62 @@ public abstract class Hero extends Character {
     /** @return cristales en el inventario. */
     public int crystalCount() {
         return inventory.count();
+    }
+
+    /**
+     * Vacía el inventario y devuelve lo que contenía, en orden de entrada
+     * (lo usan el derrame por muerte —RF-14— y el depósito en la Zona de
+     * Escape —RF-11—; el {@link World} reubica o retira cada cristal).
+     *
+     * @return los cristales que había, en orden
+     */
+    public List<Crystal> drainInventory() {
+        return inventory.drainAll();
+    }
+
+    /** @return cristales depositados en la Zona de Escape (puntaje, RF-11). */
+    public int depositedCount() {
+        return depositedCount;
+    }
+
+    /**
+     * Suma cristales al puntaje depositado (lo llama el {@link World} al
+     * resolver un depósito en la Zona de Escape).
+     *
+     * @param count cuántos cristales se depositaron
+     */
+    public void addDeposited(int count) {
+        this.depositedCount += count;
+    }
+
+    /** @return true si el héroe murió y espera el respawn (fase 2, RF-17). */
+    public boolean isDead() {
+        return dead;
+    }
+
+    /** @return segundos de respawn restantes (0 si está vivo o renació). */
+    public float respawnSecondsLeft() {
+        return respawnSecondsLeft;
+    }
+
+    /**
+     * Marca la muerte procesada: arranca la cuenta de respawn
+     * ({@link GameConfig#RESPAWN_SECONDS}). Lo llama el {@link World} una
+     * sola vez, en el tick en que el HP llegó a 0.
+     */
+    public void beginDeath() {
+        this.dead = true;
+        this.respawnSecondsLeft = GameConfig.RESPAWN_SECONDS;
+    }
+
+    /**
+     * Termina la espera de respawn (el {@link World} ya restauró el HP,
+     * reubicó al Spawn Point y otorgó la invulnerabilidad de spawn,
+     * {@link GameConfig#SPAWN_INVULNERABLE_SECONDS}).
+     */
+    public void finishDeath() {
+        this.dead = false;
+        this.respawnSecondsLeft = 0f;
     }
 
     /**
@@ -198,6 +261,9 @@ public abstract class Hero extends Character {
     public void tickTimers(float dt) {
         super.tickTimers(dt);
         chargeSecondsLeft = Math.max(0f, chargeSecondsLeft - dt);
+        if (dead) {
+            respawnSecondsLeft = Math.max(0f, respawnSecondsLeft - dt);
+        }
     }
 
     @Override

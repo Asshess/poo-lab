@@ -65,6 +65,37 @@ public record GameEventMsg(EventKind kind, int heroId, int damage,
         return new GameEventMsg(EventKind.CRYSTAL_PICKED, heroId, 0, null, 0, 0);
     }
 
+    /**
+     * {@code HeroDied} → evento de red (F3 fase 2): el derrame viaja en el
+     * {@code Snapshot} (los cristales reaparecen sueltos en el sitio).
+     */
+    public static GameEventMsg heroDied(int heroId) {
+        return new GameEventMsg(EventKind.HERO_DIED, heroId, 0, null, 0, 0);
+    }
+
+    /** {@code HeroRespawned} → evento de red (F3 fase 2). */
+    public static GameEventMsg heroRespawned(int heroId) {
+        return new GameEventMsg(EventKind.HERO_RESPAWNED, heroId, 0, null, 0, 0);
+    }
+
+    /**
+     * {@code CrystalDropped} → evento de red (F3 fase 2): {@code heroId} es
+     * el portador que murió; la posición del cristal derramado viaja en el
+     * {@code Snapshot}.
+     */
+    public static GameEventMsg crystalDropped(int heroId) {
+        return new GameEventMsg(EventKind.CRYSTAL_DROPPED, heroId, 0, null, 0, 0);
+    }
+
+    /**
+     * {@code CrystalDeposited} → evento de red (F3 fase 2): {@code heroId}
+     * es quien depositó. El número de cristales no viaja aquí: el cliente
+     * lo deduce del contador {@code deposited} del {@code Snapshot}.
+     */
+    public static GameEventMsg crystalDeposited(int heroId) {
+        return new GameEventMsg(EventKind.CRYSTAL_DEPOSITED, heroId, 0, null, 0, 0);
+    }
+
     @Override
     public MessageType type() {
         return MessageType.GAME_EVENT;

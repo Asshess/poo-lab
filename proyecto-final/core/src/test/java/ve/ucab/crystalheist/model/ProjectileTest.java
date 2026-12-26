@@ -51,7 +51,7 @@ class ProjectileTest {
                 """);
         Hero shooter = HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
                 new Vec2(1.5f, 1.5f));
-        world.addHero(shooter);
+        world.addHero(shooter, 1);
 
         // 0.5 s a 20 casillas/s = 10 casillas de vuelo: el muro (col 7)
         // quedaría varias veces por detrás del rango, pero el barrido lo
@@ -80,7 +80,7 @@ class ProjectileTest {
                 """);
         Hero shooter = HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
                 new Vec2(1.5f, 1.5f));
-        world.addHero(shooter);
+        world.addHero(shooter, 1);
         // El '+' del mapa tiene CRATE_HP (3); para probar N impactos
         // colocamos un bloque de 25 de HP en la misma celda.
         world.placeTile(6, 1, new DestructibleBlock(25));
@@ -124,7 +124,7 @@ class ProjectileTest {
                 """);
         Hero shooter = HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
                 new Vec2(1.5f, 1.5f));
-        world.addHero(shooter);
+        world.addHero(shooter, 1);
 
         world.shoot(1, new Vec2(1f, 0f));
         world.tick(0.5f);
@@ -147,7 +147,7 @@ class ProjectileTest {
                 """);
         Hero shooter = HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
                 new Vec2(1.5f, 1.5f));
-        world.addHero(shooter);
+        world.addHero(shooter, 1);
         // El cuarto bloque aguanta el golpe (40 > PIERCE_DAMAGE): el
         // proyectil debe detenerse en su cara y dejarlo en pie.
         world.placeTile(13, 1, new DestructibleBlock(40));
@@ -188,8 +188,8 @@ class ProjectileTest {
                 new Vec2(1.5f, 1.5f));
         Hero tank = HeroFactory.create(2, "Beto", HeroClass.TANK,
                 new Vec2(9.5f, 1.5f));
-        world.addHero(shooter);
-        world.addHero(tank);
+        world.addHero(shooter, 1);
+        world.addHero(tank, 2);
 
         int hpAntes = tank.hp();
         world.shoot(1, new Vec2(1f, 0f));
@@ -211,7 +211,7 @@ class ProjectileTest {
                 """);
         Hero shooter = HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
                 new Vec2(1.5f, 1.5f));
-        world.addHero(shooter);
+        world.addHero(shooter, 1);
         int hpAntes = shooter.hp();
 
         world.shoot(1, new Vec2(1f, 0f));
@@ -236,7 +236,7 @@ class ProjectileTest {
                 """);
         Hero shooter = HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
                 new Vec2(1.5f, 1.5f));
-        world.addHero(shooter);
+        world.addHero(shooter, 1);
 
         Projectile p = new Projectile(99, new Vec2(8f, 1.5f), new Vec2(-1f, 0f),
                 1, GameConfig.SHOOTER_PRIMARY_DAMAGE, 0);
@@ -264,7 +264,7 @@ class ProjectileTest {
                 """);
         Hero shooter = HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
                 new Vec2(1.5f, 4.5f));
-        world.addHero(shooter);
+        world.addHero(shooter, 1);
 
         Projectile p = new Projectile(99, new Vec2(2.5f, 4f), new Vec2(0f, -1f),
                 1, GameConfig.SHOOTER_PRIMARY_DAMAGE, 0);
@@ -284,7 +284,7 @@ class ProjectileTest {
                 ############
                 """);
         world.addHero(HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
-                new Vec2(1.5f, 1.5f)));
+                new Vec2(1.5f, 1.5f)), 1);
 
         assertTrue(world.shoot(1, new Vec2(1f, 0f)));
         assertFalse(world.shoot(1, new Vec2(1f, 0f)),

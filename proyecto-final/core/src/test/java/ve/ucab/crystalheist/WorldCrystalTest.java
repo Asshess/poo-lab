@@ -46,7 +46,7 @@ class WorldCrystalTest {
     void prepararMundo() throws Exception {
         world = new World(MapLoader.load(new StringReader(MAPA_ABIERTO)), new Random(42));
         hero = HeroFactory.create(1, "Ana", HeroClass.SHOOTER, new Vec2(1.5f, 1.5f));
-        world.addHero(hero);
+        world.addHero(hero, 1);
     }
 
     // RF-11: un cristal suelto que el héroe pisa se recoge (caso que la viola:
@@ -98,7 +98,7 @@ class WorldCrystalTest {
 
         Vec2 origenLigero = new Vec2(1.5f, 1.5f);
         Hero ligero = HeroFactory.create(2, "Beto", HeroClass.SHOOTER, origenLigero);
-        world.addHero(ligero);
+        world.addHero(ligero, 2);
         world.setMoveIntent(1, new Vec2(1, 0));
         world.setMoveIntent(2, new Vec2(1, 0));
         for (int i = 0; i < 20; i++) {

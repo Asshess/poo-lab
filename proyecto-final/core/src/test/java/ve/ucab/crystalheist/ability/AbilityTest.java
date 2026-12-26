@@ -81,7 +81,7 @@ class AbilityTest {
     void elTiradorRespetaElCooldownDeSuHabilidad() {
         World world = worldCon(MAPA_ABIERTO);
         Hero hero = HeroFactory.create(1, "Ana", HeroClass.SHOOTER, new Vec2(3.5f, 2.5f));
-        world.addHero(hero);
+        world.addHero(hero, 1);
 
         assertTrue(world.activateAbility(1), "con el cooldown vencido debe activarse");
         assertTrue(tieneEvento(world.drainEvents(), AbilityUsed.class));
@@ -100,7 +100,7 @@ class AbilityTest {
     void elTanqueRespetaElCooldownDeSuHabilidad() {
         World world = worldCon(MAPA_ABIERTO);
         Hero hero = HeroFactory.create(1, "Beto", HeroClass.TANK, new Vec2(3.5f, 3.5f));
-        world.addHero(hero);
+        world.addHero(hero, 1);
 
         assertTrue(world.activateAbility(1));
         world.drainEvents();
@@ -121,7 +121,7 @@ class AbilityTest {
         // Mira hacia el estrechamiento (8,4): ahí su muro se rechaza.
         Saboteur sab = new Saboteur(1, "Carmen", new Vec2(9.5f, 4.5f));
         sab.setMoveIntent(new Vec2(-1f, 0f));
-        world.addHero(sab);
+        world.addHero(sab, 1);
 
         assertFalse(world.activateAbility(1), "el muro en (8,4) desconecta spawns");
         List<GameEvent> eventos = world.drainEvents();
@@ -148,7 +148,7 @@ class AbilityTest {
         World world = worldCon(MAPA_ESTRECHO);
         Saboteur sab = new Saboteur(1, "Carmen", new Vec2(9.5f, 4.5f));
         sab.setMoveIntent(new Vec2(-1f, 0f)); // objetivo (8,4): la única puerta
-        world.addHero(sab);
+        world.addHero(sab, 1);
 
         assertFalse(world.activateAbility(1));
         List<GameEvent> eventos = world.drainEvents();
@@ -166,7 +166,7 @@ class AbilityTest {
         World world = worldCon(MAPA_ESTRECHO);
         Saboteur sab = new Saboteur(1, "Carmen", new Vec2(2.5f, 5.5f));
         sab.setMoveIntent(new Vec2(1f, 0f)); // objetivo (3,5): no corta ninguna ruta
-        world.addHero(sab);
+        world.addHero(sab, 1);
 
         assertTrue(world.activateAbility(1));
         List<GameEvent> eventos = world.drainEvents();
@@ -187,7 +187,7 @@ class AbilityTest {
 
         Saboteur sab = new Saboteur(1, "Carmen", new Vec2(2.5f, 5.5f));
         sab.setMoveIntent(new Vec2(1f, 0f)); // objetivo (3,5): conctivo, pero ya no hay cupo
-        world.addHero(sab);
+        world.addHero(sab, 1);
 
         assertFalse(world.activateAbility(1),
                 "con " + GameConfig.MAX_ARTIFICIAL_WALLS + " muros activos no hay cupo");
@@ -203,7 +203,7 @@ class AbilityTest {
     void elEscudoDelTanqueAbsorbeDañoYExpira() {
         World world = worldCon(MAPA_ABIERTO);
         Tank tank = new Tank(1, "Beto", new Vec2(3.5f, 3.5f));
-        world.addHero(tank);
+        world.addHero(tank, 1);
 
         assertTrue(world.activateAbility(1));
         assertNotNull(tank.shield(), "la habilidad instala el escudo");
@@ -236,7 +236,7 @@ class AbilityTest {
                 ############
                 """);
         Tank tank = new Tank(1, "Beto", new Vec2(1.5f, 1.5f));
-        world.addHero(tank);
+        world.addHero(tank, 1);
 
         // Sin embestida, el bloque lo detiene.
         tank.setMoveIntent(new Vec2(1f, 0f));

@@ -10,8 +10,10 @@ import ve.ucab.crystalheist.model.Direction;
  *
  * <p>Las posiciones viajan en <b>décimas de casilla</b> ({@code short}).
  * Desde F3 el snapshot lleva además los cristales ({@code crystals[]}) y,
- * por héroe, los cristales que carga ({@code carried}); guardias y bonus se
- * añaden en las fases 3 y 4.</p>
+ * por héroe, los cristales que carga ({@code carried}), los depositados
+ * ({@code deposited}, fase 2) y los ticks de respawn si está muerto
+ * ({@code respawnTicks}, fase 2); guardias y bonus se añaden en las fases 3
+ * y 4.</p>
  *
  * @param tick número de tick del servidor
  * @param heroes héroes del mundo
@@ -44,10 +46,15 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
      * @param state activo / dormido (desconectado) / muerto
      * @param heroClass clase del héroe
      * @param carried cristales en el inventario (F3 fase 1: peso y brillo)
+     * @param deposited cristales llevados a su Zona de Escape (F3 fase 2:
+     *                  puntaje, RF-11)
+     * @param respawnTicks ticks de respawn restantes si el héroe está
+     *                     {@link HeroState#DEAD} (F3 fase 2, RF-17); 0 en
+     *                     cualquier otro estado
      */
     public record SnapshotHero(int id, short xTenths, short yTenths, short hp,
                                boolean alive, HeroState state, HeroClass heroClass,
-                               int carried) {
+                               int carried, int deposited, int respawnTicks) {
 
         public SnapshotHero {
             if (state == null) {

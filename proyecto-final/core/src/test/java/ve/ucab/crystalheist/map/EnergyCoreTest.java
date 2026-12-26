@@ -105,7 +105,7 @@ class EnergyCoreTest {
         // suelta el pendiente en el siguiente tick.
         Hero hero = HeroFactory.create(1, "Ana", HeroClass.SHOOTER,
                 world.crystals().get(0).position());
-        world.addHero(hero);
+        world.addHero(hero, 1);
         world.tick(DT);
         assertTrue(hero.crystalCount() >= 1,
                 "el héroe debe recoger al menos el cristal que pisa (del racimo disperso puede recoger varios)");

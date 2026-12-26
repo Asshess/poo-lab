@@ -55,7 +55,7 @@ class WorldVault01Test {
         for (int p = 1; p <= 3; p++) {
             Hero hero = HeroFactory.create(p, nombres[p - 1], clases[p - 1],
                     map.spawnCenter(p));
-            world.addHero(hero);
+            world.addHero(hero, p);
             Vec2 pos = hero.position();
             assertTrue(pos.x() >= 0.5f && pos.x() <= map.width() - 0.5f,
                     "el spawn de P" + p + " debe estar dentro del mapa: " + pos);
@@ -83,7 +83,7 @@ class WorldVault01Test {
         for (int p = 1; p <= 3; p++) {
             Hero hero = HeroFactory.create(p, nombres[p - 1], clases[p - 1],
                     world.map().spawnCenter(p));
-            world.addHero(hero);
+            world.addHero(hero, p);
             world.setMoveIntent(p, haciaElCentro[p - 1]);
         }
         Vec2[] iniciales = new Vec2[3];
@@ -126,7 +126,7 @@ class WorldVault01Test {
         for (int m = 0; m < 2; m++) {
             World world = new World(MapLoader.loadVault01(), new Random(2026));
             Hero hero = HeroFactory.create(1, "Ana", HeroClass.SHOOTER, spawn);
-            world.addHero(hero);
+            world.addHero(hero, 1);
             for (int i = 0; i < 300; i++) {
                 world.setMoveIntent(1, patron[i % 5]);
                 world.tick(DT);

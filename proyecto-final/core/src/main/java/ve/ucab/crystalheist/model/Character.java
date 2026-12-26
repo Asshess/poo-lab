@@ -11,6 +11,8 @@ public abstract class Character extends Entity {
     private final float baseSpeed;
     private int hp;
     private Shield shield;
+    /** Segundos de invulnerabilidad restantes (decrecen con el tick, reloj inyectado). */
+    private float invulnerableSecondsLeft;
 
     protected Character(int id, Vec2 position, int maxHp, float baseSpeed) {
         super(id, position);
@@ -45,7 +47,10 @@ public abstract class Character extends Entity {
     /**
      * Aplica daño al personaje (regla de oro 5: única puerta de entrada del
      * daño). Si hay un {@link Shield} activo, el escudo absorbe primero y el
-     * resto va al HP; el HP nunca baja de 0.
+     * resto va al HP; el HP nunca baja de 0. Un personaje
+     * {@link #isInvulnerable() invulnerable} ignora el daño por completo
+     * (RF-17: invulnerabilidad de spawn; fase 3: los 0,5 s posteriores a un
+     * golpe de guardia).
      *
      * @param damage puntos de daño (&ge; 0)
      * @return true si este daño mató al personaje
@@ -54,7 +59,7 @@ public abstract class Character extends Entity {
         if (damage < 0) {
             throw new IllegalArgumentException("el daño no puede ser negativo: " + damage);
         }
-        if (!isAlive()) {
+        if (!isAlive() || isInvulnerable()) {
             return false;
         }
         int pending = damage;
@@ -65,6 +70,31 @@ public abstract class Character extends Entity {
             hp = Math.max(0, hp - pending);
         }
         return hp == 0;
+    }
+
+    /** @return true si el personaje está invulnerable (ignora el daño). */
+    public boolean isInvulnerable() {
+        return invulnerableSecondsLeft > 0f;
+    }
+
+    /**
+     * Otorga invulnerabilidad durante {@code seconds} segundos (se suma a la
+     * restante, no la pisca hacia abajo). Lo usa el respawn del {@link ve.ucab.crystalheist.World}
+     * (RF-17) y, en la fase 3, el golpe de guardia.
+     *
+     * @param seconds duración en segundos (&ge; 0)
+     */
+    public void setInvulnerable(float seconds) {
+        this.invulnerableSecondsLeft = Math.max(invulnerableSecondsLeft, seconds);
+    }
+
+    /**
+     * Restaura el HP al máximo y quita el escudo activo (lo usa el respawn
+     * tras la muerte, RF-17).
+     */
+    public void restore() {
+        hp = maxHp;
+        shield = null;
     }
 
     /** @return el escudo activo, o {@code null} si no hay. */
@@ -81,8 +111,9 @@ public abstract class Character extends Entity {
     }
 
     /**
-     * Avanza los temporizadores del personaje un tick (escudo). Lo llama el
-     * {@code World} en el paso 2 de {@code tick} (doc 02 §8).
+     * Avanza los temporizadores del personaje un tick (escudo e
+     * invulnerabilidad). Lo llama el {@code World} en el paso 2 de
+     * {@code tick} (doc 02 §8).
      *
      * @param dt duración del tick en segundos
      */
@@ -93,5 +124,6 @@ public abstract class Character extends Entity {
                 shield = null;
             }
         }
+        invulnerableSecondsLeft = Math.max(0f, invulnerableSecondsLeft - dt);
     }
 }

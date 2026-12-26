@@ -60,7 +60,7 @@ class WorldTest {
         // Centro de la celda (1,1): una esquina de la retícula dejaría el
         // AABB del héroe sobre el muro de la columna 0.
         Hero hero = HeroFactory.create(1, "Ana", HeroClass.SHOOTER, new Vec2(1.5f, 1.5f));
-        world.addHero(hero);
+        world.addHero(hero, 1);
     }
 
     // Tarea 1.2: el héroe contra un muro no lo atraviesa (caso que la viola
@@ -105,7 +105,7 @@ class WorldTest {
     void laDiagonalNoEsMasRapidaQueElCardinal() throws Exception {
         World mundoCardinal = new World(MapLoader.load(new StringReader(MAPA_ABIERTO)), new Random(1));
         Hero cardinal = HeroFactory.create(1, "A", HeroClass.SHOOTER, new Vec2(1.5f, 1.5f));
-        mundoCardinal.addHero(cardinal);
+        mundoCardinal.addHero(cardinal, 1);
         mundoCardinal.setMoveIntent(1, new Vec2(1, 0));
         Vec2 origen = cardinal.position();
         for (int i = 0; i < 20; i++) {
@@ -115,7 +115,7 @@ class WorldTest {
 
         World mundoDiagonal = new World(MapLoader.load(new StringReader(MAPA_ABIERTO)), new Random(1));
         Hero diagonal = HeroFactory.create(1, "B", HeroClass.SHOOTER, new Vec2(1.5f, 1.5f));
-        mundoDiagonal.addHero(diagonal);
+        mundoDiagonal.addHero(diagonal, 1);
         mundoDiagonal.setMoveIntent(1, new Vec2(1, 1));
         for (int i = 0; i < 20; i++) {
             mundoDiagonal.tick(DT);
@@ -141,7 +141,7 @@ class WorldTest {
         for (int m = 0; m < 2; m++) {
             World mundo = new World(MapLoader.load(new StringReader(MAPA_ABIERTO)), new Random(42));
             Hero hero = HeroFactory.create(1, "Ana", HeroClass.SABOTEUR, spawn);
-            mundo.addHero(hero);
+            mundo.addHero(hero, 1);
             for (int i = 0; i < 300; i++) {
                 mundo.setMoveIntent(1, patron[i % 4]);
                 mundo.tick(DT);
@@ -204,7 +204,7 @@ class WorldTest {
 
     @Test
     void removeHeroRetiraElHeroYLaPartidaSigueCorriendo() {
-        world.addHero(HeroFactory.create(2, "Beto", HeroClass.TANK, new Vec2(2.5f, 3.5f)));
+        world.addHero(HeroFactory.create(2, "Beto", HeroClass.TANK, new Vec2(2.5f, 3.5f)), 2);
         world.setMoveIntent(1, new Vec2(1, 0));
         world.setMoveIntent(2, new Vec2(0, 1));
         world.removeHero(1);
