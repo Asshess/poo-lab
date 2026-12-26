@@ -1,0 +1,80 @@
+Dec 25 01:40:03 ashesvps systemd[1]: crystalheist.service: Main process exited, code=exited, status=1/FAILURE
+Dec 25 01:40:03 ashesvps systemd[1]: crystalheist.service: Failed with result 'exit-code'.
+Dec 25 01:40:06 ashesvps systemd[1]: crystalheist.service: Scheduled restart job, restart counter is at 26.
+Dec 25 01:40:06 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 01:40:06 ashesvps java[14229]: Error: Unable to access jarfile /opt/crystalheist/server.jar
+Dec 25 01:40:06 ashesvps systemd[1]: crystalheist.service: Main process exited, code=exited, status=1/FAILURE
+Dec 25 01:40:06 ashesvps systemd[1]: crystalheist.service: Failed with result 'exit-code'.
+Dec 25 01:40:09 ashesvps systemd[1]: crystalheist.service: Scheduled restart job, restart counter is at 27.
+Dec 25 01:40:09 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 01:40:09 ashesvps java[14233]: Error: Unable to access jarfile /opt/crystalheist/server.jar
+Dec 25 01:40:09 ashesvps systemd[1]: crystalheist.service: Main process exited, code=exited, status=1/FAILURE
+Dec 25 01:40:09 ashesvps systemd[1]: crystalheist.service: Failed with result 'exit-code'.
+Dec 25 01:40:12 ashesvps systemd[1]: crystalheist.service: Scheduled restart job, restart counter is at 28.
+Dec 25 01:40:12 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 01:40:12 ashesvps java[14253]: Error: Unable to access jarfile /opt/crystalheist/server.jar
+Dec 25 01:40:12 ashesvps systemd[1]: crystalheist.service: Main process exited, code=exited, status=1/FAILURE
+Dec 25 01:40:12 ashesvps systemd[1]: crystalheist.service: Failed with result 'exit-code'.
+Dec 25 01:40:16 ashesvps systemd[1]: crystalheist.service: Scheduled restart job, restart counter is at 29.
+Dec 25 01:40:16 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 01:40:16 ashesvps java[14289]: Error: Unable to access jarfile /opt/crystalheist/server.jar
+Dec 25 01:40:16 ashesvps systemd[1]: crystalheist.service: Main process exited, code=exited, status=1/FAILURE
+Dec 25 01:40:16 ashesvps systemd[1]: crystalheist.service: Failed with result 'exit-code'.
+Dec 25 01:40:19 ashesvps systemd[1]: crystalheist.service: Scheduled restart job, restart counter is at 30.
+Dec 25 01:40:19 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 01:40:19 ashesvps java[14293]: Error: Unable to access jarfile /opt/crystalheist/server.jar
+Dec 25 01:40:19 ashesvps systemd[1]: crystalheist.service: Main process exited, code=exited, status=1/FAILURE
+Dec 25 01:40:19 ashesvps systemd[1]: crystalheist.service: Failed with result 'exit-code'.
+Dec 25 01:40:22 ashesvps systemd[1]: crystalheist.service: Scheduled restart job, restart counter is at 31.
+Dec 25 01:40:22 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 01:40:22 ashesvps java[14333]: Error: Unable to access jarfile /opt/crystalheist/server.jar
+Dec 25 01:40:22 ashesvps systemd[1]: crystalheist.service: Main process exited, code=exited, status=1/FAILURE
+Dec 25 01:40:22 ashesvps systemd[1]: crystalheist.service: Failed with result 'exit-code'.
+Dec 25 01:40:25 ashesvps systemd[1]: crystalheist.service: Scheduled restart job, restart counter is at 32.
+Dec 25 01:40:25 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 01:40:25 ashesvps java[14337]: Error: Unable to access jarfile /opt/crystalheist/server.jar
+Dec 25 01:40:25 ashesvps systemd[1]: crystalheist.service: Main process exited, code=exited, status=1/FAILURE
+Dec 25 01:40:25 ashesvps systemd[1]: crystalheist.service: Failed with result 'exit-code'.
+Dec 25 01:40:29 ashesvps systemd[1]: crystalheist.service: Scheduled restart job, restart counter is at 33.
+Dec 25 01:40:29 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 01:40:29 ashesvps systemd[1]: Stopping crystalheist.service - Crystal Heist 2D game server...
+Dec 25 01:40:29 ashesvps systemd[1]: crystalheist.service: Deactivated successfully.
+Dec 25 01:40:29 ashesvps systemd[1]: Stopped crystalheist.service - Crystal Heist 2D game server.
+Dec 25 01:40:29 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 01:40:29 ashesvps java[14356]: Dec 25, 2026 1:40:29 AM ve.ucab.crystalheist.server.GameServer start
+Dec 25 01:40:29 ashesvps java[14356]: INFO: Crystal Heist escuchando en el puerto 5555 (código de sala: NZVU)
+Dec 25 01:40:29 ashesvps java[14356]: Dec 25, 2026 1:40:29 AM ve.ucab.crystalheist.server.ServerMain main
+Dec 25 01:40:29 ashesvps java[14356]: INFO: Listo para conexiones (Ctrl-C para detener)
+Dec 25 01:42:14 ashesvps java[14356]: Dec 25, 2026 1:42:14 AM ve.ucab.crystalheist.server.Room startMatch
+Dec 25 01:42:14 ashesvps java[14356]: INFO: sala NZVU: partida empezó con 3 jugadores (semilla 3880234737850017126, estilo LABERINTO)
+Dec 25 01:42:51 ashesvps java[14356]: Dec 25, 2026 1:42:51 AM ve.ucab.crystalheist.server.Room endMatch
+Dec 25 01:42:51 ashesvps java[14356]: INFO: sala NZVU: partida terminó, vuelve el lobby
+Dec 25 06:02:02 ashesvps systemd[1]: Stopping crystalheist.service - Crystal Heist 2D game server...
+Dec 25 06:02:04 ashesvps java[21002]: Dec 25, 2026 6:02:04 AM ve.ucab.crystalheist.server.GameServer start
+Dec 25 06:02:04 ashesvps java[21002]: INFO: Crystal Heist escuchando en el puerto 5555 (código de sala: WFEB)
+Dec 25 06:02:04 ashesvps java[21002]: Dec 25, 2026 6:02:04 AM ve.ucab.crystalheist.server.ServerMain main
+Dec 25 06:02:04 ashesvps java[21002]: INFO: Listo para conexiones (Ctrl-C para detener)
+Dec 25 06:36:25 ashesvps systemd[1]: Stopping crystalheist.service - Crystal Heist 2D game server...
+Dec 25 06:36:25 ashesvps systemd[1]: crystalheist.service: Main process exited, code=exited, status=143/n/a
+Dec 25 06:36:25 ashesvps systemd[1]: crystalheist.service: Failed with result 'exit-code'.
+Dec 25 06:36:25 ashesvps systemd[1]: Stopped crystalheist.service - Crystal Heist 2D game server.
+Dec 25 06:36:25 ashesvps systemd[1]: crystalheist.service: Consumed 15.480s CPU time over 34min 22.605s wall clock time, 26.8M memory peak.
+Dec 25 06:36:25 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 25 06:36:25 ashesvps java[21910]: Dec 25, 2026 6:36:25 AM ve.ucab.crystalheist.server.GameServer start
+Dec 25 06:36:25 ashesvps java[21910]: INFO: Crystal Heist escuchando en el puerto 5555 (código de sala: BWUX)
+Dec 25 06:36:25 ashesvps java[21910]: Dec 25, 2026 6:36:25 AM ve.ucab.crystalheist.server.ServerMain main
+Dec 25 06:36:25 ashesvps java[21910]: INFO: Listo para conexiones (Ctrl-C para detener)
+Dec 25 06:47:12 ashesvps java[21910]: Dec 25, 2026 6:47:12 AM ve.ucab.crystalheist.server.Room startMatch
+Dec 25 06:47:12 ashesvps java[21910]: INFO: sala BWUX: partida empezó con 3 jugadores (semilla 3566692783517656797, estilo LABERINTO)
+Dec 25 06:47:49 ashesvps java[21910]: Dec 25, 2026 6:47:49 AM ve.ucab.crystalheist.server.Room endMatch
+Dec 25 06:47:49 ashesvps java[21910]: INFO: sala BWUX: partida terminó, vuelve el lobby
+Dec 26 02:32:05 ashesvps systemd[1]: Stopping crystalheist.service - Crystal Heist 2D game server...
+Dec 26 02:32:05 ashesvps systemd[1]: crystalheist.service: Main process exited, code=exited, status=143/n/a
+Dec 26 02:32:05 ashesvps systemd[1]: crystalheist.service: Failed with result 'exit-code'.
+Dec 26 02:32:05 ashesvps systemd[1]: Stopped crystalheist.service - Crystal Heist 2D game server.
+Dec 26 02:32:05 ashesvps systemd[1]: crystalheist.service: Consumed 8min 36.004s CPU time over 19h 55min 39.542s wall clock time, 38.5M memory peak.
+Dec 26 02:32:05 ashesvps systemd[1]: Started crystalheist.service - Crystal Heist 2D game server.
+Dec 26 02:32:05 ashesvps java[34849]: Dec 26, 2026 2:32:05 AM ve.ucab.crystalheist.server.GameServer start
+Dec 26 02:32:05 ashesvps java[34849]: INFO: Crystal Heist escuchando en el puerto 5555 (código de sala: ECTU)
+Dec 26 02:32:05 ashesvps java[34849]: Dec 26, 2026 2:32:05 AM ve.ucab.crystalheist.server.ServerMain main
+Dec 26 02:32:05 ashesvps java[34849]: INFO: Listo para conexiones (Ctrl-C para detener)

@@ -111,8 +111,8 @@ de este escenario los HP quedan por encima de `maxHp/3`, así que el relleno no
 cambia de color y la medición es estable. Geometría validada contra capturas de
 fase 5 (barra llena = 160 px en las 3 ventanas).
 
-**VPS (verificado en fase 5, servicio fresco; re-ejecución en fase 6 bloqueada
-por un hallazgo — §4.3):**
+**VPS (verificado en fase 5, servicio fresco; re-chequeo el 26/12 tras reiniciar
+el servicio — §4.3, desenlace):**
 
 | Comprobación | Resultado (fase 5) |
 |---|---|
@@ -285,12 +285,25 @@ usuario `crystal` y necesitan sudo; el JRE headless no trae jstack).
 - **Arreglo inmediato (conocido):** `sudo systemctl restart crystalheist` (§3.5).
 - **No bloquea F2:** el DoD se cumple en localhost/loopback (§1.6) y el VPS ya
   quedó verificado en fase 5 con servicio fresco (sala BWUX, 99,46 %, ping 40 ms).
-- **Recomendación:** dejar anotado que re-ejecutar el chequeo del VPS exige
-  reiniciar el servicio antes (el `kill -9` deja fantasmas en Tailscale).
-  Opcional: tarea de backlog para que el servidor libere los fantasmas de
-  Tailscale sin reinicio (p. ej. un heartbeat de aplicación que el idle-timeout
-  sí capture). **Pregunta:** ¿lo dejamos anotado, o lo abrimos como tarea de
-  F3/backlog?
+- **Recomendación (anotada):** re-ejecutar el chequeo del VPS exige reiniciar el
+  servicio antes (el `kill -9` deja fantasmas en Tailscale). Opcional: tarea de
+  backlog para que el servidor libere los fantasmas sin reinicio (p. ej. un
+  heartbeat de aplicación que el idle-timeout sí capture).
+
+**Desenlace (26/12):** el usuario reinició el servicio (nuevo PID 34849) y la
+re-ejecución de `run-vpscheck.sh` **pasó**: sala nueva **ECTU** (semilla
+`1337667550616529213`, LABERINTO, `attempts=24`, sin respaldo — ya no la semilla
+fijada de fase 5), **partida empezó con 3 jugadores**, mapa verificado por pixel
+scan **932/934 = 99,79 %** (Ana 100 %, Luis/Sofi 99,7 %), movimiento Luis 1058 /
+Sofi 1091 px, HUD **PING 39 ms**, journal sin excepciones. **Confirma el
+diagnóstico:** la sala atascada era el efecto de los fantasmas de Tailscale y el
+reinicio la limpia. El único «fallo» del chequeo fue el **ping 19/20 (5 % de
+pérdida)**; un ping diagnóstico de 50 paquetes midió **49/50 (2 %)**, rtt avg
+38,7 ms: pérdida **intermitente del enlace Tailscale, no un bug del servidor**
+(la partida funcionó por ese mismo enlace). Evidencia fresca:
+`demo-f2-fase-5/capturas-vps-recheck-26-12/` (+ `README.md`); las capturas de
+fase 5 quedan intactas. El mecanismo exacto por el que el idle-timeout no libera
+los fantasmas sigue **SIN VERIFICAR** (§5).
 
 ---
 
@@ -299,12 +312,18 @@ usuario `crystal` y necesitan sudo; el JRE headless no trae jstack).
 - **LAN real entre dos laptops:** la prueba la hace el usuario después
   («lo hago después»). La LAN **embebida** (localhost, `EmbeddedServer`) sí
   está verificada (§1.6); falta el tramo físico entre dos máquinas.
-- **Mecanismo exacto de la sala atascada del VPS (§4.3):** se observó el
-  síntoma (semilla idéntica, ready ignorado) y se verificó que los caminos de
-  código son correctos en papel, pero no se pudo diagnosticar el estado en
-  runtime sin sudo/JDK en el VPS. **Re-ejecución del chequeo del VPS en fase 6:
-  bloqueada por este hallazgo**; la evidencia VPS vigente es la de fase 5
-  (BWUX, 99,46 %, ping 40 ms, servicio fresco).
+- **Mecanismo exacto de los fantasmas de Tailscale (§4.3):** se observó el
+  síntoma (semilla idéntica, ready ignorado), se verificó que los caminos de
+  código son correctos en papel y el reinicio del servicio **confirmó el
+  diagnóstico** (re-chequeo del 26/12 con sala nueva ECTU y partida completa —
+  §4.3 desenlace), pero el estado en runtime exacto (por qué el idle-timeout no
+  liberó los fantasmas) sigue sin diagnosticarse: haría falta `jstack`/logs del
+  proceso del VPS (usuario `crystal`, requiere sudo; el JRE headless no trae
+  jstack). Queda como tarea opcional de backlog.
+- **Pérdida intermitente de ping al VPS (Tailscale):** 19/20 (5 %) en el
+  chequeo y 49/50 (2 %) en el diagnóstico del 26/12 (rtt avg ~39 ms). Es
+  condición del enlace, no del servidor (la partida funcionó), pero el umbral
+  0 % del script la marca FALLA; en fase 5 fue 20/20. Anotado, no bloquea.
 - **Cobertura del cliente (39,4 %):** el resto es UI/render de libGDX (ventanas,
   `SpriteBatch`, input, audio) no testeable unitariamente; se cubre con el
   recorrido vivo en Xvfb (§1.6), no con JaCoCo. Aceptado y documentado.
