@@ -10,6 +10,8 @@ import java.util.Random;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.AbilityUsed;
 import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.BonusPicked;
+import ve.ucab.crystalheist.event.BonusSpawned;
 import ve.ucab.crystalheist.event.CrystalDeposited;
 import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
@@ -27,6 +29,7 @@ import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.hero.HeroFactory;
+import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.ability.AbilityType;
 import ve.ucab.crystalheist.map.MapLoader;
 import ve.ucab.crystalheist.map.WorldMap;
@@ -125,6 +128,15 @@ class MatchSessionTest {
                 MatchSession.toMessage(new TrapPlaced(3, 7, 8)));
         assertEquals(GameEventMsg.trapExploded(7, 8),
                 MatchSession.toMessage(new TrapExploded(7, 8)));
+        // Bonus (F3 fase 4): sin estos casos el hilo de la sala revienta con
+        // IllegalArgumentException en cada tick que emite uno. BonusSpawned
+        // viaja sin payload (posición y tipo van en el Snapshot, mismo
+        // criterio que CrystalSpawned); BonusPicked lleva el héroe que
+        // recogió (el efecto viaja en el estado del héroe del Snapshot).
+        assertEquals(GameEventMsg.bonusSpawned(),
+                MatchSession.toMessage(new BonusSpawned(3, Bonus.CODE_CAMOUFLAGE)));
+        assertEquals(GameEventMsg.bonusPicked(7),
+                MatchSession.toMessage(new BonusPicked(7, Bonus.CODE_HEALTH)));
     }
 
     // respawnTicks (RF-17): 0 para un héroe vivo; para uno muerto, los
@@ -286,5 +298,51 @@ class MatchSessionTest {
         assertEquals(1, snap.traps().size(), "el snapshot lleva la trampa");
         assertEquals(1, snap.traps().get(0).col(), "la trampa está en la casilla del Saboteador");
         assertEquals(1, snap.traps().get(0).row());
+    }
+
+    // F3 fase 4: el snapshot debe llevar los bonus sueltos (bonuses[]) y los
+    // efectos activos por héroe (camouflaged, boosterTicks, superchargeTicks).
+    // Caso que la viola: buildSnapshot omite bonuses[] (el cliente no dibujaría
+    // los bonus) o no refleja el efecto (el camuflaje se vería opaco y el
+    // guardia «vería» al héroe oculto).
+    @Test
+    void elSnapshotIncluyeBonusYEfectos() throws Exception {
+        WorldMap map = MapLoader.load(new java.io.StringReader("""
+                #########
+                #.......#
+                #.......#
+                #.......#
+                #########
+                """));
+        // Semilla cuya primera tirada de bonus es CAMOUFLAGE.
+        long semilla = 0;
+        while (new Random(semilla).nextInt(4) != Bonus.CODE_CAMOUFLAGE) {
+            semilla++;
+        }
+        World world = new World(map, new Random(semilla));
+        Hero ana = HeroFactory.create(1, "A", HeroClass.SHOOTER, new Vec2(2.5f, 1.5f));
+        world.addHero(ana, 1);
+        world.dropBonusAt(2, 1); // CAMOUFLAGE bajo Ana
+        world.dropBonusAt(5, 2); // otro bonus quieto en el mapa (tipo al azar)
+        world.tick(1f / GameConfig.TICK_RATE); // Ana lo recoge
+        assertTrue(ana.isCamouflaged(), "Ana recogió el camuflaje");
+
+        MatchSession session = sesion(world, 900);
+        ve.ucab.crystalheist.net.Snapshot snap =
+                (ve.ucab.crystalheist.net.Snapshot) session.buildSnapshot();
+
+        assertEquals(1, snap.bonuses().size(),
+                "el snapshot lleva el bonus que queda en el mapa (el recogido ya no)");
+        ve.ucab.crystalheist.net.Snapshot.SnapshotBonus b = snap.bonuses().get(0);
+        assertEquals(55, b.xTenths(), "5.5 * 10 (centro de la casilla (5,2))");
+        assertEquals(25, b.yTenths(), "2.5 * 10");
+        assertTrue(b.typeCode() >= Bonus.CODE_HEALTH
+                        && b.typeCode() <= Bonus.CODE_CAMOUFLAGE,
+                "el tipo viaja en el rango válido");
+        ve.ucab.crystalheist.net.Snapshot.SnapshotHero h = snap.heroes().stream()
+                .filter(x -> x.id() == 1).findFirst().orElseThrow();
+        assertTrue(h.camouflaged(), "el efecto camuflaje viaja en el héroe del snapshot");
+        assertEquals(0, h.boosterTicks(), "sin propulsor activo, 0 ticks");
+        assertEquals(0, h.superchargeTicks(), "sin supercargador activo, 0 ticks");
     }
 }

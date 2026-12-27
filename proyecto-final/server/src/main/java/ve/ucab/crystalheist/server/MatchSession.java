@@ -9,6 +9,8 @@ import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.combat.Trap;
 import ve.ucab.crystalheist.event.AbilityUsed;
 import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.BonusPicked;
+import ve.ucab.crystalheist.event.BonusSpawned;
 import ve.ucab.crystalheist.event.CrystalDeposited;
 import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
@@ -26,6 +28,7 @@ import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.guard.Guard;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.WorldMap;
 import ve.ucab.crystalheist.model.Direction;
@@ -157,6 +160,11 @@ public final class MatchSession {
         List<Snapshot.SnapshotHero> heroes = new ArrayList<>(world.heroes().size());
         for (Hero hero : world.heroes()) {
             Vec2 pos = hero.position();
+            // El reloj de los efectos de bonus lo lleva el World (F3 fase 4):
+            // un efecto a la vez por héroe, así que basta su tipo para saber
+            // si los ticks son de propulsor o de supercargador.
+            int activeBonus = world.activeBonusType(hero.id());
+            float activeSeconds = world.activeBonusSecondsLeft(hero.id());
             heroes.add(new Snapshot.SnapshotHero(hero.id(),
                     (short) Math.round(pos.x() * 10),
                     (short) Math.round(pos.y() * 10),
@@ -166,7 +174,12 @@ public final class MatchSession {
                     hero.heroClass(),
                     hero.crystalCount(),
                     hero.depositedCount(),
-                    respawnTicks(hero)));
+                    respawnTicks(hero),
+                    hero.isCamouflaged(),
+                    activeBonus == Bonus.CODE_BOOSTER
+                            ? secondsToTicks(activeSeconds) : (short) 0,
+                    activeBonus == Bonus.CODE_SUPERCHARGER
+                            ? secondsToTicks(activeSeconds) : (short) 0));
         }
         List<Snapshot.SnapshotProjectile> projectiles = new ArrayList<>();
         world.projectiles().forEach(p -> {
@@ -203,7 +216,27 @@ public final class MatchSession {
             traps.add(new Snapshot.SnapshotTrap(trap.id(),
                     (short) trap.col(), (short) trap.row()));
         }
-        return new Snapshot(world.tickCount(), heroes, projectiles, crystals, guards, traps);
+        // Fase 4: bonus sueltos en el mapa (RF-18). No se interpolan en el
+        // cliente: están quietos donde cayó el bloque.
+        List<Snapshot.SnapshotBonus> bonuses = new ArrayList<>(world.bonuses().size());
+        for (Bonus bonus : world.bonuses()) {
+            Vec2 pos = bonus.position();
+            bonuses.add(new Snapshot.SnapshotBonus(bonus.id(),
+                    (short) Math.round(pos.x() * 10),
+                    (short) Math.round(pos.y() * 10),
+                    bonus.typeCode()));
+        }
+        return new Snapshot(world.tickCount(), heroes, projectiles, crystals,
+                guards, traps, bonuses);
+    }
+
+    /**
+     * Segundos de un efecto de bonus a ticks del servidor (mismo criterio que
+     * {@link #respawnTicks}): el cliente los convierte a segundos dividiendo
+     * por {@link GameConfig#TICK_RATE}.
+     */
+    static short secondsToTicks(float seconds) {
+        return (short) Math.ceil(seconds * GameConfig.TICK_RATE);
     }
 
     /**
@@ -300,6 +333,14 @@ public final class MatchSession {
         }
         if (event instanceof TrapExploded exploded) {
             return GameEventMsg.trapExploded(exploded.col(), exploded.row());
+        }
+        if (event instanceof BonusSpawned) {
+            // Sin payload: posición y tipo del bonus viajan en el Snapshot
+            // (bonuses[]), mismo criterio que CrystalSpawned.
+            return GameEventMsg.bonusSpawned();
+        }
+        if (event instanceof BonusPicked picked) {
+            return GameEventMsg.bonusPicked(picked.heroId());
         }
         throw new IllegalArgumentException("evento sin mensaje de protocolo: " + event);
     }
