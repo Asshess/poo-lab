@@ -25,7 +25,15 @@ public enum EventKind {
     /** Un cristal quedó suelto por el derrame de su portador muerto (F3 fase 2). */
     CRYSTAL_DROPPED,
     /** Un héroe depositó cristales en su Zona de Escape (F3 fase 2, RF-11). */
-    CRYSTAL_DEPOSITED;
+    CRYSTAL_DEPOSITED,
+    /** Un guardia detectó a un héroe y pasó a Persecución (F3 fase 3, RF-09). */
+    GUARD_ALERTED,
+    /** Un guardia perdió de vista a su objetivo y pasó a Búsqueda (F3 fase 3). */
+    GUARD_LOST_TARGET,
+    /** El Saboteador colocó una trampa explosiva (F3 fase 3, RF-06c). */
+    TRAP_PLACED,
+    /** Una trampa explotó al entrar un rival o un guardia (F3 fase 3, RF-16). */
+    TRAP_EXPLODED;
 
     /**
      * Devuelve el tipo que corresponde a un byte de red.

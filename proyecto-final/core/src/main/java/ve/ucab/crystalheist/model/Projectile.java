@@ -3,6 +3,7 @@ package ve.ucab.crystalheist.model;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.BlockDestroyed;
 import ve.ucab.crystalheist.event.HeroDamaged;
+import ve.ucab.crystalheist.guard.Guard;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.map.FloorTile;
 import ve.ucab.crystalheist.map.Tile;
@@ -17,6 +18,9 @@ import ve.ucab.crystalheist.rules.GameConfig;
  * <ul>
  *   <li><b>Héroe</b> (que no sea el dueño): recibe el daño vía
  *       {@link Character#takeDamage} y el proyectil desaparece.</li>
+ *   <li><b>Guardia</b> (fase 3, RF-16): recibe el daño vía
+ *       {@link Character#takeDamage} y el proyectil desaparece; los
+ *       guardias abatidos reaparecen en su punto de patrulla (05 §5).</li>
  *   <li><b>Bloque destructible</b>: recibe {@code damage}
  *       ({@link Tile#onHit}); si se rompe, la celda pasa a piso en la
  *       retícula del mundo y se emite {@link BlockDestroyed}. Un proyectil
@@ -119,6 +123,18 @@ public final class Projectile extends Entity {
             if (victim != null) {
                 victim.takeDamage(damage);
                 world.emitEvent(new HeroDamaged(victim.id(), damage));
+                px = qx;
+                py = qy;
+                alive = false;
+                break;
+            }
+            // Fase 3: los proyectiles también golpean guardias (RF-16: se
+            // pueden abatir con disparos; sin exclusión de dueño porque los
+            // guardias no disparan). Sin evento GuardDamaged: no está en el
+            // catálogo de 02 §6.
+            Guard guardVictim = world.guardOnSegment(px, py, qx, qy);
+            if (guardVictim != null) {
+                guardVictim.takeDamage(damage);
                 px = qx;
                 py = qy;
                 alive = false;

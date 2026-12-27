@@ -1,16 +1,33 @@
 package ve.ucab.crystalheist.ability;
 
 import ve.ucab.crystalheist.World;
+import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.model.Vec2;
 
 /**
- * Habilidad del Saboteador (RF-06c, decisión 6): coloca un muro artificial
- * en la casilla contigua en la dirección a la que mira. Antes de aceptar, el
- * {@code World} verifica con BFS que el mapa siga conectado (cada Spawn
- * hacia el Núcleo y el Núcleo hacia la Zona de cada jugador); si no, la
- * colocación se rechaza y se emite {@link WallRejected}.
+ * Habilidad del Saboteador (RF-06c, decisión 6 + fase 3 de F3): una sola
+ * activación (cooldown compartido de 10 s) con dos efectos que se validan
+ * de forma independiente:
+ *
+ * <ol>
+ *   <li><b>Muro artificial</b> en la casilla contigua en la dirección a la
+ *       que mira: el {@code World} verifica con BFS que el mapa siga
+ *       conectado (cada Spawn hacia el Núcleo y el Núcleo hacia la Zona de
+ *       cada jugador) y con A* que ninguna ruta de patrulla quede cerrada
+ *       (tarea 3.9); si falla, se emite {@link WallRejected}.</li>
+ *   <li><b>Trampa explosiva</b> en la propia casilla del Saboteador (RF-16,
+ *       ambig. 4 de 01 §3): se activa con la entrada de un rival o guardia,
+ *       explota con radio 1,5 y 35 de daño, no daña al dueño y sí a los
+ *       guardias; al llenarse el tope de 3 activas se rechaza sin desalojo
+ *       (igual que los muros) y emite {@link TrapPlaced} al colocarse.</li>
+ * </ol>
+ *
+ * <p>La habilidad «surtió efecto» (y se emite {@code AbilityUsed}) si
+ * <b>alguna</b> de las dos partes se colocó; el cooldown se consume al
+ * intentar de todos modos (decisión F1-b). El nombre de la clase conserva
+ * el de F1: el muro es la parte principal de la sabotaje.</p>
  */
 public final class ArtificialWallAbility implements SpecialAbility {
 
@@ -22,10 +39,11 @@ public final class ArtificialWallAbility implements SpecialAbility {
     @Override
     public boolean activate(Hero hero, World world) {
         Vec2 cell = world.wallTargetCell(hero);
-        boolean ok = world.tryPlaceArtificialWall(cell);
-        if (!ok) {
+        boolean wallOk = world.tryPlaceArtificialWall(cell);
+        if (!wallOk) {
             world.emitEvent(new WallRejected(hero.id(), (int) cell.x(), (int) cell.y()));
         }
-        return ok;
+        boolean trapOk = world.tryPlaceTrap(hero);
+        return wallOk || trapOk;
     }
 }

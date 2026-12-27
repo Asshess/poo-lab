@@ -40,6 +40,14 @@ public abstract class Hero extends Character {
     private boolean dead;
     /** Cristales llevados a la Zona de Escape (puntaje, RF-11). */
     private int depositedCount;
+    /**
+     * Camuflaje activo (RF-20): un héroe camuflado no lo detectan los
+     * guardias (05 §3) y su brillo vale cero. Lo activa el bonus
+     * CAMOUFLAGE de la fase 4 con su temporizador de 5 s; en fase 3 el
+     * flag existe y {@code VisionSensor} lo consulta, pero ningún bonus
+     * lo pone todavía.
+     */
+    private boolean camouflaged;
 
     protected Hero(int id, String name, HeroClass heroClass, Vec2 position,
             SpecialAbility ability) {
@@ -166,18 +174,36 @@ public abstract class Hero extends Character {
     /**
      * Radio de brillo del héroe (RF-13): {@code 1.5 + 0.35 * n} casillas;
      * crece con el botín y lo delata. Los guardias lo usarán para detectar
-     * (fase 3) y el cliente lo dibuja como halo.
+     * (fase 3) y el cliente lo dibuja como halo. Con camuflaje activo
+     * (RF-20) vale cero: el héroe queda oculto.
      */
     public float glowRadius() {
-        return GameConfig.glowRadius(crystalCount());
+        return camouflaged ? 0f : GameConfig.glowRadius(crystalCount());
     }
 
     /**
      * Radio de detección de los guardias (RF-13, {@code 01} §4.3):
-     * {@code 4.0 + 0.5 * n} casillas.
+     * {@code 4.0 + 0.5 * n} casillas. Con camuflaje activo (RF-20) vale
+     * cero: el héroe no delata su brillo.
      */
     public float detectRadius() {
-        return GameConfig.detectRadius(crystalCount());
+        return camouflaged ? 0f : GameConfig.detectRadius(crystalCount());
+    }
+
+    /** @return true si el héroe está camuflado (RF-20; lo activa el bonus de la fase 4). */
+    public boolean isCamouflaged() {
+        return camouflaged;
+    }
+
+    /**
+     * Activa o desactiva el camuflaje (RF-20). Lo llama el bonus
+     * CAMOUFLAGE (fase 4) con su temporizador; los guardias no detectan
+     * héroes camuflados (05 §3).
+     *
+     * @param camouflaged true para camuflarse
+     */
+    public void setCamouflaged(boolean camouflaged) {
+        this.camouflaged = camouflaged;
     }
 
     /**

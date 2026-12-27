@@ -8,14 +8,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import ve.ucab.crystalheist.combat.Trap;
 import ve.ucab.crystalheist.event.BlockDestroyed;
 import ve.ucab.crystalheist.event.CrystalDeposited;
 import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.GameEvent;
+import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
+import ve.ucab.crystalheist.event.TrapExploded;
+import ve.ucab.crystalheist.event.TrapPlaced;
+import ve.ucab.crystalheist.guard.Guard;
+import ve.ucab.crystalheist.guard.GuardSpawner;
+import ve.ucab.crystalheist.guard.PatrolRoute;
+import ve.ucab.crystalheist.guard.PathFinder;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.ArtificialWall;
@@ -50,6 +58,10 @@ public final class World {
     private final WorldMap map;
     private final Tile[][] grid;
     private final List<Hero> heroes;
+    /** Guardias de la partida (RF-07…09); vacía si nadie llamó a {@link #spawnInitialGuards()}. */
+    private final List<Guard> guards = new ArrayList<>();
+    /** Trampas explosivas activas del Saboteador (RF-06c, ambig. 4). */
+    private final List<Trap> traps = new ArrayList<>();
     private final Random random;
     private final List<GameEvent> pendingEvents = new ArrayList<>();
     private final List<Projectile> projectiles = new ArrayList<>();
@@ -66,6 +78,24 @@ public final class World {
     private float timeSeconds;
     private int nextProjectileId = 1;
     private int nextCrystalId = 1;
+    /**
+     * Contador de ids de guardias: empieza en 1 y tiene espacio de ids
+     * propio (no comparte con los de los héroes en el {@code Snapshot},
+     * que viajan en arreglos separados; mismo criterio que proyectiles y
+     * cristales).
+     */
+    private int nextGuardId = 1;
+    /** Contador de ids de trampas (mismo criterio de espacio propio). */
+    private int nextTrapId = 1;
+    /** Segundos desde el último intento de escalado de guardias (01 §4.5). */
+    private float guardScaleTimer;
+    /**
+     * {@code true} si esta partida tiene guardias: lo pone
+     * {@link #spawnInitialGuards()} (lo llama la sala del servidor al
+     * empezar la partida). El modo solo no lo llama, así que no hay
+     * guardias ni escalado.
+     */
+    private boolean guardsEnabled;
 
     /**
      * @param map mapa cargado (el {@code World} copia su retícula y la hace
@@ -182,9 +212,17 @@ public final class World {
 
     /**
      * Avanza la simulación un tick (doc 02 §8, orden fijo: héroes y sus
-     * temporizadores, proyectiles, muerte/respawn, cristales —recogida y
-     * Núcleo—, depósito; guardias, trampas y victoria se añaden en las fases
-     * de F3 manteniendo el orden).
+     * temporizadores, guardias —IA, movimiento, daño de contacto, escalado
+     * y reaparición—, trampas —disparo y explosión—, proyectiles —ahora
+     * también golpean guardias—, muerte/respawn de héroes, cristales
+     * —recogida y Núcleo— y depósito; la victoria se añade en la fase 5 de
+     * F3 manteniendo el orden).
+     *
+     * <p>Todas las fuentes de daño aplican {@code takeDamage} en su propio
+     * paso; las muertes se procesan de forma centralizada
+     * ({@link #updateHeroesLife()} para héroes, {@link #updateGuards} para
+     * guardias), así un mismo tick puede matar y derramar sin estados a
+     * medias.</p>
      *
      * @param dt duración del tick en segundos
      */
@@ -194,6 +232,8 @@ public final class World {
             hero.tickTimers(dt);
             hero.update(dt, this);
         }
+        updateGuards(dt);
+        updateTraps();
         for (Projectile projectile : projectiles) {
             projectile.update(dt, this);
         }
@@ -305,6 +345,221 @@ public final class World {
         crystals.removeAll(deposited);
         hero.addDeposited(deposited.size());
         emitEvent(new CrystalDeposited(hero.id(), deposited.size()));
+    }
+
+    // ------------------------------------------------------------------
+    // Guardias de seguridad (RF-07…09, fase 3 de F3, diseño de 05)
+    // ------------------------------------------------------------------
+
+    /**
+     * Coloca los guardias iniciales de la partida: uno por cada casilla
+     * {@code 'G'} del mapa ({@value GameConfig#GUARD_INITIAL_COUNT} en los
+     * mapas generados y en {@code vault01}), cada uno con su ruta de
+     * patrulla calculada desde el mapa (3.11).
+     *
+     * <p>Lo llama la sala del servidor explícitamente al empezar la
+     * partida (no en el constructor: los tests del dominio crean mundos
+     * sin guardias y no deben cambiar de comportamiento). El <b>modo solo
+     * no llama a este método</b>: sin guardias, la partida solo-Java es un
+     * mapa de práctica (decisión de F3 fase 3, {@code docs/decisiones.md}).
+     * Es idempotente: llamarla dos veces no duplica guardias.</p>
+     */
+    public void spawnInitialGuards() {
+        if (guardsEnabled) {
+            return;
+        }
+        guardsEnabled = true;
+        for (Vec2 cell : map.guardSpawns()) {
+            spawnGuardAt(cell);
+        }
+    }
+
+    /**
+     * Crea un guardia en una casilla del mapa (centro de casilla) con su
+     * ruta de patrulla calculada desde el mapa generado (3.11). Lo usan
+     * {@link #spawnInitialGuards()} y el escalado ({@link #scaleGuards}).
+     *
+     * @param cell casilla de aparición (coordenadas de casilla o centro)
+     */
+    private void spawnGuardAt(Vec2 cell) {
+        Vec2 center = new Vec2((int) Math.floor(cell.x()) + 0.5f,
+                (int) Math.floor(cell.y()) + 0.5f);
+        PatrolRoute route = PatrolRoute.compute(map, center, random);
+        guards.add(new Guard(nextGuardId++, center, center, route, map));
+    }
+
+    /**
+     * Paso de guardias del tick: escala la fuerza cada
+     * {@value GameConfig#GUARD_SCALE_INTERVAL_SECONDS} s (hasta
+     * {@value GameConfig#GUARD_MAX_COUNT} en total, 01 §4.5), procesa las
+     * muertes (cuenta de reaparición de
+     * {@value GameConfig#GUARD_RESPAWN_SECONDS} s, 05 §5) y corre la IA de
+     * los guardias vivos (estados, movimiento, daño de contacto). El
+     * orden es el de registro (determinista, regla de oro 4).
+     *
+     * @param dt segundos del tick
+     */
+    private void updateGuards(float dt) {
+        scaleGuards(dt);
+        for (Guard guard : guards) {
+            guard.update(dt, this); // tickTimers + IA (los muertos solo tick)
+            if (!guard.isAlive() && !guard.isDead()) {
+                guard.beginDeath(); // muerte procesada: arranca la cuenta
+            } else if (guard.isDead() && guard.respawnSecondsLeft() <= 0f) {
+                guard.respawn(); // vuelve al punto de patrulla con HP completo
+            }
+        }
+    }
+
+    /**
+     * Escalado de guardias (01 §4.5): cada
+     * {@value GameConfig#GUARD_SCALE_INTERVAL_SECONDS} s entra un guardia
+     * más, hasta {@value GameConfig#GUARD_MAX_COUNT} en total. Los
+     * guardias extra reaparecen en casillas calculadas lejos de spawns,
+     * Núcleo y zonas ({@link GuardSpawner}, fix de 05 §6). Solo corre si
+     * la partida tiene guardias ({@link #spawnInitialGuards()}): el modo
+     * solo no escala.
+     *
+     * @param dt segundos del tick
+     */
+    private void scaleGuards(float dt) {
+        if (!guardsEnabled || guards.size() >= GameConfig.GUARD_MAX_COUNT) {
+            return; // el modo solo no escala; con el tope lleno, nada que hacer
+        }
+        guardScaleTimer += dt;
+        if (guardScaleTimer < GameConfig.GUARD_SCALE_INTERVAL_SECONDS) {
+            return;
+        }
+        // Se resetea tanto si se agregó como si no: un fallo (sin casillas
+        // candidatas) reintenta en el próximo intervalo, no cada tick.
+        guardScaleTimer = 0f;
+        List<Vec2> occupied = new ArrayList<>();
+        for (Guard guard : guards) {
+            occupied.add(guard.position());
+        }
+        Vec2 cell = GuardSpawner.extraSpawn(this, random, occupied);
+        if (cell != null) {
+            spawnGuardAt(cell);
+        }
+    }
+
+    /** @return los guardias de la partida (orden de aparición, solo lectura). */
+    public List<Guard> guards() {
+        return List.copyOf(guards);
+    }
+
+    /**
+     * Guardia cuyo AABB toca el segmento (x0,y0)→(x1,y1) (colisión por
+     * barrido del proyectil, fase 3), o {@code null}. Sin exclusión de
+     * dueño: los guardias no disparan, así que sus proyectiles no existen.
+     */
+    public Guard guardOnSegment(float x0, float y0, float x1, float y1) {
+        for (Guard guard : guards) {
+            if (guard.isAlive() && guard.bounds().intersectsSegment(x0, y0, x1, y1)) {
+                return guard;
+            }
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // Trampas explosivas del Saboteador (RF-06c, RF-16, ambig. 4 de 01 §3)
+    // ------------------------------------------------------------------
+
+    /**
+     * Intenta colocar una trampa explosiva en la casilla del propio
+     * Saboteador (fase 3 de F3): se activa cuando un <b>rival o un
+     * guardia</b> entra en ella (el dueño nunca la dispara). Rechaza sin
+     * desalojo al llegar al tope de
+     * {@value GameConfig#TRAP_MAX_ACTIVE} activas, igual que los muros.
+     *
+     * @param hero el Saboteador dueño (la trampa nace en su casilla)
+     * @return true si la trampa se colocó
+     */
+    public boolean tryPlaceTrap(Hero hero) {
+        if (traps.size() >= GameConfig.TRAP_MAX_ACTIVE) {
+            return false; // tope lleno: rechazo sin desalojo (como los muros)
+        }
+        int col = (int) Math.floor(hero.position().x());
+        int row = (int) Math.floor(hero.position().y());
+        if (!isWalkable(col, row)) {
+            return false; // degenerado: el héroe no está sobre piso
+        }
+        traps.add(new Trap(nextTrapId++, hero.id(), col, row));
+        emitEvent(new TrapPlaced(hero.id(), col, row));
+        return true;
+    }
+
+    /**
+     * Paso de trampas del tick: una trampa se activa si un rival vivo o un
+     * guardia vivo está en su casilla; entonces explota. Se itera sobre
+     * una copia porque la explosión retira trampas de la lista.
+     */
+    private void updateTraps() {
+        for (Trap trap : List.copyOf(traps)) {
+            if (trapTriggered(trap)) {
+                explodeTrap(trap);
+            }
+        }
+    }
+
+    /** @return true si un rival vivo o un guardia vivo pisa la casilla de la trampa. */
+    private boolean trapTriggered(Trap trap) {
+        int col = trap.col();
+        int row = trap.row();
+        for (Hero hero : heroes) {
+            if (hero.id() != trap.ownerHeroId() && hero.isAlive()
+                    && (int) Math.floor(hero.position().x()) == col
+                    && (int) Math.floor(hero.position().y()) == row) {
+                return true;
+            }
+        }
+        for (Guard guard : guards) {
+            if (guard.isAlive()
+                    && (int) Math.floor(guard.position().x()) == col
+                    && (int) Math.floor(guard.position().y()) == row) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Explota una trampa (RF-16): emite {@link TrapExploded}, la retira y
+     * aplica {@value GameConfig#TRAP_DAMAGE} de daño a todos los héroes
+     * vivos dentro del radio {@value GameConfig#TRAP_RADIUS} <b>salvo su
+     * dueño</b>, y a los guardias vivos dentro del radio (05 §5: sí dañan
+     * guardias; los abatidos reaparecen en su punto de patrulla a los
+     * {@value GameConfig#GUARD_RESPAWN_SECONDS} s).
+     *
+     * @param trap la trampa que explotó
+     */
+    private void explodeTrap(Trap trap) {
+        traps.remove(trap);
+        emitEvent(new TrapExploded(trap.col(), trap.row()));
+        Vec2 center = trap.center();
+        for (Hero hero : heroes) {
+            if (hero.id() == trap.ownerHeroId() || !hero.isAlive()) {
+                continue;
+            }
+            if (center.distanceTo(hero.position()) <= GameConfig.TRAP_RADIUS) {
+                hero.takeDamage(GameConfig.TRAP_DAMAGE);
+                emitEvent(new HeroDamaged(hero.id(), GameConfig.TRAP_DAMAGE));
+            }
+        }
+        for (Guard guard : guards) {
+            if (guard.isAlive()
+                    && center.distanceTo(guard.position()) <= GameConfig.TRAP_RADIUS) {
+                guard.takeDamage(GameConfig.TRAP_DAMAGE);
+                // Sin evento GuardDamaged: no está en el catálogo de 02 §6;
+                // la muerte del guardia se procesa en el próximo updateGuards.
+            }
+        }
+    }
+
+    /** @return las trampas activas (orden de colocación, solo lectura). */
+    public List<Trap> traps() {
+        return List.copyOf(traps);
     }
 
     /**
@@ -509,6 +764,63 @@ public final class World {
     }
 
     /**
+     * ¿Hay línea de vista libre entre dos puntos? (fase 3, 05 §3: el cono
+     * de visión del guardia exige línea de vista). Usa la retícula
+     * <b>viva</b>: un bloque ya roto o un muro artificial cuentan tal como
+     * están ahora.
+     *
+     * @param from punto de origen (centro de una entidad)
+     * @param to   punto de destino
+     * @return true si no hay ningún tile no pisable entre medias (los
+     *         extremos se excluyen: la casilla de cada entidad es suya)
+     */
+    public boolean hasLineOfSight(Vec2 from, Vec2 to) {
+        return wallsBetween(from, to) == 0;
+    }
+
+    /**
+     * Cuenta los tiles no pisables sobre la línea Bresenham de {@code from}
+     * a {@code to}, excluyendo las casillas de los extremos (el brillo del
+     * botín delata al héroe si hay ≤ 2 muros entre medias, 05 §3).
+     *
+     * @param from punto de origen (coordenadas de casilla flotantes)
+     * @param to   punto de destino
+     * @return cantidad de casillas intermedias no pisables
+     */
+    public int wallsBetween(Vec2 from, Vec2 to) {
+        int x0 = (int) Math.floor(from.x());
+        int y0 = (int) Math.floor(from.y());
+        int x1 = (int) Math.floor(to.x());
+        int y1 = (int) Math.floor(to.y());
+        int dx = Math.abs(x1 - x0);
+        int dy = Math.abs(y1 - y0);
+        int stepX = x0 < x1 ? 1 : -1;
+        int stepY = y0 < y1 ? 1 : -1;
+        int err = dx - dy;
+        int x = x0;
+        int y = y0;
+        int walls = 0;
+        while (x != x1 || y != y1) {
+            int err2 = 2 * err;
+            if (err2 > -dy) {
+                err -= dy;
+                x += stepX;
+            }
+            if (err2 < dx) {
+                err += dx;
+                y += stepY;
+            }
+            if (x == x1 && y == y1) {
+                break; // el destino se excluye (la casilla del objetivo es suya)
+            }
+            if (!isWalkable(x, y)) {
+                walls++;
+            }
+        }
+        return walls;
+    }
+
+    /**
      * Casilla objetivo del muro del Saboteador: la casilla contigua en el eje
      * principal de la mirada del héroe (decisión 6).
      */
@@ -532,10 +844,14 @@ public final class World {
 
     /**
      * Intenta colocar un muro artificial (RF-06c, decisión 6): la celda debe
-     * existir, estar libre y no superar el tope de muros activos; además un
-     * BFS verifica que el mapa siga conectado: cada Spawn hacia el Núcleo y
-     * el Núcleo hacia la Zona de escape de cada jugador. Si algo falla, la
-     * celda queda como estaba y se devuelve {@code false}.
+     * existir, estar libre, no estar ocupada por un guardia vivo (un muro
+     * sobre su casilla congela su A*, que exige origen pisable) y no
+     * superar el tope de muros activos; además se verifica que el mapa siga
+     * conectado —cada Spawn hacia el Núcleo y el Núcleo hacia la Zona de
+     * escape de cada jugador (BFS de F1)— y que ninguna ruta de patrulla de
+     * los guardias quede cerrada (tarea 3.9: A* sobre la retícula viva, la
+     * misma herramienta del guardia). Si algo falla, la celda queda como
+     * estaba y se devuelve {@code false}.
      *
      * @param cell celda destino (coordenadas de casilla)
      * @return true si el muro se colocó
@@ -549,6 +865,9 @@ public final class World {
         if (countArtificialWalls() >= GameConfig.MAX_ARTIFICIAL_WALLS) {
             return false;
         }
+        if (guardOccupies(col, row)) {
+            return false; // el guardia quedaría congelado dentro del muro
+        }
         Tile previous = grid[row][col];
         grid[row][col] = ArtificialWall.INSTANCE;
         boolean connected = true;
@@ -560,9 +879,64 @@ public final class World {
             connected = connected(spawn, map.core())
                     && connectedToZone(map.core(), player);
         }
-        if (!connected) {
+        boolean routesOpen = connected && patrolRoutesOpen();
+        if (!routesOpen) {
             grid[row][col] = previous;
             return false;
+        }
+        return true;
+    }
+
+    /**
+     * @return true si un guardia vivo ocupa la casilla (col, row): colocaría
+     *         el muro encima del guardia y su A* (que exige un origen
+     *         pisable) lo congelaría para siempre
+     */
+    private boolean guardOccupies(int col, int row) {
+        for (Guard guard : guards) {
+            if (guard.isAlive()
+                    && (int) Math.floor(guard.position().x()) == col
+                    && (int) Math.floor(guard.position().y()) == row) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Tarea 3.9 (fase 3): ¿siguen abiertas las rutas de patrulla de todos
+     * los guardias vivos tras colocar el muro? Cada pareja consecutiva del
+     * ciclo —punto de patrulla → wp0 → wp1 → wp2 → wp3 → punto de
+     * patrulla— debe seguir conectada por casillas pisables en la retícula
+     * <b>viva</b> (el muro ya está colocado: el A* lo ve). Los guardias
+     * abatidos no tienen ruta que proteger.
+     *
+     * @return true si ninguna ruta quedó cerrada (o no hay guardias)
+     */
+    private boolean patrolRoutesOpen() {
+        if (guards.isEmpty()) {
+            return true;
+        }
+        PathFinder finder = new PathFinder(map);
+        for (Guard guard : guards) {
+            if (!guard.isAlive()) {
+                continue;
+            }
+            List<Vec2> cycle = new ArrayList<>();
+            cycle.add(guard.spawnCell());
+            for (int i = 0; i < guard.route().size(); i++) {
+                cycle.add(guard.route().waypointAt(i));
+            }
+            cycle.add(guard.spawnCell()); // el ciclo se cierra en el origen
+            for (int i = 0; i + 1 < cycle.size(); i++) {
+                Vec2 a = cycle.get(i);
+                Vec2 b = cycle.get(i + 1);
+                if (!finder.isConnected(this,
+                        (int) Math.floor(a.x()), (int) Math.floor(a.y()),
+                        (int) Math.floor(b.x()), (int) Math.floor(b.y()))) {
+                    return false;
+                }
+            }
         }
         return true;
     }
@@ -644,14 +1018,29 @@ public final class World {
      * Mueve una entidad desde {@code from} aplicando {@code delta} con
      * colisión AABB resuelta <b>por eje</b> (primero X, luego Y; tarea 1.2):
      * al chocar contra un muro, la posición se ajusta hasta la cara del muro
-     * y la entidad puede deslizar por el otro eje.
+     * y la entidad puede deslizar por el otro eje. La hitbox es la del
+     * héroe ({@value GameConfig#HERO_SIZE}).
      *
      * @param from posición actual (centro de la entidad)
      * @param delta desplazamiento pedido en este tick (en casillas)
      * @return la posición final efectiva
      */
     public Vec2 resolveMovement(Vec2 from, Vec2 delta) {
-        float size = GameConfig.HERO_SIZE;
+        return resolveMovement(from, delta, GameConfig.HERO_SIZE);
+    }
+
+    /**
+     * Igual que {@link #resolveMovement(Vec2, Vec2)} pero con hitbox de
+     * {@code size} casillas: la usa el guardia
+     * ({@value GameConfig#GUARD_SIZE}, algo menor que la casilla para no
+     * quedarse pegado a los muros al seguir su ruta, fix de 05 §6).
+     *
+     * @param from  posición actual (centro de la entidad)
+     * @param delta desplazamiento pedido en este tick (en casillas)
+     * @param size  lado de la hitbox (en casillas)
+     * @return la posición final efectiva
+     */
+    public Vec2 resolveMovement(Vec2 from, Vec2 delta, float size) {
         float x = from.x();
         float y = from.y();
         if (delta.x() != 0f) {
@@ -660,7 +1049,7 @@ public final class World {
                 x += delta.x();
             } else {
                 ProbeRange range = probeRange(probe);
-                // La cara del muro bloqueante: el borde del héroe se pega a ella
+                // La cara del muro bloqueante: el borde de la entidad se pega a ella
                 // y el otro eje (Y) sigue resuelto por separado (deslizamiento).
                 x = delta.x() > 0
                         ? range.minBlockingCol() - size / 2f

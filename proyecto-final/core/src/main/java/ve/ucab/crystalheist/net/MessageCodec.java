@@ -10,6 +10,7 @@ import java.io.UTFDataFormatException;
 import java.util.ArrayList;
 import java.util.List;
 import ve.ucab.crystalheist.ability.AbilityType;
+import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.model.Direction;
 
@@ -202,6 +203,22 @@ public final class MessageCodec {
             d.writeShort(c.yTenths());
             d.writeInt(c.carrierId());
         }
+        d.writeByte(s.guards().size());
+        for (Snapshot.SnapshotGuard g : s.guards()) {
+            d.writeInt(g.id());
+            d.writeShort(g.xTenths());
+            d.writeShort(g.yTenths());
+            d.writeShort(g.hp());
+            d.writeByte(g.state().ordinal());
+            d.writeShort(g.facingXTenths());
+            d.writeShort(g.facingYTenths());
+        }
+        d.writeByte(s.traps().size());
+        for (Snapshot.SnapshotTrap t : s.traps()) {
+            d.writeInt(t.id());
+            d.writeShort(t.col());
+            d.writeShort(t.row());
+        }
     }
 
     private static void writeGameEvent(GameEventMsg e, DataOutputStream d) throws IOException {
@@ -232,6 +249,20 @@ public final class MessageCodec {
             case HERO_RESPAWNED -> d.writeInt(e.heroId());
             case CRYSTAL_DROPPED -> d.writeInt(e.heroId());
             case CRYSTAL_DEPOSITED -> d.writeInt(e.heroId());
+            case GUARD_ALERTED -> {
+                d.writeInt(e.guardId());
+                d.writeInt(e.heroId());
+            }
+            case GUARD_LOST_TARGET -> d.writeInt(e.guardId());
+            case TRAP_PLACED -> {
+                d.writeInt(e.heroId());
+                d.writeShort(e.col());
+                d.writeShort(e.row());
+            }
+            case TRAP_EXPLODED -> {
+                d.writeShort(e.col());
+                d.writeShort(e.row());
+            }
         }
     }
 
@@ -396,7 +427,28 @@ public final class MessageCodec {
             int carrierId = d.readInt();
             crystals.add(new Snapshot.SnapshotCrystal(id, x, y, carrierId));
         }
-        return new Snapshot(tick, heroes, projectiles, crystals);
+        int guardCount = d.readUnsignedByte();
+        List<Snapshot.SnapshotGuard> guards = new ArrayList<>(guardCount);
+        for (int i = 0; i < guardCount; i++) {
+            int id = d.readInt();
+            short x = d.readShort();
+            short y = d.readShort();
+            short hp = d.readShort();
+            GuardStateType state = enumAt(GuardStateType.class, d.readUnsignedByte(),
+                    "estado de guardia");
+            short facingX = d.readShort();
+            short facingY = d.readShort();
+            guards.add(new Snapshot.SnapshotGuard(id, x, y, hp, state, facingX, facingY));
+        }
+        int trapCount = d.readUnsignedByte();
+        List<Snapshot.SnapshotTrap> traps = new ArrayList<>(trapCount);
+        for (int i = 0; i < trapCount; i++) {
+            int id = d.readInt();
+            short col = d.readShort();
+            short row = d.readShort();
+            traps.add(new Snapshot.SnapshotTrap(id, col, row));
+        }
+        return new Snapshot(tick, heroes, projectiles, crystals, guards, traps);
     }
 
     private static GameEventMsg readGameEvent(DataInputStream d)
@@ -417,6 +469,13 @@ public final class MessageCodec {
             case HERO_RESPAWNED -> GameEventMsg.heroRespawned(d.readInt());
             case CRYSTAL_DROPPED -> GameEventMsg.crystalDropped(d.readInt());
             case CRYSTAL_DEPOSITED -> GameEventMsg.crystalDeposited(d.readInt());
+            case GUARD_ALERTED ->
+                    GameEventMsg.guardAlerted(d.readInt(), d.readInt());
+            case GUARD_LOST_TARGET -> GameEventMsg.guardLostTarget(d.readInt());
+            case TRAP_PLACED -> GameEventMsg.trapPlaced(d.readInt(),
+                    d.readUnsignedShort(), d.readUnsignedShort());
+            case TRAP_EXPLODED ->
+                    GameEventMsg.trapExploded(d.readUnsignedShort(), d.readUnsignedShort());
         };
     }
 

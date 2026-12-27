@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.AbilityUsed;
 import ve.ucab.crystalheist.event.GameEvent;
+import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
@@ -112,8 +113,9 @@ class AbilityTest {
     }
 
     /**
-     * DoD (c) + decisión 6: el Saboteador respeta su cooldown de 10 s, y el
-     * cooldown se consume al intentar incluso si el muro se rechaza.
+     * DoD (c) + decisión 6 + fase 3: el Saboteador respeta su cooldown de
+     * 10 s, y el cooldown se consume al intentar incluso si la habilidad
+     * falla en sus dos partes (muro rechazado + tope de trampas lleno).
      */
     @Test
     void elSaboteadorRespetaElCooldownInclusoCuandoElMuroSeRechaza() {
@@ -123,18 +125,28 @@ class AbilityTest {
         sab.setMoveIntent(new Vec2(-1f, 0f));
         world.addHero(sab, 1);
 
-        assertFalse(world.activateAbility(1), "el muro en (8,4) desconecta spawns");
+        // Fase 3: llenamos el tope de trampas (3 activas) para que el
+        // intento falle en las dos partes: el muro desconecta spawns y la
+        // trampa no tiene cupo.
+        for (int i = 0; i < GameConfig.TRAP_MAX_ACTIVE; i++) {
+            assertTrue(world.tryPlaceTrap(sab));
+        }
+        world.drainEvents();
+
+        assertFalse(world.activateAbility(1),
+                "el muro en (8,4) desconecta spawns y el tope de trampas está lleno");
         List<GameEvent> eventos = world.drainEvents();
         assertTrue(tieneEvento(eventos, WallRejected.class));
         assertFalse(tieneEvento(eventos, AbilityUsed.class),
-                "un muro rechazado no emite AbilityUsed");
+                "una habilidad que no surtió efecto no emite AbilityUsed");
 
         // El intento consumió el cooldown: a mitad de camino sigue bloqueado.
         world.tick(5f);
         assertFalse(world.activateAbility(1), "un intento rechazado también consume el cooldown");
         world.drainEvents();
 
-        // A los 10 s vuelve a estar listo y un objetivo seguro se acepta.
+        // A los 10 s vuelve a estar listo y un objetivo seguro se acepta
+        // (el muro sí cupo; la trampa ya está rechazada por el tope).
         world.tick(5f);
         sab.setPosition(new Vec2(2.5f, 5.5f));
         sab.setMoveIntent(new Vec2(1f, 0f)); // objetivo (3,5): no corta rutas
@@ -142,7 +154,11 @@ class AbilityTest {
         assertInstanceOf(ArtificialWall.class, world.tileAt(3, 5));
     }
 
-    /** DoD (d): rechazado si el muro desconecta un Spawn del Núcleo. */
+    /**
+     * DoD (d): el muro se rechaza si desconecta un Spawn del Núcleo. Fase 3:
+     * la trampa en la casilla propia sí se coloca, así que la habilidad
+     * «surtió efecto» (decisión de fase 3) aunque la parte del muro falle.
+     */
     @Test
     void elMuroSeRechazaSiDesconectaUnSpawnDelNucleo() {
         World world = worldCon(MAPA_ESTRECHO);
@@ -150,9 +166,11 @@ class AbilityTest {
         sab.setMoveIntent(new Vec2(-1f, 0f)); // objetivo (8,4): la única puerta
         world.addHero(sab, 1);
 
-        assertFalse(world.activateAbility(1));
+        assertTrue(world.activateAbility(1),
+                "el muro se rechaza pero la trampa propia se coloca: surtió efecto");
         List<GameEvent> eventos = world.drainEvents();
-        assertTrue(tieneEvento(eventos, WallRejected.class));
+        assertTrue(tieneEvento(eventos, WallRejected.class), "la parte del muro sigue rechazada");
+        assertTrue(tieneEvento(eventos, TrapPlaced.class), "la parte de la trampa se colocó");
         // La retícula quedó intacta y la conectividad sigue en pie.
         assertInstanceOf(FloorTile.class, world.tileAt(8, 4));
         assertEquals(0, world.countArtificialWalls());
@@ -176,21 +194,43 @@ class AbilityTest {
         assertEquals(1, world.countArtificialWalls());
     }
 
-    /** Tope de muros: con MAX_ARTIFICIAL_WALLS activos, otro se rechaza. */
+    /**
+     * Topes de la sabotaje: con MAX_ARTIFICIAL_WALLS muros activos no hay
+     * cupo de muro, y con TRAP_MAX_ACTIVE trampas activas no hay cupo de
+     * trampa; solo con los dos topes llenos la habilidad falla en las dos
+     * partes (fase 3: cada parte se valida de forma independiente).
+     */
     @Test
     void elTopeDeMurosArtificialesSeRespeta() {
         World world = worldCon(MAPA_ESTRECHO);
-        // Llenamos el tope colocando muros directamente en la retícula.
+        // Llenamos el tope de muros colocando muros directamente en la retícula.
         world.placeTile(1, 2, ArtificialWall.INSTANCE);
         world.placeTile(3, 2, ArtificialWall.INSTANCE);
         world.placeTile(5, 2, ArtificialWall.INSTANCE);
 
         Saboteur sab = new Saboteur(1, "Carmen", new Vec2(2.5f, 5.5f));
-        sab.setMoveIntent(new Vec2(1f, 0f)); // objetivo (3,5): conctivo, pero ya no hay cupo
+        sab.setMoveIntent(new Vec2(1f, 0f)); // objetivo (3,5): válivo, pero ya no hay cupo de muro
         world.addHero(sab, 1);
 
+        // Fase 3: el tope de muros es independiente del de trampas; con los
+        // muros llenos y trampas disponibles, la habilidad surtió efecto por
+        // la trampa de la casilla propia.
+        assertTrue(world.activateAbility(1),
+                "con los muros llenos la trampa propia aún cupo");
+        assertEquals(GameConfig.MAX_ARTIFICIAL_WALLS, world.countArtificialWalls());
+        assertInstanceOf(FloorTile.class, world.tileAt(3, 5), "el muro no se colocó");
+
+        // Completamos el tope de trampas: con los dos llenos, la habilidad
+        // falla en las dos partes.
+        for (int i = 1; i < GameConfig.TRAP_MAX_ACTIVE; i++) {
+            assertTrue(world.tryPlaceTrap(sab));
+        }
+        world.drainEvents();
+        sab.setMoveIntent(Vec2.ZERO); // que el tick largo no mueva al saboteador
+        world.tick(GameConfig.SABOTEUR_ABILITY_COOLDOWN_SECONDS);
         assertFalse(world.activateAbility(1),
-                "con " + GameConfig.MAX_ARTIFICIAL_WALLS + " muros activos no hay cupo");
+                "con " + GameConfig.MAX_ARTIFICIAL_WALLS + " muros y "
+                        + GameConfig.TRAP_MAX_ACTIVE + " trampas activas no hay cupo");
         assertEquals(GameConfig.MAX_ARTIFICIAL_WALLS, world.countArtificialWalls());
         assertInstanceOf(FloorTile.class, world.tileAt(3, 5));
     }

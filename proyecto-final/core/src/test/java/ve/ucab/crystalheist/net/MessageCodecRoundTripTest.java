@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import ve.ucab.crystalheist.ability.AbilityType;
+import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.map.WorldMap;
@@ -165,7 +166,14 @@ class MessageCodecRoundTripTest {
                 List.of(new Snapshot.SnapshotProjectile(1, (short) 320, (short) 191, Direction.EAST),
                         new Snapshot.SnapshotProjectile(2, (short) 100, (short) 100, Direction.SOUTH)),
                 List.of(new Snapshot.SnapshotCrystal(7, (short) 155, (short) 260, -1),
-                        new Snapshot.SnapshotCrystal(8, (short) 310, (short) 190, 0)));
+                        new Snapshot.SnapshotCrystal(8, (short) 310, (short) 190, 0)),
+                // Fase 3: guardias (uno vivo en Persecución mirando al oeste,
+                // uno muerto con hp=0) y trampas activas. Valores distintivos
+                // en todos los campos para cazar cualquier desorden del codec.
+                List.of(new Snapshot.SnapshotGuard(1, (short) 310, (short) 190, (short) 80, GuardStateType.CHASE, (short) -10, (short) 0),
+                        new Snapshot.SnapshotGuard(2, (short) 100, (short) 200, (short) 0, GuardStateType.PATROL, (short) 0, (short) 10)),
+                List.of(new Snapshot.SnapshotTrap(3, (short) 5, (short) 6),
+                        new Snapshot.SnapshotTrap(4, (short) 12, (short) 30)));
         roundTrip(original);
         roundTrip(new Snapshot(0L, List.of(), List.of(), List.of()));
     }
@@ -182,6 +190,11 @@ class MessageCodecRoundTripTest {
         roundTrip(GameEventMsg.heroRespawned(3));
         roundTrip(GameEventMsg.crystalDropped(1));
         roundTrip(GameEventMsg.crystalDeposited(2));
+        // Fase 3: guardias y trampas.
+        roundTrip(GameEventMsg.guardAlerted(5, 2));
+        roundTrip(GameEventMsg.guardLostTarget(5));
+        roundTrip(GameEventMsg.trapPlaced(3, 7, 8));
+        roundTrip(GameEventMsg.trapExploded(7, 8));
     }
 
     @Test

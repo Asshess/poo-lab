@@ -12,8 +12,12 @@ import ve.ucab.crystalheist.model.Vec2;
  *
  * <p>Los bloques destructibles cuentan como pared: solo se pisa una casilla
  * si {@link WorldMap#isWalkable} es cierto.</p>
+ *
+ * <p>Pública desde la fase 3 de F3: {@code PatrolRoute} y
+ * {@code GuardSpawner} (paquete {@code guard}) usan {@link #bfs} para
+ * validar alcanzabilidad de waypoints y distancias de reaparición.</p>
  */
-final class MapGraph {
+public final class MapGraph {
 
     /** Orden fijo de vecinos (sur, norte, este, oeste), como el prototipo. */
     private static final int[][] N4 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -25,10 +29,14 @@ final class MapGraph {
      * BFS de distancias (en pasos) desde una casilla, opcionalmente sin
      * poder pisar otra casilla (para la prueba de cuello de botella).
      *
+     * <p>Pública desde la fase 3 de F3: {@code PatrolRoute} y
+     * {@code GuardSpawner} (paquete {@code guard}) la usan para validar
+     * alcanzabilidad de waypoints y distancias de reaparición.</p>
+     *
      * @return arreglo {@code row * width + col} con la distancia, o {@code -1}
      *         si no se alcanza (o si la casilla de origen no es pisable)
      */
-    static int[] bfs(WorldMap map, int srcCol, int srcRow, int bannedCol, int bannedRow) {
+    public static int[] bfs(WorldMap map, int srcCol, int srcRow, int bannedCol, int bannedRow) {
         int w = map.width();
         int h = map.height();
         int[] dist = new int[w * h];

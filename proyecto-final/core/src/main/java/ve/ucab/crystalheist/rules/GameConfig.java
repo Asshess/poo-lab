@@ -84,6 +84,96 @@ public final class GameConfig {
 
     // Habilidad del Saboteador (enunciado §4.2: hasta 3 trampas activas)
     public static final int MAX_ARTIFICIAL_WALLS = 3;
+    /** Trampas explosivas activas a la vez (RF-06c, ambigüedad 4 de 01 §3). */
+    public static final int TRAP_MAX_ACTIVE = 3;
+    /** Radio de la explosión de una trampa, en casillas (ambig. 4). */
+    public static final float TRAP_RADIUS = 1.5f;
+    /** Daño de la explosión de una trampa (RF-16, ambig. 4). */
+    public static final int TRAP_DAMAGE = 35;
+
+    // Guardias de seguridad (RF-07..09, balance de 01 §4.5, diseño de 05)
+    /** Guardias al inicio de la partida (01 §4.5). */
+    public static final int GUARD_INITIAL_COUNT = 2;
+    /** Tope de guardias vivos con el escalado (01 §4.5). */
+    public static final int GUARD_MAX_COUNT = 4;
+    /** Cada este intervalo entra un guardia más, hasta el tope (01 §4.5). */
+    public static final float GUARD_SCALE_INTERVAL_SECONDS = 90f;
+    /** HP de un guardia (05 §5: alto, para aguantar trampas y disparos). */
+    public static final int GUARD_MAX_HP = 80;
+    /** Velocidad de patrulla, en casillas/s (05 §2). */
+    public static final float GUARD_PATROL_SPEED = 2.5f;
+    /** Velocidad de persecución, en casillas/s (05 §2). */
+    public static final float GUARD_CHASE_SPEED = 4.0f;
+    /** Velocidad de búsqueda, en casillas/s (05 §2). */
+    public static final float GUARD_SEARCH_SPEED = 3.0f;
+    /** Alcance del cono de visión, en casillas (cono de 90°, 05 §3). */
+    public static final float GUARD_VISION_RANGE = 5f;
+    /**
+     * Semiancho del cono de visión, en grados: 45° a cada lado del frente
+     * dan el cono de 90° de 05 §3.
+     */
+    public static final float GUARD_VISION_HALF_ANGLE_DEGREES = 45f;
+    /**
+     * Segundos sin ver al objetivo para pasar de Persecución a Búsqueda
+     * (05 §2). Nota de contradicción resuelta: 01 §4.5 dice «3 s sin verlo»
+     * para entrar en Búsqueda; manda 05 (doc canónico de guardias, decisión
+     * de {@code docs/PROMPT-F3.md} fase 3): CHASE→SEARCH a los 1 s y
+     * SEARCH→PATROL a los 3 s. Ver {@code docs/decisiones.md}.
+     */
+    public static final float GUARD_LOSE_SIGHT_SECONDS = 1f;
+    /** Segundos en Búsqueda sin ver para volver a Patrulla (05 §2). */
+    public static final float GUARD_SEARCH_TIMEOUT_SECONDS = 3f;
+    /** Cada este intervalo el guardia en Búsqueda gira la mirada un cuarto
+     *  de vuelta al estar ya en la última posición conocida («gira
+     *  mirando», 05 §2). */
+    public static final float GUARD_SEARCH_ROTATE_SECONDS = 0.5f;
+    /**
+     * Cada este intervalo el guardia recalcula su ruta A*, o antes si la
+     * casilla objetivo cambió (05 §4: no recalcular cada tick).
+     */
+    public static final float GUARD_REPATH_SECONDS = 0.4f;
+    /**
+     * Tolerancia (en casillas) para dar por alcanzado el centro de la
+     * siguiente casilla de la ruta: al llegar a ±0.1 se avanza a la
+     * siguiente (fix de 05 §6: el guardia tiembla en las esquinas si se
+     * mueve «hacia la casilla» sin centro).
+     */
+    public static final float GUARD_ARRIVE_EPSILON = 0.1f;
+    /**
+     * Hitbox del guardia, en casillas: algo menor que la casilla (fix de
+     * 05 §6: con una hitbox del tamaño de la casilla el guardia se queda
+     * pegado a los muros al seguir la ruta).
+     */
+    public static final float GUARD_SIZE = 0.5f;
+    /** Daño por colisión en Persecución (RF-09, 01 §4.5). */
+    public static final int GUARD_CONTACT_DAMAGE = 20;
+    /** Espera entre golpes del mismo guardia (05 §6: no dañar cada tick). */
+    public static final float GUARD_HIT_COOLDOWN_SECONDS = 1f;
+    /**
+     * Invulnerabilidad mínima del héroe tras un golpe de guardia (05 §6):
+     * evita que el guardia «mate de un toque» por acumulación de ticks.
+     */
+    public static final float GUARD_HIT_INVULN_SECONDS = 0.5f;
+    /**
+     * Segundos hasta que un guardia abatido reaparece en su punto de
+     * patrulla (05 §5: «no se eliminan del juego»).
+     */
+    public static final float GUARD_RESPAWN_SECONDS = 8f;
+    /**
+     * Máximo de muros entre medias para que el brillo de un héroe lo
+     * delate sin línea de vista (05 §3: «no más de 2 muros»).
+     */
+    public static final int GUARD_GLOW_WALL_LIMIT = 2;
+    /** Waypoints de la ruta de patrulla, calculados desde el mapa (14 §10). */
+    public static final int PATROL_WAYPOINT_COUNT = 4;
+    /**
+     * Distancia mínima (pasos de grafo) de un guardia adicional del
+     * escalado a las celdas de las Zonas de Escape (fix de 05 §6: puntos
+     * de reaparición lejos de zonas y de spawns; los spawns y el Núcleo
+     * usan {@link #MAP_GUARD_MIN_SPAWN_DISTANCE} y
+     * {@link #MAP_GUARD_MIN_CORE_DISTANCE}, regla R8).
+     */
+    public static final int MAP_GUARD_MIN_ZONE_DISTANCE = 5;
 
     // Mapas procedurales (plan 14; tolerancias medidas con mapgen_prototype.py)
     /** Tope de intentos del generador antes de caer al mapa de respaldo. */
