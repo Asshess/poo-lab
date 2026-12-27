@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.net.HeroState;
 import ve.ucab.crystalheist.net.Snapshot;
@@ -135,10 +136,20 @@ public final class SnapshotBuffer {
             }
             projectiles.add(new InterpolatedProjectile(projectile.id(), x, y, projectile.direction()));
         }
-        // Los cristales no se interpolan: los sueltos están quietos y los
-        // llevados siguen a su portador (el servidor los reubica); el dibujo
-        // los toma del snapshot de referencia (Sample.reference()).
-        return new Sample(heroes, projectiles, sa);
+        // Los guardias se interpolan como los héroes (patrullan y persiguen),
+        // pero sin cruzar la muerte/reaparición (hp=0): el guardia «deslizaría»
+        // desde dónde cayó hasta su punto de patrulla (05 §5).
+        List<InterpolatedGuard> guards = new ArrayList<>(sa.guards().size());
+        for (Snapshot.SnapshotGuard guard : sa.guards()) {
+            Snapshot.SnapshotGuard later = b == null ? null
+                    : guardById(b.snapshot().guards(), guard.id());
+            guards.add(interpolateGuard(guard, later, ratio));
+        }
+        // Los cristales y las trampas no se interpolan: los cristales sueltos
+        // están quietos, los llevados siguen a su portador (el servidor los
+        // reubica) y las trampas no se mueven; el dibujo los toma del snapshot
+        // de referencia (Sample.reference()).
+        return new Sample(heroes, projectiles, guards, sa);
     }
 
     private static Snapshot.SnapshotHero byId(List<Snapshot.SnapshotHero> heroes, int id) {
@@ -155,6 +166,16 @@ public final class SnapshotBuffer {
         for (Snapshot.SnapshotProjectile projectile : projectiles) {
             if (projectile.id() == id) {
                 return projectile;
+            }
+        }
+        return null;
+    }
+
+    private static Snapshot.SnapshotGuard guardById(
+            List<Snapshot.SnapshotGuard> guards, int id) {
+        for (Snapshot.SnapshotGuard guard : guards) {
+            if (guard.id() == id) {
+                return guard;
             }
         }
         return null;
@@ -178,6 +199,27 @@ public final class SnapshotBuffer {
     }
 
     /**
+     * Interpola un guardia entre dos snapshots. La mirada y el estado se
+     * toman del snapshot base (no se interpolan): el guardia gira en pasos
+     * discretos y el cono se dibujaría raro entre dos miradas. La posición sí
+     * se interpola, salvo a través de la muerte/reaparición ({@code hp == 0}):
+     * entonces el guardia salta a la posición base en vez de «deslizar» desde
+     * dónde cayó hasta su punto de patrulla.
+     */
+    private static InterpolatedGuard interpolateGuard(Snapshot.SnapshotGuard base,
+            Snapshot.SnapshotGuard later, float ratio) {
+        float x = base.xTenths() / 10f;
+        float y = base.yTenths() / 10f;
+        boolean bothAlive = base.hp() > 0 && (later == null || later.hp() > 0);
+        if (later != null && bothAlive) {
+            x += (later.xTenths() / 10f - x) * ratio;
+            y += (later.yTenths() / 10f - y) * ratio;
+        }
+        return new InterpolatedGuard(base.id(), x, y, base.hp(), base.state(),
+                base.facingXTenths() / 10f, base.facingYTenths() / 10f);
+    }
+
+    /**
      * Héroe interpolado en unidades de casilla (X = columna, Y = fila).
      *
      * @param carried cristales que lleva (del snapshot base; no se interpola)
@@ -193,8 +235,21 @@ public final class SnapshotBuffer {
     public record InterpolatedProjectile(int id, float x, float y, Direction direction) {
     }
 
-    /** Muestra interpolada: héroes y proyectiles, más el snapshot de referencia. */
+    /**
+     * Guardia interpolado en unidades de casilla (F3 fase 3). {@code hp == 0}
+     * indica muerto: el dibujo lo oculta hasta su reaparición. La mirada
+     * ({@code facingX}/{@code facingY}, vector unitario) alinea el cono de
+     * visión que dibuja el cliente.
+     */
+    public record InterpolatedGuard(int id, float x, float y, int hp, GuardStateType state,
+            float facingX, float facingY) {
+    }
+
+    /**
+     * Muestra interpolada: héroes, proyectiles y guardias, más el snapshot de
+     * referencia (de donde el dibujo toma cristales y trampas).
+     */
     public record Sample(List<InterpolatedHero> heroes, List<InterpolatedProjectile> projectiles,
-            Snapshot reference) {
+            List<InterpolatedGuard> guards, Snapshot reference) {
     }
 }

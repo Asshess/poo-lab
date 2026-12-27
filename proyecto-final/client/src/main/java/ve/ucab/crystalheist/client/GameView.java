@@ -482,6 +482,8 @@ public final class GameView implements ApplicationListener {
         static final Color CRYSTAL = Color.valueOf("#46e0ff");
         static final Color GLOW = Color.valueOf("#a8f3ff");
         static final Color GUARD = Color.valueOf("#ff4d5e");
+        /** Trampa del Saboteador (F3 fase 3): ámbar, distingue de GUARD y CRYSTAL. */
+        static final Color TRAP = Color.valueOf("#ffc93d");
         static final Color WHITE = Color.valueOf("#e8f4ff");
         static final Color BLACK = Color.valueOf("#05070a");
         static final Color ZONE = Color.valueOf("#2c4a5e");

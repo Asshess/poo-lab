@@ -619,6 +619,11 @@ public final class OnlineView {
             }
         }
         if (sample != null) {
+            // Guardias, cono de visión y trampas (F3 fase 3). El cono es una
+            // guía visual: la detección la decide el servidor (VisionSensor,
+            // RF-08); aquí solo se refleja la mirada del guardia.
+            drawGuardsAndCones(sample, tile, cols, rows, worldH, camX, camY);
+            drawTraps(sample, tile, worldH, camX, camY);
             // proyectiles interpolados
             batch.setColor(GameView.Palette.WHITE);
             for (SnapshotBuffer.InterpolatedProjectile p : sample.projectiles()) {
@@ -692,6 +697,126 @@ public final class OnlineView {
             overlayPausa();
         }
         batch.end();
+    }
+
+    /**
+     * Dibuja los guardias y su cono de visión (F3 fase 3). El cono es una
+     * guía puramente visual —la detección autoritativa la decide el servidor
+     * ({@link ve.ucab.crystalheist.guard.VisionSensor}, RF-08)—: celdas
+     * rojo translúcido a ≤ {@link GameConfig#GUARD_VISION_RANGE} y dentro de
+     * ±{@link GameConfig#GUARD_VISION_HALF_ANGLE_DEGREES} de la mirada, con
+     * línea de vista por la retícula local (no atraviesa muros). Los guardias
+     * muertos ({@code hp == 0}) se ocultan hasta su reaparición (05 §5).
+     */
+    private void drawGuardsAndCones(SnapshotBuffer.Sample sample, int tile, int cols, int rows,
+            float worldH, float camX, float camY) {
+        float range = GameConfig.GUARD_VISION_RANGE;
+        float coneCos = (float) Math.cos(
+                Math.toRadians(GameConfig.GUARD_VISION_HALF_ANGLE_DEGREES));
+        float guardSize = GameConfig.GUARD_SIZE * tile;
+        int span = (int) Math.ceil(range);
+        int screenW = Gdx.graphics.getWidth();
+        int screenH = Gdx.graphics.getHeight();
+        for (SnapshotBuffer.InterpolatedGuard g : sample.guards()) {
+            if (g.hp() <= 0) {
+                continue; // muerto: se oculta hasta reaparecer
+            }
+            int gcol = (int) Math.floor(g.x());
+            int grow = (int) Math.floor(g.y());
+            for (int row = Math.max(0, grow - span); row <= Math.min(rows - 1, grow + span); row++) {
+                for (int col = Math.max(0, gcol - span); col <= Math.min(cols - 1, gcol + span); col++) {
+                    float ox = col + 0.5f - g.x();
+                    float oy = row + 0.5f - g.y();
+                    float dist = (float) Math.sqrt(ox * ox + oy * oy);
+                    if (dist > range) {
+                        continue;
+                    }
+                    if (dist > 0.01f) {
+                        float cos = (ox * g.facingX() + oy * g.facingY()) / dist;
+                        if (cos < coneCos) {
+                            continue; // fuera del cono de 90°
+                        }
+                    }
+                    if (!hasLineOfSight(gcol, grow, col, row)) {
+                        continue; // muro entre medias: el cono no atraviesa
+                    }
+                    float sx = col * tile - camX;
+                    float sy = worldH - (row + 1) * tile - camY;
+                    if (sx < -tile || sx > screenW || sy < -tile || sy > screenH) {
+                        continue;
+                    }
+                    batch.setColor(GameView.Palette.GUARD.r, GameView.Palette.GUARD.g,
+                            GameView.Palette.GUARD.b, 0.16f);
+                    batch.draw(whiteSprite, sx, sy, tile, tile);
+                }
+            }
+            float gx = g.x() * tile - camX;
+            float gy = worldH - g.y() * tile - camY;
+            batch.setColor(GameView.Palette.BLACK);
+            batch.draw(whiteSprite, gx - guardSize / 2f - 2f, gy - guardSize / 2f - 2f,
+                    guardSize + 4f, guardSize + 4f);
+            batch.setColor(GameView.Palette.GUARD);
+            batch.draw(whiteSprite, gx - guardSize / 2f, gy - guardSize / 2f,
+                    guardSize, guardSize);
+        }
+    }
+
+    /** Marcadores de trampa (F3 fase 3): no se interpolan, del snapshot de referencia. */
+    private void drawTraps(SnapshotBuffer.Sample sample, int tile, float worldH,
+            float camX, float camY) {
+        float size = tile * 0.34f;
+        int screenW = Gdx.graphics.getWidth();
+        int screenH = Gdx.graphics.getHeight();
+        for (Snapshot.SnapshotTrap t : sample.reference().traps()) {
+            float tx = (t.col() + 0.5f) * tile - camX;
+            float ty = worldH - (t.row() + 0.5f) * tile - camY;
+            if (tx < -tile || tx > screenW || ty < -tile || ty > screenH) {
+                continue;
+            }
+            batch.setColor(GameView.Palette.BLACK);
+            batch.draw(whiteSprite, tx - size / 2f - 2f, ty - size / 2f - 2f, size + 4f, size + 4f);
+            batch.setColor(GameView.Palette.TRAP);
+            batch.draw(whiteSprite, tx - size / 2f, ty - size / 2f, size, size);
+        }
+    }
+
+    /**
+     * Línea de vista del cono en el cliente (solo guía visual; la detección
+     * autoritativa vive en el servidor). Bresenham de la casilla del guardia a
+     * la casilla objetivo: si alguna casilla distinta de la del guardia no es
+     * transitable (muro, bloque o muro artificial), no hay línea de vista.
+     */
+    private boolean hasLineOfSight(int gcol, int grow, int col, int row) {
+        if (gcol == col && grow == row) {
+            return grid.isWalkable(col, row);
+        }
+        int dx = Math.abs(col - gcol);
+        int dy = Math.abs(row - grow);
+        int sx = gcol < col ? 1 : -1;
+        int sy = grow < row ? 1 : -1;
+        int err = dx - dy;
+        int x = gcol;
+        int y = grow;
+        int steps = dx + dy + 2; // guarda de terminación: la línea siempre llega
+        while (steps-- > 0) {
+            int e2 = 2 * err;
+            if (e2 > -dy) {
+                err -= dy;
+                x += sx;
+            }
+            if (e2 < dx) {
+                err += dx;
+                y += sy;
+            }
+            if (x < 0 || y < 0 || x >= grid.cols() || y >= grid.rows()
+                    || !grid.isWalkable(x, y)) {
+                return false;
+            }
+            if (x == col && y == row) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

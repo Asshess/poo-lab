@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.net.HeroState;
 import ve.ucab.crystalheist.net.Snapshot;
@@ -171,5 +172,56 @@ class SnapshotBufferTest {
         assertEquals(1, sample.projectiles().size());
         assertEquals(20.0f, sample.projectiles().get(0).x(), 0.001f,
                 "proyectil a mitad entre llegadas: posición intermedia");
+    }
+
+    // Guardias (F3 fase 3): se interpolan como los héroes, pero la mirada y
+    // el estado se toman del snapshot base y la posición NO se interpola a
+    // través de la muerte/reaparición (hp=0 → reaparece en su punto de
+    // patrulla; interpolarla la haría «deslizar» por el mapa).
+
+    private static Snapshot conGuardia(int xTenths, int yTenths, int hp,
+            GuardStateType state) {
+        return new Snapshot(1L,
+                java.util.List.of(),
+                java.util.List.of(),
+                java.util.List.of(),
+                java.util.List.of(new Snapshot.SnapshotGuard(1,
+                        (short) xTenths, (short) yTenths, (short) hp, state,
+                        (short) 10, (short) 0)),
+                java.util.List.of());
+    }
+
+    @Test
+    void losGuardiasSeInterpolarComoLosHeroes() {
+        SnapshotBuffer buffer = new SnapshotBuffer();
+        buffer.add(conGuardia(100, 50, 80, GuardStateType.PATROL), 1000); // (10, 5)
+        buffer.add(conGuardia(200, 50, 80, GuardStateType.PATROL), 1100); // (20, 5)
+        // t=1150 → dibujo en 1050: mitad entre las llegadas
+        SnapshotBuffer.Sample sample = buffer.sample(1150, 100);
+        assertEquals(1, sample.guards().size());
+        SnapshotBuffer.InterpolatedGuard g = sample.guards().get(0);
+        assertEquals(15.0f, g.x(), 0.001f,
+                "guardia a mitad entre llegadas: posición intermedia");
+        assertEquals(5.0f, g.y(), 0.001f);
+        assertEquals(80, g.hp());
+        assertEquals(GuardStateType.PATROL, g.state());
+        assertEquals(1.0f, g.facingX(), 0.001f, "la mirada viaja en casillas (10 décimas = 1)");
+        assertEquals(0.0f, g.facingY(), 0.001f);
+    }
+
+    @Test
+    void unGuardiaMuertoNoInterpolaElSaltoDeLaReaparicion() {
+        SnapshotBuffer buffer = new SnapshotBuffer();
+        // muere en (10, 5) con hp=0 y reaparece en (2, 2) con HP completo
+        buffer.add(conGuardia(100, 50, 0, GuardStateType.PATROL), 1000);
+        buffer.add(conGuardia(20, 20, 80, GuardStateType.PATROL), 1100);
+        // t=1150 → dibujo en 1050: mitad entre las llegadas. Sin la guarda de
+        // hp, x sería 10 + (2-10)*0.5 = 6 (deslizando); con la guarda, la
+        // posición base (la del snapshot muerto), sin interpolación.
+        SnapshotBuffer.Sample sample = buffer.sample(1150, 100);
+        SnapshotBuffer.InterpolatedGuard g = sample.guards().get(0);
+        assertEquals(10.0f, g.x(), 0.001f,
+                "la muerte/reaparición (hp=0) no debe interpolar la posición");
+        assertEquals(0, g.hp(), "a t=1050 el guardia aún no ha reaparecido");
     }
 }
