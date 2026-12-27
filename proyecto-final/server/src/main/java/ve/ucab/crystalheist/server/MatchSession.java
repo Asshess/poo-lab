@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import ve.ucab.crystalheist.World;
+import ve.ucab.crystalheist.combat.Trap;
 import ve.ucab.crystalheist.event.AbilityUsed;
 import ve.ucab.crystalheist.event.BlockDestroyed;
 import ve.ucab.crystalheist.event.CrystalDeposited;
@@ -13,10 +14,15 @@ import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.GameEvent;
+import ve.ucab.crystalheist.event.GuardAlerted;
+import ve.ucab.crystalheist.event.GuardLostTarget;
 import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
+import ve.ucab.crystalheist.event.TrapExploded;
+import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
+import ve.ucab.crystalheist.guard.Guard;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.item.Crystal;
@@ -177,7 +183,26 @@ public final class MatchSession {
                     (short) Math.round(pos.y() * 10),
                     crystal.carrierId()));
         }
-        return new Snapshot(world.tickCount(), heroes, projectiles, crystals);
+        // Fase 3: guardias (los muertos viajan con hp=0 hasta reaparecer,
+        // 05 §5) y trampas activas del Saboteador.
+        List<Snapshot.SnapshotGuard> guards = new ArrayList<>(world.guards().size());
+        for (Guard guard : world.guards()) {
+            Vec2 pos = guard.position();
+            Vec2 facing = guard.facing();
+            guards.add(new Snapshot.SnapshotGuard(guard.id(),
+                    (short) Math.round(pos.x() * 10),
+                    (short) Math.round(pos.y() * 10),
+                    (short) guard.hp(),
+                    guard.stateType(),
+                    (short) Math.round(facing.x() * 10),
+                    (short) Math.round(facing.y() * 10)));
+        }
+        List<Snapshot.SnapshotTrap> traps = new ArrayList<>(world.traps().size());
+        for (Trap trap : world.traps()) {
+            traps.add(new Snapshot.SnapshotTrap(trap.id(),
+                    (short) trap.col(), (short) trap.row()));
+        }
+        return new Snapshot(world.tickCount(), heroes, projectiles, crystals, guards, traps);
     }
 
     /**
@@ -259,6 +284,18 @@ public final class MatchSession {
         }
         if (event instanceof CrystalDeposited deposited) {
             return GameEventMsg.crystalDeposited(deposited.heroId());
+        }
+        if (event instanceof GuardAlerted alerted) {
+            return GameEventMsg.guardAlerted(alerted.guardId(), alerted.heroId());
+        }
+        if (event instanceof GuardLostTarget lost) {
+            return GameEventMsg.guardLostTarget(lost.guardId());
+        }
+        if (event instanceof TrapPlaced placed) {
+            return GameEventMsg.trapPlaced(placed.heroId(), placed.col(), placed.row());
+        }
+        if (event instanceof TrapExploded exploded) {
+            return GameEventMsg.trapExploded(exploded.col(), exploded.row());
         }
         throw new IllegalArgumentException("evento sin mensaje de protocolo: " + event);
     }

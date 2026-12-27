@@ -15,9 +15,13 @@ import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.GameEvent;
+import ve.ucab.crystalheist.event.GuardAlerted;
+import ve.ucab.crystalheist.event.GuardLostTarget;
 import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
+import ve.ucab.crystalheist.event.TrapExploded;
+import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
@@ -102,6 +106,19 @@ class MatchSessionTest {
                 MatchSession.toMessage(new CrystalDropped(5, 1)));
         assertEquals(GameEventMsg.crystalDeposited(2),
                 MatchSession.toMessage(new CrystalDeposited(2, 4)));
+        // Guardias y trampas (F3 fase 3): sin estos casos el hilo de la sala
+        // revienta con IllegalArgumentException en cada tick que emite uno
+        // (mismo bug que la fase 1 con los cristales y la fase 2 con la
+        // muerte/respawn). GuardAlerted viaja (guardId, heroId); el resto
+        // lleva el id del guardia o la casilla de la trampa.
+        assertEquals(GameEventMsg.guardAlerted(5, 2),
+                MatchSession.toMessage(new GuardAlerted(5, 2)));
+        assertEquals(GameEventMsg.guardLostTarget(5),
+                MatchSession.toMessage(new GuardLostTarget(5)));
+        assertEquals(GameEventMsg.trapPlaced(3, 7, 8),
+                MatchSession.toMessage(new TrapPlaced(3, 7, 8)));
+        assertEquals(GameEventMsg.trapExploded(7, 8),
+                MatchSession.toMessage(new TrapExploded(7, 8)));
     }
 
     // respawnTicks (RF-17): 0 para un héroe vivo; para uno muerto, los
@@ -225,5 +242,43 @@ class MatchSessionTest {
                 .filter(h -> h.id() == 1).findFirst().orElseThrow();
         assertEquals(140, a.xTenths(), "14.0 * 10");
         assertEquals(15, a.yTenths(), "1.5 * 10");
+    }
+
+    // F3 fase 3: el snapshot debe llevar guardias y trampas activas. Caso
+    // que la viola: buildSnapshot omite las listas (el cliente no dibujaría
+    // guardias ni trampas) o las llena en otro orden.
+    @Test
+    void elSnapshotIncluyeGuardiasYTrampas() throws Exception {
+        WorldMap map = MapLoader.load(new java.io.StringReader("""
+                #########
+                #.......#
+                #.......#
+                #...G...#
+                #.......#
+                #########
+                """));
+        World world = new World(map, new Random(1));
+        world.spawnInitialGuards();
+        assertEquals(1, world.guards().size(), "el mapa trae una casilla 'G'");
+
+        // Un Saboteador coloca una trampa en su casilla (1,1).
+        ve.ucab.crystalheist.hero.Saboteur sab =
+                new ve.ucab.crystalheist.hero.Saboteur(2, "B", new Vec2(1.5f, 1.5f));
+        world.addHero(sab, 2);
+        assertTrue(world.tryPlaceTrap(sab), "el Saboteador coloca una trampa");
+
+        MatchSession session = sesion(world, 900);
+        ve.ucab.crystalheist.net.Snapshot snap =
+                (ve.ucab.crystalheist.net.Snapshot) session.buildSnapshot();
+
+        assertEquals(1, snap.guards().size(), "el snapshot lleva al guardia");
+        ve.ucab.crystalheist.net.Snapshot.SnapshotGuard g = snap.guards().get(0);
+        assertEquals(45, g.xTenths(), "4.5 * 10 (centro de la casilla 'G')");
+        assertEquals(35, g.yTenths(), "3.5 * 10");
+        assertEquals(ve.ucab.crystalheist.guard.GuardStateType.PATROL, g.state(),
+                "apenas spawnado, el guardia patrulla");
+        assertEquals(1, snap.traps().size(), "el snapshot lleva la trampa");
+        assertEquals(1, snap.traps().get(0).col(), "la trampa está en la casilla del Saboteador");
+        assertEquals(1, snap.traps().get(0).row());
     }
 }

@@ -385,6 +385,10 @@ public final class Room {
             world.addHero(HeroFactory.create(seat.playerId, seat.name, heroClass,
                     map.spawnCenter(i + 1)), i + 1);
         }
+        // RF-07…09: las partidas con sala spawnean los guardias del mapa
+        // (casillas 'G'); el modo solo, que corre en el cliente
+        // (LocalSession), no spawna guardias.
+        world.spawnInitialGuards();
         session = new MatchSession(world, seed, mapStyle, players,
                 message -> {
                     for (Seat seat : seats) {
