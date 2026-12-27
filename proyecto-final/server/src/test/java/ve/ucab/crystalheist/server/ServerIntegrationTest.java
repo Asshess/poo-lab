@@ -71,8 +71,11 @@ class ServerIntegrationTest {
      */
     private static ServerConfig configDePrueba(int maxTotal, int maxPorIp,
             int dormantTicks, long countdownMillis) {
+        // maxRooms = 1: estos tests fijan el comportamiento de sala única de
+        // F2 (auto-join tras el Hello, re-apertura con el mismo código).
         return new ServerConfig(0, CLAVE, maxTotal, maxPorIp, 60,
-                5_000, 10_000, 10_000, 64, dormantTicks, countdownMillis);
+                5_000, 10_000, 10_000, 64, dormantTicks, countdownMillis,
+                1, 5_000);
     }
 
     private static GameServer servidor(ServerConfig config) throws IOException {
@@ -625,7 +628,7 @@ class ServerIntegrationTest {
     @Test
     void elHelloQueNoLlegaEnElPlazoCierraLaConexion() throws Exception {
         ServerConfig cfg = new ServerConfig(0, CLAVE, 16, 16, 60,
-                250, 10_000, 10_000, 64, 60, 3_000);
+                250, 10_000, 10_000, 64, 60, 3_000, 1, 5_000);
         GameServer server = servidor(cfg);
         try {
             FakeClient mudo = FakeClient.connect(server.port());
@@ -645,7 +648,7 @@ class ServerIntegrationTest {
     @Test
     void elExcesoDeMensajesPorSegundoSeIgnoraYLaConexionSigueViva() throws Exception {
         ServerConfig cfg = new ServerConfig(0, CLAVE, 16, 16, 2,
-                5_000, 10_000, 10_000, 64, 60, 3_000);
+                5_000, 10_000, 10_000, 64, 60, 3_000, 1, 5_000);
         GameServer server = servidor(cfg);
         try {
             FakeClient ana = FakeClient.connect(server.port());
@@ -728,7 +731,7 @@ class ServerIntegrationTest {
         java.net.ServerSocket ocupado = new java.net.ServerSocket(0);
         int puerto = ocupado.getLocalPort();
         ServerConfig cfg = new ServerConfig(puerto, CLAVE, 16, 16, 60,
-                5_000, 10_000, 10_000, 64, 60, 3_000);
+                5_000, 10_000, 10_000, 64, 60, 3_000, 1, 5_000);
         GameServer server = new GameServer(cfg, new SystemClock(),
                 new FixedMapGenerator(), new Random(1L));
         try {

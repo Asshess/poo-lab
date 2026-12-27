@@ -31,6 +31,15 @@ import ve.ucab.crystalheist.rules.GameConfig;
  *            dormido antes de retirarse (decisión 8: 30 s a 30 Hz = 900)
  * @param countdownMillis duración de la cuenta regresiva 3-2-1 antes de
  *            empezar la partida (decisión 9)
+ * @param maxRooms salas vivas simultáneas (F3 fase 7, doc 15 §3: 4 por
+ *            defecto en el servidor online; el servidor LAN/embebido usa
+ *            1 con {@link #lanConfig}). Con {@code maxRooms == 1} el
+ *            {@link RoomManager} entra en modo sala única: sala pre-creada,
+ *            entrada automática al {@code Hello} y re-apertura con el mismo
+ *            código al vaciarse (decisión 9 de F2)
+ * @param roomCreateCooldownMillis milisegundos entre creaciones de sala de
+ *            una misma conexión (doc 15 §7: 1 cada 5 s; el exceso recibe
+ *            {@code DEMASIADAS_SOLICITUDES})
  */
 public record ServerConfig(
         int port,
@@ -43,7 +52,9 @@ public record ServerConfig(
         long emptyRoomCloseMillis,
         int snapshotOutboxCapacity,
         int dormantTicks,
-        long countdownMillis) {
+        long countdownMillis,
+        int maxRooms,
+        long roomCreateCooldownMillis) {
 
     /** Milisegundos por tick del game loop (30 Hz de {@link GameConfig}). */
     public static final double TICK_MILLIS = 1000.0 / GameConfig.TICK_RATE;
@@ -74,9 +85,20 @@ public record ServerConfig(
         if (dormantTicks < 1 || countdownMillis <= 0) {
             throw new IllegalArgumentException("dormantTicks y countdownMillis deben ser > 0");
         }
+        if (maxRooms < 1) {
+            throw new IllegalArgumentException("maxRooms debe ser >= 1");
+        }
+        if (roomCreateCooldownMillis <= 0) {
+            throw new IllegalArgumentException("roomCreateCooldownMillis debe ser > 0");
+        }
     }
 
-    /** Configuración de red estándar del enunciado (decisiones 9 y 10). */
+    /**
+     * Configuración de red estándar del enunciado (decisiones 9 y 10):
+     * servidor online con salas múltiples (F3 fase 7, doc 15 §3:
+     * {@code maxRooms = 4}). El servidor LAN/embebido usa {@link
+     * #lanConfig(int, String)}.
+     */
     public static ServerConfig defaultConfig(int port, String password) {
         return new ServerConfig(port, password,
                 16,                    // máx. conexiones totales (doc 10)
@@ -87,6 +109,29 @@ public record ServerConfig(
                 10_000,                // la sala vacía se cierra a los 10 s (decisión 9)
                 64,                    // outbox por cliente
                 900,                   // héroe dormido: 30 s a 30 Hz (decisión 8)
-                3_000);                // cuenta regresiva 3-2-1 (decisión 9)
+                3_000,                 // cuenta regresiva 3-2-1 (decisión 9)
+                4,                     // salas simultáneas (doc 15 §3, F3 fase 7)
+                5_000);                // 1 creación de sala cada 5 s por conexión (15 §7)
+    }
+
+    /**
+     * Configuración del servidor LAN/embebido (F3 fase 7, doc 15 §5): la
+     * misma que {@link #defaultConfig} pero con {@code maxRooms = 1} — una
+     * sola sala pre-creada, sin menú de salas, "solo se entra".
+     *
+     * @param port puerto TCP de escucha (0 = elegir uno libre)
+     * @param password clave exigida en el {@code Hello} (vacía = sin clave)
+     * @return configuración de sala única
+     */
+    public static ServerConfig lanConfig(int port, String password) {
+        ServerConfig base = defaultConfig(port, password);
+        return new ServerConfig(base.port(), base.password(),
+                base.maxTotalConnections(), base.maxConnectionsPerIp(),
+                base.maxMessagesPerSecond(), base.helloTimeoutMillis(),
+                base.idleTimeoutMillis(), base.emptyRoomCloseMillis(),
+                base.snapshotOutboxCapacity(), base.dormantTicks(),
+                base.countdownMillis(),
+                1,                     // una sola sala (doc 15 §5)
+                base.roomCreateCooldownMillis());
     }
 }

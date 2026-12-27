@@ -104,8 +104,10 @@ public final class GameServer {
         acceptor = new Thread(this::acceptLoop, "acceptor");
         acceptor.setDaemon(true);
         acceptor.start();
-        LOG.info(() -> "Crystal Heist escuchando en el puerto "
-                + port() + " (código de sala: " + manager.roomCode() + ")");
+        LOG.info(() -> "Crystal Heist escuchando en el puerto " + port()
+                + (manager.isSingleRoom()
+                        ? " (código de sala: " + manager.roomCode() + ")"
+                        : " (salas múltiples, máx. " + config.maxRooms() + ")"));
     }
 
     private void acceptLoop() {

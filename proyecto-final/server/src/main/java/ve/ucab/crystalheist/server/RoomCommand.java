@@ -51,6 +51,14 @@ public sealed interface RoomCommand {
     record LeaveMsg(int playerId) implements RoomCommand {
     }
 
+    /**
+     * Revancha (F3 fase 7, doc 15 §2): el jugador vuelve al lobby ya listo;
+     * si los tres la piden, la sala arranca la cuenta. Solo tiene efecto en
+     * lobby abierto (la sala lo verifica).
+     */
+    record RematchMsg(int playerId) implements RoomCommand {
+    }
+
     /** El cliente se desconectó (cierre del socket, error de protocolo). */
     record Disconnect(int playerId) implements RoomCommand {
     }

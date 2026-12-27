@@ -2,12 +2,14 @@ package ve.ucab.crystalheist.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests de {@link ServerConfig}: los valores estándar del enunciado y la
- * validación de cada parámetro.
+ * Tests de {@link ServerConfig}: los valores estándar del enunciado, la
+ * validación de cada parámetro y las fábricas de sala única / multi-sala
+ * (F3 fase 7).
  */
 class ServerConfigTest {
 
@@ -26,11 +28,34 @@ class ServerConfigTest {
         assertEquals(64, config.snapshotOutboxCapacity());
         assertEquals(900, config.dormantTicks());
         assertEquals(3_000, config.countdownMillis());
+        // F3 fase 7 (doc 15 §3 y §7): 4 salas simultáneas y una creación
+        // de sala cada 5 s por conexión.
+        assertEquals(4, config.maxRooms());
+        assertEquals(5_000, config.roomCreateCooldownMillis());
+    }
+
+    @Test
+    void lanConfigEsIgualPeroConSalaUnica() {
+        ServerConfig lan = ServerConfig.lanConfig(5555, "clave");
+
+        assertEquals(1, lan.maxRooms(), "el servidor LAN/embebido tiene una sola sala");
+        assertEquals(5_000, lan.roomCreateCooldownMillis());
+        // El resto de los valores debe ser idéntico al de defaultConfig.
+        ServerConfig std = ServerConfig.defaultConfig(5555, "clave");
+        assertEquals(std.maxTotalConnections(), lan.maxTotalConnections());
+        assertEquals(std.maxConnectionsPerIp(), lan.maxConnectionsPerIp());
+        assertEquals(std.maxMessagesPerSecond(), lan.maxMessagesPerSecond());
+        assertEquals(std.helloTimeoutMillis(), lan.helloTimeoutMillis());
+        assertEquals(std.idleTimeoutMillis(), lan.idleTimeoutMillis());
+        assertEquals(std.emptyRoomCloseMillis(), lan.emptyRoomCloseMillis());
+        assertEquals(std.snapshotOutboxCapacity(), lan.snapshotOutboxCapacity());
+        assertEquals(std.dormantTicks(), lan.dormantTicks());
+        assertEquals(std.countdownMillis(), lan.countdownMillis());
     }
 
     @Test
     void elPuertoCeroSePermiteParaPuertoEfimero() {
-        ServerConfig config = new ServerConfig(0, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000);
+        ServerConfig config = new ServerConfig(0, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000);
 
         assertEquals(0, config.port());
     }
@@ -38,36 +63,56 @@ class ServerConfigTest {
     @Test
     void puertoFueraDeRangoSeRechaza() {
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(-1, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000));
+                () -> new ServerConfig(-1, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(65536, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000));
+                () -> new ServerConfig(65536, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
     }
 
     @Test
     void claveNullSeRechaza() {
         assertThrows(NullPointerException.class,
-                () -> new ServerConfig(5555, null, 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000));
+                () -> new ServerConfig(5555, null, 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
     }
 
     @Test
     void topesYTimeoutsNoPositivosSeRechazan() {
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 0, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000));
+                () -> new ServerConfig(5555, "", 0, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 0, 60, 5_000, 10_000, 10_000, 64, 900, 3_000));
+                () -> new ServerConfig(5555, "", 16, 0, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 0, 5_000, 10_000, 10_000, 64, 900, 3_000));
+                () -> new ServerConfig(5555, "", 16, 6, 0, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 0, 10_000, 10_000, 64, 900, 3_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 0, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 0, 10_000, 64, 900, 3_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 0, 10_000, 64, 900, 3_000, 4, 5_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 0, 64, 900, 3_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 0, 64, 900, 3_000, 4, 5_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 0, 900, 3_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 0, 900, 3_000, 4, 5_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 0, 3_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 0, 3_000, 4, 5_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 0));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 0, 4, 5_000));
+    }
+
+    @Test
+    void maxRoomsYCooldownNoPositivosSeRechazan() {
+        // F3 fase 7: maxRooms >= 1 (cero salas no es un servidor) y el
+        // cooldown de creación estrictamente positivo.
+        assertThrows(IllegalArgumentException.class,
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 0, 5_000));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, -3, 5_000));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, -1));
+    }
+
+    @Test
+    void salaUnicaEsElCasoBordeDeMaxRooms() {
+        // Caso que cumple: maxRooms = 1 es válido (servidor LAN).
+        assertTrue(ServerConfig.lanConfig(0, "").maxRooms() == 1);
     }
 }

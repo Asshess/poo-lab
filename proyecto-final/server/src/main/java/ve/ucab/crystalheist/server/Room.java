@@ -20,13 +20,23 @@ import ve.ucab.crystalheist.net.Message;
 import ve.ucab.crystalheist.net.RoomJoined;
 import ve.ucab.crystalheist.net.RoomState;
 import ve.ucab.crystalheist.net.RoomUpdate;
+import ve.ucab.crystalheist.net.RoomVisibility;
 import ve.ucab.crystalheist.util.Clock;
 
 /**
  * Sala de juego (docs 04 §3 y 15 §5): máquina de estados
  * {@code OPEN → COUNTDOWN → IN_MATCH → FINISHED → OPEN} (y {@code CLOSED}
- * cuando la sala vacía cumple el plazo de cierre, con re-apertura del
- * {@link RoomManager} conservando el código; decisión 9).
+ * cuando la sala vacía cumple el plazo de cierre; en el modo sala única el
+ * {@link RoomManager} la re-abre conservando el código — decisión 9 de F2 —
+ * y en el modo multi-sala la retira del registro, F3 fase 7).
+ *
+ * <p>F3 fase 7 (doc 15 §3): el servidor online puede alojar varias salas a
+ * la vez ({@code maxRooms = 4}); cada una es esta misma clase con su hilo y
+ * su {@code RoomManager} la enruta por código. La visibilidad (pública o
+ * privada) es fija al crearse; los accesores {@link #seatedCount()},
+ * {@link #createdAt()}, {@link #currentMapStyle()} y {@link #stillHas(int)}
+ * los lee el hilo del manager (datos volátiles o concurrentes; el estado de
+ * juego sigue siendo exclusivo del hilo de la sala).</p>
  *
  * <p>Regla de hilos (doc 04 §3): <b>un único hilo procesa la sala</b>. Los
  * hilos de red solo meten {@link RoomCommand} en la {@code inbox}
@@ -57,14 +67,30 @@ public final class Room {
     private final MapGenerator mapGenerator;
     private final Random seedRandom;
     private final ConcurrentLinkedQueue<RoomCommand> inbox = new ConcurrentLinkedQueue<>();
+    /** F3 fase 7: pública (sale en la lista y la usa la rápida) o privada. */
+    private final RoomVisibility visibility;
+    /** F3 fase 7: instante de creación (el manager ordena por él; reloj inyectado). */
+    private final long createdAt;
 
     // Estado del lobby (solo lo toca el hilo de la sala).
     private final List<Seat> seats = new ArrayList<>();
     private final List<Integer> waiters = new ArrayList<>();
-    private MapStyle mapStyle = MapStyle.LABERINTO;
+    /**
+     * F3 fase 7: ids de quienes están en la sala (sentados o esperando),
+     * visible al hilo del manager para el guard de "ya estás en una sala"
+     * y para {@link #stillHas(int)}. Lo mantiene el hilo de la sala; la
+     * lectura externa es tolerante a un instante de desfase (el guard solo
+     * decide si ignorar o no un comando de selección de sala).
+     */
+    private final java.util.Set<Integer> presentIds =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** volatile: el manager lo lee (red) para la lista de públicas (F3 fase 7). */
+    private volatile MapStyle mapStyle = MapStyle.LABERINTO;
     private GameMode mode = GameMode.EXTRACCION;
     private long seed;
     private volatile RoomState state = RoomState.OPEN;
+    /** F3 fase 7: puestos ocupados (lo lee el manager para quickPlay/list). */
+    private volatile int seated;
 
     // Estado de partida (solo lo toca el hilo de la sala).
     private MatchSession session;
@@ -88,7 +114,8 @@ public final class Room {
     }
 
     Room(String code, ServerConfig config, Clock clock, RoomManager manager) {
-        this(code, config, clock, manager, RuleBasedMapGenerator.standard(), new Random(0L));
+        this(code, config, clock, manager, RuleBasedMapGenerator.standard(), new Random(0L),
+                RoomVisibility.PUBLIC);
     }
 
     /**
@@ -101,11 +128,27 @@ public final class Room {
      */
     Room(String code, ServerConfig config, Clock clock, RoomManager manager,
             MapGenerator mapGenerator, Random seedRandom) {
+        this(code, config, clock, manager, mapGenerator, seedRandom, RoomVisibility.PUBLIC);
+    }
+
+    /**
+     * Construye la sala con visibilidad explícita (F3 fase 7: el manager la
+     * usa para crear públicas y privadas; el resto queda como PUBLIC).
+     *
+     * @param mapGenerator generador de mapas de la partida
+     * @param seedRandom aleatorio del que se saca la semilla de cada partida
+     * @param visibility pública o privada (no nulable)
+     */
+    Room(String code, ServerConfig config, Clock clock, RoomManager manager,
+            MapGenerator mapGenerator, Random seedRandom, RoomVisibility visibility) {
         if (mapGenerator == null) {
             throw new NullPointerException("mapGenerator no puede ser null");
         }
         if (seedRandom == null) {
             throw new NullPointerException("seedRandom no puede ser null");
+        }
+        if (visibility == null) {
+            throw new NullPointerException("visibility no puede ser null");
         }
         this.code = code;
         this.config = config;
@@ -113,6 +156,8 @@ public final class Room {
         this.manager = manager;
         this.mapGenerator = mapGenerator;
         this.seedRandom = seedRandom;
+        this.visibility = visibility;
+        this.createdAt = clock.millis();
         this.seed = nextSeed();
     }
 
@@ -157,6 +202,47 @@ public final class Room {
     /** @return el estado actual (lo consultan los tests). */
     public RoomState state() {
         return state;
+    }
+
+    /** @return la visibilidad de la sala (F3 fase 7; fija al crearse). */
+    public RoomVisibility visibility() {
+        return visibility;
+    }
+
+    /** @return true si la sala es pública (sale en la lista y la usa la rápida). */
+    public boolean isPublic() {
+        return visibility == RoomVisibility.PUBLIC;
+    }
+
+    /** @return puestos ocupados ahora (0–{@link #SLOTS}); lo lee el manager. */
+    public int seatedCount() {
+        return seated;
+    }
+
+    /** @return instante de creación (reloj inyectado); el manager ordena por él. */
+    public long createdAt() {
+        return createdAt;
+    }
+
+    /**
+     * @return el estilo de mapa vigente (lectura externa tolerante: el
+     *         manager lo usa para la lista de públicas; lo escribe el hilo
+     *         de la sala al configurar)
+     */
+    public MapStyle currentMapStyle() {
+        return mapStyle;
+    }
+
+    /**
+     * F3 fase 7: ¿el cliente sigue en esta sala (sentado o esperando)? El
+     * manager lo consulta antes de enrutar un comando de selección de sala:
+     * si aún está presente, el comando se ignora (ya está en una sala).
+     *
+     * @param playerId id del cliente
+     * @return true si sigue presente
+     */
+    public boolean stillHas(int playerId) {
+        return presentIds.contains(playerId);
     }
 
     /** @return la semilla del próximo mapa. */
@@ -274,6 +360,8 @@ public final class Room {
             } else {
                 removeSeat(leave.playerId());
             }
+        } else if (command instanceof RoomCommand.RematchMsg rematch) {
+            handleRematch(rematch);
         } else if (command instanceof RoomCommand.Disconnect disconnect) {
             if (state == RoomState.IN_MATCH) {
                 session.markDormant(disconnect.playerId());
@@ -284,8 +372,16 @@ public final class Room {
     }
 
     private void handleJoin(RoomCommand.Join join) {
+        // Guard (F3 fase 7): un cliente que ya está en la sala (sentado o
+        // esperando) ignora un Join repetido — con salas múltiples el
+        // manager puede reenviarlo (p. ej. QuickPlay en sala única).
+        if (presentIds.contains(join.playerId())) {
+            return;
+        }
+        presentIds.add(join.playerId());
         if (state == RoomState.OPEN && seats.size() < SLOTS) {
             seats.add(new Seat(join.playerId(), join.name()));
+            seated = seats.size();
             manager.sendTo(join.playerId(),
                     new RoomJoined(code, hostId(), seats.size() - 1));
             broadcastUpdate();
@@ -334,6 +430,32 @@ public final class Room {
         broadcastUpdate();
     }
 
+    /**
+     * Revancha (F3 fase 7, doc 15 §2): marca listo a quien la pidió. Solo
+     * tiene efecto en lobby abierto; en cuenta regresiva se ignora (ya va a
+     * empezar) y en partida recibe {@code SALA_EN_PARTIDA}. Cuando los tres
+     * están listos arranca la cuenta (misma ruta que {@code ReadyToggle}).
+     */
+    private void handleRematch(RoomCommand.RematchMsg rematch) {
+        if (state == RoomState.IN_MATCH) {
+            manager.sendTo(rematch.playerId(), new ErrorMsg(ErrorCode.SALA_EN_PARTIDA));
+            return;
+        }
+        if (state != RoomState.OPEN) {
+            return; // COUNTDOWN: la cuenta ya arrancó; FINISHED/CLOSED: nada que hacer
+        }
+        Seat seat = seatOf(rematch.playerId());
+        if (seat == null) {
+            return; // no está en la sala (o ya se fue)
+        }
+        seat.ready = true;
+        if (allReady()) {
+            countdownStartedAt = clock.millis();
+            state = RoomState.COUNTDOWN;
+        }
+        broadcastUpdate();
+    }
+
     private void handleConfigure(RoomCommand.ConfigureMatchMsg configure) {
         if (state == RoomState.IN_MATCH) {
             manager.sendTo(configure.playerId(), new ErrorMsg(ErrorCode.SALA_EN_PARTIDA));
@@ -354,6 +476,8 @@ public final class Room {
         if (!wasSeat && !wasWaiter) {
             return;
         }
+        presentIds.remove(playerId);
+        seated = seats.size();
         if (state == RoomState.COUNTDOWN) {
             state = RoomState.OPEN;
         }
@@ -363,6 +487,7 @@ public final class Room {
             seats.add(new Seat(promoted, manager.nameOf(promoted)));
             manager.sendTo(promoted, new RoomJoined(code, hostId(), seats.size() - 1));
         }
+        seated = seats.size();
         broadcastUpdate();
     }
 
@@ -470,7 +595,7 @@ public final class Room {
             players.add(new RoomUpdate.RoomPlayer(seat.playerId, seat.name, i,
                     seat.heroClass, seat.ready, seat.playerId == host));
         }
-        Message update = new RoomUpdate(code, players, mapStyle, mode, state, seed);
+        Message update = new RoomUpdate(code, players, mapStyle, mode, state, seed, visibility);
         for (Seat seat : seats) {
             manager.sendTo(seat.playerId, update);
         }

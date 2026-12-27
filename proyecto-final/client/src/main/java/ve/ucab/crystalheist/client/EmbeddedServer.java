@@ -22,11 +22,12 @@ import ve.ucab.crystalheist.util.SystemClock;
  * tarea 2.12): envuelve el mismo {@link GameServer} que corre en el VPS y lo
  * arranca en un hilo para el botón "Alojar partida" del menú.
  *
- * <p>El constructor del servidor es el de producción ({@link ServerConfig#defaultConfig})
- * y escucha en todas las interfaces ({@code 0.0.0.0}); el anfitrión se
- * conecta por {@code localhost} como cualquier otro cliente. {@link #close()}
- * (llamado en el {@code dispose()} de libGDX) detiene el servidor y avisa a
- * los demás con {@code ErrorMsg(SERVIDOR_CERRADO)}.</p>
+ * <p>El constructor del servidor es el de sala única ({@link
+ * ServerConfig#lanConfig}, {@code maxRooms = 1}: el menú LAN no tiene menú de
+ * salas, doc 15 §5) y escucha en todas las interfaces ({@code 0.0.0.0}); el
+ * anfitrión se conecta por {@code localhost} como cualquier otro cliente.
+ * {@link #close()} (llamado en el {@code dispose()} de libGDX) detiene el
+ * servidor y avisa a los demás con {@code ErrorMsg(SERVIDOR_CERRADO)}.</p>
  */
 public final class EmbeddedServer implements AutoCloseable {
 
@@ -48,7 +49,7 @@ public final class EmbeddedServer implements AutoCloseable {
      * @param password clave exigida en el {@code Hello} (vacía = sin clave)
      */
     public EmbeddedServer(int port, String password) {
-        this(new GameServer(ServerConfig.defaultConfig(port, password), new SystemClock()));
+        this(new GameServer(ServerConfig.lanConfig(port, password), new SystemClock()));
     }
 
     /**
