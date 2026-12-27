@@ -247,7 +247,7 @@ BonusSpawned(bonusId, tipo), BonusPicked(heroId, tipo)               (F3 fase 4;
 WallPlaced(heroId, col, fila), WallRejected(heroId, col, fila)        (F3 fase 3; el cliente marca la casilla en su retícula local)
 GuardAlerted(guardId, heroId), GuardLostTarget                        (F3 fase 3; el signo «!»/«?» es F4)
 TrapPlaced(heroId, col, fila), TrapExploded(col, fila)                (F3 fase 3)
-CountdownStarted(heroId), CountdownCancelled, MatchEnded(ganador)
+CountdownStarted(leaderId), CountdownCancelled(stealerId)             (F3 fase 5; por red COUNTDOWN_STARTED/COUNTDOWN_CANCELLED, payload en heroId)
 NoiseEmitted, SurgeWarning, SurgeFired, LeaderMarked, BarrelExploded   (opcionales, ver 16)
 ```
 

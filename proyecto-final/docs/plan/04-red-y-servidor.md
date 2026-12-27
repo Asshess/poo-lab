@@ -86,8 +86,8 @@ Cada mensaje viaja como `[int longitud][byte tipo][payload]`:
 | C→S | `ShootIntent` | `direction` | Disparo primario |
 | C→S | `AbilityIntent` | `direction` (ó nulo) | Habilidad |
 | S→C | `Snapshot` | `tick`, `heroes[]` (`id`, `xTenths`, `yTenths`, `hp`, `alive`, `state`, `heroClass`, `carried`, `deposited`, `respawnTicks`), `projectiles[]` (`id`, `xTenths`, `yTenths`, `direction`), `crystals[]` (`id`, `xTenths`, `yTenths`, `carrierId` −1 si suelto), `guards[]` (`id`, `xTenths`, `yTenths`, `hp`, `state`, `facingX`, `facingY` — F3 fase 3; los muertos viajan con `hp=0` hasta reaparecer y el cliente los oculta), `traps[]` (`id`, `col`, `row` — F3 fase 3; no se interpolan, viajan del `Snapshot.reference()`) | 20 Hz, posiciones **absolutas** |
-| S→C | `GameEventMsg` | `kind`, `heroId`, `guardId`, `damage`, `ability`, `col`, `row` (7 componentes; `guardId` solo en `GUARD_ALERTED`/`GUARD_LOST_TARGET`, `col`/`row` en `BLOCK_DESTROYED`/`WALL_*`/`TRAP_*`; los campos que no usa cada tipo van a 0/`null`). F3 fase 3 añade al final del enum `GUARD_ALERTED`, `GUARD_LOST_TARGET`, `TRAP_PLACED`, `TRAP_EXPLODED` y `WALL_PLACED` (ordinales previos intactos; ver `02` §6) | Efectos y sonido |
-| S→C | `MatchEnd` | `winnerId` (ó `NO_WINNER = −1`), `results[]` (`playerId`, `kills`, `crystals`) | **Definido y probado en F2; se envía en F3** |
+| S→C | `GameEventMsg` | `kind`, `heroId`, `guardId`, `damage`, `ability`, `col`, `row` (7 componentes; `guardId` solo en `GUARD_ALERTED`/`GUARD_LOST_TARGET`, `col`/`row` en `BLOCK_DESTROYED`/`WALL_*`/`TRAP_*`, `heroId` en `COUNTDOWN_STARTED` (líder) y `COUNTDOWN_CANCELLED` (ladrón); los campos que no usa cada tipo van a 0/`null`). F3 fase 3 añade al final del enum `GUARD_ALERTED`, `GUARD_LOST_TARGET`, `TRAP_PLACED`, `TRAP_EXPLODED` y `WALL_PLACED`; fase 4 `BONUS_SPAWNED`/`BONUS_PICKED`; fase 5 `COUNTDOWN_STARTED`/`COUNTDOWN_CANCELLED` (ordinales previos intactos; ver `02` §6) | Efectos y sonido |
+| S→C | `MatchEnd` | `winnerId` (ó `NO_WINNER = −1`), `results[]` (`playerId`, `kills`, `crystals`) | **Se envía en F3 fase 5**: cuando `ExtractionVictory` termina (cuenta final superada, límite de tiempo o muerte súbita) o cuando la partida se queda sin héroes; una sola vez por encuentro |
 | C→S | `Ping` | `timestamp` | Cada 2 s |
 | S→C | `Pong` | `timestamp` (eco) | Latencia |
 | C→S | `Leave` | — | Salir (lobby o partida) |
@@ -144,7 +144,7 @@ sequenceDiagram
   loop 20 Hz
     S-->>C: Snapshot + GameEventMsg
   end
-  Note over C,S: MatchEnd se envía en F3
+  Note over C,S: MatchEnd al terminar el encuentro (F3 fase 5: victoria, límite o sin héroes)
 ```
 
 ## 7. Desconexiones y errores (aquí es donde se ve ingeniería real)
