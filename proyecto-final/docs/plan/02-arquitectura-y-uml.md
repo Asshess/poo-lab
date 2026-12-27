@@ -245,9 +245,10 @@ HeroDamaged, HeroDied, HeroRespawned
 AbilityUsed(heroId, tipo), BlockDestroyed(col, fila)
 BonusSpawned(bonusId, tipo), BonusPicked(heroId, tipo)               (F3 fase 4; por red BONUS_SPAWNED viaja sin payload y BONUS_PICKED lleva heroId)
 WallPlaced(heroId, col, fila), WallRejected(heroId, col, fila)        (F3 fase 3; el cliente marca la casilla en su retícula local)
-GuardAlerted(guardId, heroId), GuardLostTarget                        (F3 fase 3; el signo «!»/«?» es F4)
+GuardAlerted(guardId, heroId), GuardLostTarget                        (F3 fase 3; el signo simple «!»/«?» sobre el guardia llegó en F3 fase 6 —S9— y la animada con rebote es F4)
 TrapPlaced(heroId, col, fila), TrapExploded(col, fila)                (F3 fase 3)
 CountdownStarted(leaderId), CountdownCancelled(stealerId)             (F3 fase 5; por red COUNTDOWN_STARTED/COUNTDOWN_CANCELLED, payload en heroId)
+SuddenDeathStarted                                                    (F3 fase 6; por red SUDDEN_DEATH sin payload: la duración la conoce GameConfig en los dos extremos y el cliente pinta el banner con reloj local)
 NoiseEmitted, SurgeWarning, SurgeFired, LeaderMarked, BarrelExploded   (opcionales, ver 16)
 ```
 
