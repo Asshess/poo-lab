@@ -94,15 +94,15 @@ public final class RoomMenuView implements InputProcessor {
         font.setColor(GameView.Palette.WALL_TOP);
         font.draw(batch, "Jugador: " + playerName, 16, h - 68);
 
-        drawOption(w, h, RoomMenuForm.Field.QUICK_PLAY, h - 104,
+        drawOption(w, h, RoomMenuForm.Field.QUICK_PLAY, 92,
                 "Entrar a la primera sala pública con puesto libre");
-        drawOption(w, h, RoomMenuForm.Field.CREATE_ROOM, h - 150,
+        drawOption(w, h, RoomMenuForm.Field.CREATE_ROOM, 140,
                 form.createVisibility() == RoomVisibility.PUBLIC
                         ? "Sala nueva que sale en la lista  ·  P: alternar"
                         : "Sala nueva solo con código  ·  P: alternar");
-        drawOption(w, h, RoomMenuForm.Field.JOIN_ROOM, h - 196,
+        drawOption(w, h, RoomMenuForm.Field.JOIN_ROOM, 188,
                 "Código: " + codeDisplay() + (form.field() == RoomMenuForm.Field.JOIN_ROOM ? "_" : ""));
-        drawOption(w, h, RoomMenuForm.Field.PUBLIC_LIST, h - 242,
+        drawOption(w, h, RoomMenuForm.Field.PUBLIC_LIST, 236,
                 publicRoomsHint());
 
         // Lista de públicas (bajo la opción PUBLIC_LIST).
@@ -113,27 +113,37 @@ public final class RoomMenuView implements InputProcessor {
             font.setColor(GameView.Palette.GUARD);
             font.draw(batch, error, 16, 64);
         }
+        // Sin flechas ni triángulos: la fuente default no trae esos glifos
+        // (saldrían como □). Palabras en su lugar.
         font.setColor(GameView.Palette.GLOW);
-        font.draw(batch, "↑/↓ o TAB: opción    ENTER: elegir    P: pública/privada    ESC: salir",
+        font.draw(batch, "Arriba/Abajo o TAB: opción    ENTER: elegir    P: pública/privada    ESC: salir",
                 16, 28);
         batch.end();
     }
 
-    /** Fila de una de las cuatro opciones (resaltada si tiene el cursor). */
-    private void drawOption(int w, int h, RoomMenuForm.Field option, float y, String hint) {
+    /**
+     * Fila de una de las cuatro opciones (resaltada si tiene el cursor).
+     *
+     * @param top borde superior de la caja en coords de ventana (y hacia
+     *            abajo); la caja mide 44 px, la etiqueta vive a +8 y el hint
+     *            a +26 (dentro). Ojo: {@code font.draw(x, y)} pinta con el
+     *            BORDE SUPERIOR del texto en {@code y} (coords libGDX desde
+     *            abajo), así que el label va en {@code h - top - 8}.
+     */
+    private void drawOption(int w, int h, RoomMenuForm.Field option, int top, String hint) {
         boolean selected = form.field() == option;
         float x = 16f;
         float rowW = w - 32f;
-        float rowH = 38f;
+        int yb = h - top; // borde superior de la caja en coords libGDX
         batch.setColor(selected ? GameView.Palette.GLOW : GameView.Palette.WALL);
-        batch.draw(whiteSprite, x - 2, y - rowH + 8, rowW + 4, rowH + 4);
+        batch.draw(whiteSprite, x - 2, yb - 46, rowW + 4, 48);
         batch.setColor(GameView.Palette.BG);
-        batch.draw(whiteSprite, x, y - rowH + 10, rowW, rowH);
+        batch.draw(whiteSprite, x, yb - 44, rowW, 44);
         font.setColor(selected ? GameView.Palette.GLOW : GameView.Palette.WHITE);
-        String marker = selected ? "▶ " : "   ";
-        font.draw(batch, marker + labelFor(option), x + 10, y - 12);
+        String marker = selected ? "> " : "   ";
+        font.draw(batch, marker + labelFor(option), x + 10, yb - 8);
         font.setColor(GameView.Palette.WALL_TOP);
-        font.draw(batch, hint, x + 40, y - 28);
+        font.draw(batch, hint, x + 40, yb - 26);
     }
 
     /** Dibuja hasta {@link #MAX_LIST_SHOWN} salas públicas con su cursor. */
@@ -141,17 +151,22 @@ public final class RoomMenuView implements InputProcessor {
         List<RoomInfo> rooms = form.publicRooms();
         if (rooms.isEmpty()) {
             font.setColor(GameView.Palette.WALL_TOP);
-            font.draw(batch, "(no hay salas públicas; crea una o usa la rápida)", 56, h - 268);
+            font.draw(batch, "(no hay salas públicas; crea una o usa la rápida)", 56, h - 288);
             return;
         }
         int shown = Math.min(rooms.size(), MAX_LIST_SHOWN);
-        float y = h - 268;
+        // Empieza en h-288 (fila 0 en ventana 288): la caja de la opción
+        // PUBLIC_LIST termina en ventana 280, así que la primera sala queda
+        // debajo con 8 px de aire (si empezara más arriba, el hint de la
+        // opción y la primera fila se solaparían).
+        float y = h - 288;
         for (int i = 0; i < shown; i++) {
             RoomInfo room = rooms.get(i);
             boolean cursor = form.field() == RoomMenuForm.Field.PUBLIC_LIST
                     && i == form.listCursor();
             font.setColor(cursor ? GameView.Palette.GLOW : GameView.Palette.WALL_TOP);
-            String marker = cursor ? "▶ " : "   ";
+            // Sin «▶»: la fuente default no trae ese glifo (saldría □).
+            String marker = cursor ? "> " : "   ";
             String state = room.joinable() ? "abierta" : (room.state() == RoomState.IN_MATCH
                     ? "en partida" : "llena");
             font.draw(batch, marker + room.code() + "   " + room.players() + "/"

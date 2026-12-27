@@ -308,16 +308,20 @@ public final class OnlineView {
         // Código de sala ENORME (F3 fase 7): esquina superior derecha (espacio
         // libre: la columna izquierda y las tarjetas no llegan ahí) para que el
         // anfitrión lo dicta a los demás, con el chip de visibilidad debajo.
+        // El color se pone en codeFont (no en font): son instancias distintas
+        // y font.setColor no afecta a codeFont — con el bug, el código salía
+        // en blanco. Espaciado en coords de ventana: SALA 20..31, código
+        // 48..83 (glifos a 2.3×), chip 92..103; las tarjetas empiezan en 177.
         if (!code.isEmpty()) {
             font.setColor(GameView.Palette.WALL_TOP);
-            font.draw(batch, "SALA", w - 150, h - 30);
-            font.setColor(GameView.Palette.GLOW);
-            codeFont.draw(batch, code, w - 150, h - 64);
+            font.draw(batch, "SALA", w - 150, h - 20);
+            codeFont.setColor(GameView.Palette.GLOW);
+            codeFont.draw(batch, code, w - 150, h - 48);
             if (room != null) {
                 font.setColor(room.visibility() == RoomVisibility.PUBLIC
                         ? GameView.Palette.CRYSTAL : GameView.Palette.TRAP);
                 font.draw(batch, RoomMenuForm.visibilityLabel(room.visibility()),
-                        w - 150, h - 86);
+                        w - 150, h - 92);
             }
         }
         // tarjetas: una por puesto (slot 0..2)
