@@ -57,7 +57,7 @@ while (running) {
 
 ## 4. Protocolo de mensajes
 
-Implementado en `ve.ucab.crystalheist.net` (módulo `core`): `Protocol`, `MessageType`, los 18 mensajes como `record`, `MessageCodec` y `HelloValidator`. Los mensajes de sala de F3 (`QuickPlay`, `CreateRoom`, `JoinRoom`, `ListRooms`, ...) viven en `15` §6 y `13` §5; **esta sección es canónica para el subconjunto de F2**, que es el que existe en el código.
+Implementado en `ve.ucab.crystalheist.net` (módulo `core`): `Protocol`, `MessageType`, `MessageCodec` y `HelloValidator`. F2 tiene 18 mensajes; **F3 fase 7 añadió 6 más** (salas múltiples: `QuickPlay`, `CreateRoom`, `JoinRoom`, `ListRooms`/`RoomList`, `Rematch` — 24 tipos en total, apéndiceados al final de `MessageType` con los ordinales de F2 intactos). Los de sala viven en `15` §6 (canónico para F3); **esta sección es canónica para el subconjunto de F2**.
 
 ### Framing
 
@@ -67,8 +67,8 @@ Cada mensaje viaja como `[int longitud][byte tipo][payload]`:
 - `tipo` = `ordinal()` de `MessageType`.
 - `payload` = campos en big-endian con `DataOutputStream`/`DataInputStream` (**prohibido `ObjectOutputStream`**).
 - `MessageCodec.write(Message, DataOutputStream)` / `read(DataInputStream)`. El `read` devuelve `null` ante un EOF ordenado (desconexión limpia) y lanza `ProtocolException` ante longitud inválida (≤0 o >64 KB), tipo desconocido, frame truncado o payload corrupto (código de enum fuera de rango, cadena UTF inválida) → se cierra **esa** conexión y el servidor sigue (§7).
-- `Protocol.VERSION = 4` (1 en la fase 1–3 de F2; 2 en la fase 4 al añadir `seed` a `RoomUpdate`; 3 en la fase 5 al añadir `SERVIDOR_CERRADO` a `ErrorCode`; 4 en la fase 1 de F3 al añadir `crystals[]` y `carried` al `Snapshot`, ver `docs/decisiones.md`); todo cambio de mensaje la sube y actualiza esta sección y `15` §6.
-  - **Excepción F3 (decisión de `docs/PROMPT-F3.md` §4):** las fases 1–5 comparten un único bump `3→4`. Las fases intermedias de F3 (p. ej. la 2, que añade `deposited`/`respawnTicks` al `Snapshot` y los eventos de muerte/depósito) **amplían la V4 sin volver a subirla**, porque ninguna build V4 se publica fuera de la rama `feat/F3-reglas-completas` (servidor y cliente se construyen juntos). El siguiente bump real es `4→5` en la fase 7 (mensajes de salas). Cada mensaje modificado o nuevo lleva aun así su test de ida y vuelta y esta sección al día.
+- `Protocol.VERSION = 5` (1 en la fase 1–3 de F2; 2 en la fase 4 al añadir `seed` a `RoomUpdate`; 3 en la fase 5 al añadir `SERVIDOR_CERRADO` a `ErrorCode`; 4 en la fase 1 de F3 al añadir `crystals[]` y `carried` al `Snapshot`; **5 en la fase 7 de F3 al añadir los mensajes de salas y `visibility` a `RoomUpdate`**, ver `docs/decisiones.md`); todo cambio de mensaje la sube y actualiza esta sección y `15` §6.
+  - **Excepción F3 (decisión de `docs/PROMPT-F3.md` §4):** las fases 1–5 comparten un único bump `3→4`. Las fases intermedias de F3 (p. ej. la 2, que añade `deposited`/`respawnTicks` al `Snapshot` y los eventos de muerte/depósito) **amplían la V4 sin volver a subirla**, porque ninguna build V4 se publica fuera de la rama `feat/F3-reglas-completas` (servidor y cliente se construyen juntos). El bump `4→5` llegó en la fase 7 (mensajes de salas). Cada mensaje modificado o nuevo lleva aun así su test de ida y vuelta y esta sección al día.
 
 ### Mensajes de F2 (18)
 
@@ -77,7 +77,7 @@ Cada mensaje viaja como `[int longitud][byte tipo][payload]`:
 | C→S | `Hello` | `protocolVersion`, `name` (1–16: letras, números, espacio, `_`, `-`; se recorta, doc 15 §7), `serverPassword` | Primer mensaje obligatorio (5 s) |
 | S→C | `HelloAccepted` | `yourId` | Conexión aceptada |
 | S→C | `RoomJoined` | `code`, `hostId`, `slot` (0–2 por orden de llegada) | Al conectar se entra en la sala única |
-| S→C | `RoomUpdate` | `code`, `players[]` (`id`, `name`, `slot`, `heroClass` ó nulo, `ready`, `isHost`), `mapStyle`, `mode`, `state`, `seed` (semilla del próximo mapa, fase 4) | Cualquier cambio del lobby |
+| S→C | `RoomUpdate` | `code`, `players[]` (`id`, `name`, `slot`, `heroClass` ó nulo, `ready`, `isHost`), `mapStyle`, `mode`, `state`, `seed` (semilla del próximo mapa, fase 4), `visibility` (F3 fase 7: `PUBLIC`/`PRIVATE`; en la sala única de F2 siempre viaja `PUBLIC`) | Cualquier cambio del lobby |
 | C→S | `ChooseClass` | `heroClass` | Elegir clase en el lobby |
 | C→S | `ReadyToggle` | `ready` | Marcar listo |
 | C→S | `ConfigureMatch` | `mapStyle`, `mode` | Solo el anfitrión; si no → `NO_ERES_ANFITRION` |
@@ -91,7 +91,9 @@ Cada mensaje viaja como `[int longitud][byte tipo][payload]`:
 | C→S | `Ping` | `timestamp` | Cada 2 s |
 | S→C | `Pong` | `timestamp` (eco) | Latencia |
 | C→S | `Leave` | — | Salir (lobby o partida) |
-| S→C | `ErrorMsg` | `code` (`VERSION_INCOMPATIBLE`, `CLAVE_INCORRECTA`, `NOMBRE_INVALIDO`, `SERVIDOR_LLENO`, `SALA_LLENA`, `SALA_EN_PARTIDA`, `NO_ERES_ANFITRION`, `DEMASIADAS_SOLICITUDES`, `SERVIDOR_CERRADO` (fase 5: el anfitrión cerró el servidor embebido o el servidor se apaga); `SALA_NO_EXISTE` reservado para F3) | Rechazos y avisos de cierre |
+| S→C | `ErrorMsg` | `code` (`VERSION_INCOMPATIBLE`, `CLAVE_INCORRECTA`, `NOMBRE_INVALIDO`, `SERVIDOR_LLENO`, `SALA_LLENA`, `SALA_EN_PARTIDA`, `NO_ERES_ANFITRION`, `DEMASIADAS_SOLICITUDES`, `SERVIDOR_CERRADO` (fase 5: el anfitrión cerró el servidor embebido o el servidor se apaga), `SALA_NO_EXISTE` (en uso desde F3 fase 7: `JoinRoom` con un código inexistente o una sala ya cerrada)) | Rechazos y avisos de cierre |
+
+**F3 fase 7 (24 tipos en total):** apéndiceados al final de `MessageType` (ordinales de F2 intactos; round-trip de codec en `MessageCodecRoundTripTest`). Cliente → servidor: `QuickPlay` (—), `CreateRoom(visibility)`, `JoinRoom(code)`, `ListRooms` (—), `Rematch` (—). Servidor → cliente: `RoomList(rooms[])`, donde cada `RoomInfo` viaja como `(code, players, maxPlayers, mapStyle, state)` —`maxPlayers` viaja para que el cliente no asuma el tope (el servidor manda)— y `joinable()` es deducida (`state == OPEN && players < maxPlayers`). Campos, reglas y alcance de la desviación del diseño en `15` §6 (canónico para F3).
 
 Validación del `Hello` (orden fijo, `HelloValidator`, puro y testable sin socket): versión → clave → nombre.
 
@@ -105,7 +107,7 @@ Validación del `Hello` (orden fijo, `HelloValidator`, puro y testable sin socke
 
 - Posiciones **absolutas** (no deltas) para tolerar pérdidas de estado, comprimidas a `short` en **décimas de casilla**.
 - Frecuencia 20 Hz (`GameConfig.SNAPSHOT_RATE`); la simulación corre a 30 Hz (§3).
-- En F2 el snapshot lleva héroes (con `HeroState` activo/dormido/muerto) y proyectiles. En F3 se amplía por fases: fase 1 `crystals[]` (`carrierId` −1 = suelto; los llevados siguen la posición de su portador) y `carried` por héroe; fase 2 `deposited` y `respawnTicks`; fase 3 `guards[]` (los muertos viajan con `hp=0` hasta reaparecer; el cliente los oculta) y `traps[]` (no se interpolan, van del `Snapshot.reference()`); fase 4 `bonuses[]` (séptimo componente: `SnapshotBonus(id, xTenths, yTenths, typeCode 0..3)`; **no se interpolan**, van del `Snapshot.reference()` como las trampas) y efectos activos por héroe — `SnapshotHero` += `camouflaged`, `boosterTicks`, `superchargeTicks` al final (las conveniencias de las fases 2/3 quedan intactas). **`VERSION` sigue en 4** durante las fases 1–5: el bump 4→5 es de la fase 7.
+- En F2 el snapshot lleva héroes (con `HeroState` activo/dormido/muerto) y proyectiles. En F3 se amplía por fases: fase 1 `crystals[]` (`carrierId` −1 = suelto; los llevados siguen la posición de su portador) y `carried` por héroe; fase 2 `deposited` y `respawnTicks`; fase 3 `guards[]` (los muertos viajan con `hp=0` hasta reaparecer; el cliente los oculta) y `traps[]` (no se interpolan, van del `Snapshot.reference()`); fase 4 `bonuses[]` (séptimo componente: `SnapshotBonus(id, xTenths, yTenths, typeCode 0..3)`; **no se interpolan**, van del `Snapshot.reference()` como las trampas) y efectos activos por héroe — `SnapshotHero` += `camouflaged`, `boosterTicks`, `superchargeTicks` al final (las conveniencias de las fases 2/3 quedan intactas). **`VERSION` se quedó en 4** durante las fases 1–5; el bump 4→5 llegó en la fase 7 (mensajes de salas).
 
 ## 5. Suavizar el movimiento en el cliente
 
