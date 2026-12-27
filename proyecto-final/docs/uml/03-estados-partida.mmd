@@ -1,14 +1,23 @@
-%% UML v1 (F2, 22/12) — Estados de la partida (doc 02 §7, plan 02 §7).
+%% UML v2 (F3 fase 8, 27/12) — Estados de la partida (doc 02 §7, plan 02 §7).
 %% Máquina de estados del ciclo completo: lobby, cuenta regresiva, juego,
-%% cuenta final y fin. La implementa Room (server) en F2; F3 añadirá los
-%% estados de guardia y héroe.
+%% cuenta final, muerte súbita y fin. La implementa Room (server) como
+%% OPEN → COUNTDOWN → IN_MATCH → FINISHED → (reabre a OPEN con revancha |
+%% CLOSED); este diagrama es el flujo de JUGO que produce ExtractionVictory
+%% (F3 fase 5): cuenta final por depositar 10 (RF-21), robo/cancelación por
+%% rival vivo en la zona del líder, muerte súbita de 30 s ante empate en el
+%% límite de 8 min (baseline de depositados; quien lo supere gana en orden
+%% de registro; timer agotado → NO_WINNER). La revancha (F3 fase 7) reabre
+%% la sala con semilla nueva: todos listos → cuenta natural.
+%% Los estados del guardia (09) y del héroe (12) tienen diagrama propio.
 stateDiagram-v2
     [*] --> Lobby
-    Lobby --> CuentaInicial : 3 jugadores listos
-    CuentaInicial --> EnJuego : 3-2-1 (countdown 3 s)
-    EnJuego --> CuentaFinal : alguien deposita 10 cristales
-    CuentaFinal --> EnJuego : cuenta cancelada
-    CuentaFinal --> Fin : llega a 0
-    EnJuego --> Fin : tiempo agotado
-    Fin --> Lobby : revancha
+    Lobby --> CuentaInicial : sala llena y todos listos (ReadyToggle/Rematch)
+    CuentaInicial --> EnJuego : 3-2-1 (countdown 3 s de Room)
+    EnJuego --> CuentaFinal : alguien deposita CRYSTALS_TO_WIN = 10 (CountdownStarted; la cuenta final PAUSA el límite de tiempo)
+    CuentaFinal --> EnJuego : cuenta cancelada — rival VIVO roba 1 depositado cada 2 s y el total baja de 10 (CountdownCancelled)
+    CuentaFinal --> Fin : la cuenta llega a 0 → gana el líder
+    EnJuego --> MuerteSubita : MATCH_SECONDS = 8 min agotados y EMPATE en depositados (SuddenDeathStarted)
+    MuerteSubita --> Fin : alguien supera la marca (gana en orden de registro) o el timer de 30 s se agota → NO_WINNER (−1)
+    EnJuego --> Fin : tiempo agotado sin empate → gana el de más depositados
+    Fin --> Lobby : revancha (Rematch; afterMatch reabre con semilla nueva y ready=false)
     Fin --> [*]

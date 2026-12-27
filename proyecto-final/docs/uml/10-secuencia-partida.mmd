@@ -1,0 +1,55 @@
+%% UML v1 (F3 fase 8, 27/12) — Secuencia de una partida de Extracción
+%% (doc 02 §7 «Secuencia 2: recolectar y depositar», F3; PROMPT-F3 fase 8
+%% «secuencia de partida: lobby → cristales → victoria»).
+%% El servidor manda (regla 1): el cliente solo envía intenciones y el
+%% World decide todo — daño, recolección, depósito y victoria. El orden
+%% fijo de World.tick es: héroes → proyectiles → cristales → bonus →
+%% guardias → trampas → depósitos → vida/muerte/respawn → victoria →
+%% eventos. MatchSession difunde Snapshot a 20 Hz y los eventos como
+%% GameEventMsg; al terminar, Room reabre el lobby (revancha posible).
+sequenceDiagram
+    autonumber
+    participant C as Cliente (OnlineView)
+    participant R as Room (hilo de la sala)
+    participant MS as MatchSession
+    participant W as World
+    participant EC as EnergyCore
+    participant EV as ExtractionVictory
+
+    R->>MS: startMatch(semilla, estilo, cuadrícula, spawns, zonas, hostId)
+    MS->>W: new World(mapa, Random(semilla)) + addHero(héroe, playerIndex 1..3)
+    MS->>W: spawnInitialGuards() (solo online, el escalado es 1 cada 90 s hasta 4)
+    MS-->>C: MatchStart(seed, mapStyle, grid, core, spawns, zonas, hostId)
+
+    loop cada tick (30 Hz, reloj inyectado)
+        W->>EC: tick(dt, world)
+        EC-->>W: CrystalSpawned cada CRYSTAL_SPAWN_SECONDS = 6 s<br/>(dispersión CRYSTAL_SPAWN_SCATTER con el Random inyectado,<br/>tope MAX_LOOSE_CRYSTALS = 8 sueltos)
+        Note over W: héroes (intenciones) → proyectiles (DDA) → cristales<br/>→ bonus → guardias → trampas → depósitos → vida → victoria
+        W-->>MS: drainEvents() (GameEvent)
+        MS-->>C: GameEventMsg por evento (CRYSTAL_PICKED, CRYSTAL_DEPOSITED, …)
+    end
+
+    Note over W: Recoger (RF-13): punto-vs-AABB en orden de lista →<br/>CrystalPicked → Inventory del héroe. El peso frena:<br/>effectiveSpeed = base/(1 + 0.15·n) y el botín brilla<br/>(glowRadius/detectRadius crecen — riesgo/recompensa)
+
+    Note over W: Depositar (RF-11): solo en la ZONA PROPIA, en lote →<br/>CrystalDeposited(count) + addDeposited(count), <br/>el cristal sale del mapa (drainInventory)
+
+    W->>EV: update(world, dt) tras updateDeposits
+    alt primer jugador en depositar CRYSTALS_TO_WIN = 10 (RF-21)
+        EV-->>W: CountdownStarted(leaderId) — cuenta final de 10 s<br/>(pausa el límite de tiempo)
+        opt rival VIVO en la celda del centro de la zona del líder
+            EV->>EV: roba 1 depositado cada STEAL_SECONDS = 2 s<br/>(addDeposited(-1), NO se transfiere)
+            EV-->>W: si baja de 10 → CountdownCancelled(stealerId)
+        end
+        EV-->>R: isFinished() cuando la cuenta llega a 0 → gana el líder
+    else límite de MATCH_SECONDS = 8 min agotado
+        alt más depositados gana
+            EV-->>R: winnerId = el de más depositados
+        else empate
+            EV-->>W: SuddenDeathStarted — 30 s extra (baseline de depositedCount, <br/>quien lo supere gana en orden de registro)
+            EV-->>R: timer agotado sin marca → NO_WINNER (−1)
+        end
+    end
+
+    R->>MS: finishMatch (una sola vez: guarda matchOver)
+    MS-->>C: MatchEnd(winnerId, PlayerResult[] con bajas y cristales)
+    R->>R: afterMatch: reabre el lobby (ready=false, semilla nueva, OPEN)<br/>— revancha con Rematch (todos listos → cuenta natural)

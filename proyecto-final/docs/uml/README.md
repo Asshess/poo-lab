@@ -9,19 +9,24 @@ cambia una clase pública, actualiza el `.mmd` correspondiente en la misma PR.
 | Archivo | Diagrama | Fase |
 |---|---|---|
 | `01-casos-de-uso.mmd` | Casos de uso (v1; versión final en F5) | F0 |
-| `02-clases-dominio-f0.mmd` | Clases del dominio `core` + **mapas procedurales** (v7: `MapGenerator`, `RuleBasedMapGenerator`, `FixedMapGenerator`, `MapValidator`, `MapRule` y las 8 reglas R1–R8, `MapStyle`, `GeneratedMap`, `MapGraph`, `ProtectedCells`, `MapTemplate`) + capa cliente (modo solo) + **cliente de red** (v8, F2 fase 5: `MainView` con Solo/Online-LAN/Alojar, `ConnectView`/`ConnectForm`, `ConnectionTarget` (record `core.net`, PUBLIC/LOCAL/OTHER), `EmbeddedServer`, `LaggySocket`, `OnlineView`, `NetSession`, `NetConnection`, `ClientSocket`, `SnapshotBuffer`, `HeroPrediction`, `CollisionGrid`, `LauncherConfig` con `--lag`, `DesktopLauncher`) **+ servidor headless** (`Room`, `MatchSession`, `GameLoop`, `RoomManager` con `shutdown()`/`playersConnected()`, `GameServer`, `ClientSession`, `ServerConfig`, `MessageRateLimiter`, `RoomCommand`, `Clock`/`SystemClock`) | F0, se actualiza cada fase |
-| `03-estados-partida.mmd` | Estados de la partida: Lobby → CuentaInicial → EnJuego → CuentaFinal → Fin (implementados en `Room`, F2) | F2 |
+| `02-clases-dominio-f0.mmd` | Clases del dominio `core` + **mapas procedurales** + capa cliente (modo solo y red) + **cliente de red** + **servidor headless** (v9, F3 fase 8: F3 completo — cristales/`Inventory` y `EnergyCore` (fase 1), muerte/respawn (fase 2), `Guard` con patrón State (`GuardState`/`PatrolState`/`ChaseState`/`SearchState`), `PathFinder` (A*), `VisionSensor`, `PatrolRoute`, `GuardSpawner`, `Trap` (fase 3), jerarquía `Bonus` (4 subclases) y `BonusFactory` (fase 4), `ExtractionVictory` con cuenta final, robo y muerte súbita (fases 5-6), `RoomManager` multi-sala con `RoomCommand_RematchMsg` y `ServerConfig.maxRooms` (fase 7); cliente: `RoomMenuView`/`RoomMenuForm`, `FogOfWar`, `HeroEffects`, `NetSession` con 7 estados y `request*`, `SnapshotBuffer$InterpolatedGuard`) | F0, se actualiza cada fase |
+| `03-estados-partida.mmd` | Estados de la partida (v2): Lobby → CuentaInicial → EnJuego → CuentaFinal → MuerteSubita → Fin → (revancha) Lobby (implementados en `Room` y `ExtractionVictory`) | F2, v2 en F3 fase 8 |
 | `04-secuencia-tick.mmd` | Secuencia de un fotograma del modo solo: input → `LocalSession.advance` → `World.tick` → eventos → render (un solo hilo) | F1 |
 | `05-despliegue.mmd` | Despliegue: Online (VPS systemd 24/7), LAN anfitrión embebido (IP manual), local — solo TCP 5555; el descubrimiento UDP es F4 (doc 13 §11) y no se representa | F2 |
 | `06-secuencia-lobby-partida.mmd` | Secuencia lobby → partida: `Hello` → `HelloAccepted`/`RoomUpdate` → `ChooseClass`/`ReadyToggle` → countdown → `MatchStart` → `Snapshot`/`GameEventMsg` + `Ping`/`Pong` (el servidor manda, regla 1) | F2 |
 | `07-secuencia-desconeccion.mmd` | Desconexión a mitad de partida: invitado caído → héroe dormido 30 s (`MatchSession.dormantSinceTick`); anfitrión cierra → `RoomManager.shutdown()` + `ErrorMsg(SERVIDOR_CERRADO)` | F2 |
 | `08-secuencia-latencia.mmd` | Latencia e interpolación: `LaggySocket` (+100 ms/sentido, 5 % pérdida de `Snapshot`), `SnapshotBuffer` (dibuja t−100 ms interpolando), `HeroPrediction`, ping ruteado por el socket laggy | F2 |
+| `09-estados-guardia.mmd` | Estados del guardia: Patrulla → Persecución → Búsqueda → Patrulla (`VisionSensor` con cono + brillo, timings del doc 05 §2) | F3 fase 8 |
+| `10-secuencia-partida.mmd` | Secuencia de una partida de Extracción: lobby → `MatchStart` → tick con `EnergyCore`/cristales/depósitos → cuenta final/robo → `MatchEnd` → revancha | F3 fase 8 |
+| `11-secuencia-salas.mmd` | Salas múltiples: `QuickPlay`/`CreateRoom`/`JoinRoom`/`ListRooms` → dos salas paralelas con `MatchEnd` disjunto → `Rematch` | F3 fase 8 |
+| `12-estados-heroe.mmd` | Estados del héroe: Vivo → Muerto → Invulnerable → Vivo (muerte y respawn orquestados por `World`; RF-14..17) | F3 fase 8 |
+| `13-clases-red-protocolo.mmd` | Clases de red/protocolo: `Protocol` (VERSION 5), `Message`/`MessageType` (24), `MessageCodec`, los records C↔S y S→C, `RoomInfo`/`RoomVisibility` (F3 fase 7), `Snapshot` (7 componentes) y `GameEventMsg`/`EventKind` (20) | F2, completo en F3 fase 8 |
+| `14-secuencia-disparar.mmd` | Secuencia: disparar (`ShootIntent` → cola de sala → `World.shoot` → `Projectile` DDA → `HeroDamaged`/`BlockDestroyed`) | F3 fase 8 |
 
 Faltan (según `docs/plan/02`, sección 7):
 
-- Secuencia: disparar (`ShootIntent` → `Projectile` → `HeroDamaged`) — F3
-- Secuencia: recolectar y depositar — F3
-- Estados del guardia — F3
+- Casos de uso versión final — F5
+- Diagrama de actividad (partida completa) — F5
 - Plantillas de issue y PR — ver issue 12 del doc 12
 
 ## Cómo exportar los SVG y PNG
@@ -36,4 +41,18 @@ y en este sandbox hace falta `--no-sandbox`:
 # { "args": ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"] }
 mmdc -i <archivo>.mmd -o <archivo>.svg -p /tmp/opencode/mmdc-config.json
 mmdc -i <archivo>.mmd -o <archivo>.png -p /tmp/opencode/mmdc-config.json
+```
+
+**Ojo con `02`**: Mermaid (v12) rechaza cualquier diagrama de más de 50 000
+caracteres (`maxTextSize`, límite global de `mermaidAPI`) y exporta un SVG
+casi vacío con el texto «Maximum text size in diagram exceeded». El v9 del
+diagrama de clases supera ese límite, así que se exporta con un config
+adicional que lo sube (y `--size` para el PNG):
+
+```bash
+# /tmp/opencode/mmdc-big-config.json  →  { "maxTextSize": 1000000 }
+mmdc -i 02-clases-dominio-f0.mmd -o 02-clases-dominio-f0.svg \
+  -p /tmp/opencode/mmdc-config.json -c /tmp/opencode/mmdc-big-config.json
+mmdc -i 02-clases-dominio-f0.mmd -o 02-clases-dominio-f0.png \
+  -p /tmp/opencode/mmdc-config.json -c /tmp/opencode/mmdc-big-config.json --size 2800
 ```
