@@ -546,6 +546,16 @@ public final class OnlineView {
         seenProjectiles.clear();
         shootSfxArmed = false;
         paused = false;
+        // Banners y cooldown de la partida anterior (F3 fase 6): un
+        // MatchStart nuevo es una partida nueva. Sin esto, la súbita de la
+        // partida anterior podía sobrevivir una revancha rápida (la guarda
+        // «restante <= 0» del banner de cuenta final lo protegía, pero la
+        // de súbita no: un ganador que depositó pronto + revancha rápida
+        // dejaba el banner viejo pintado).
+        countdownLeaderId = -1;
+        countdownStartMillis = -1;
+        suddenDeathStartMillis = -1;
+        abilitySentMillis = -1;
     }
 
     /** La clase del lobby; si no hay, el servidor usará Tirador por defecto. */
