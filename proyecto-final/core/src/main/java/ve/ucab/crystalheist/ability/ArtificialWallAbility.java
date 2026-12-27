@@ -2,6 +2,7 @@ package ve.ucab.crystalheist.ability;
 
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.TrapPlaced;
+import ve.ucab.crystalheist.event.WallPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.model.Vec2;
@@ -16,7 +17,9 @@ import ve.ucab.crystalheist.model.Vec2;
  *       que mira: el {@code World} verifica con BFS que el mapa siga
  *       conectado (cada Spawn hacia el Núcleo y el Núcleo hacia la Zona de
  *       cada jugador) y con A* que ninguna ruta de patrulla quede cerrada
- *       (tarea 3.9); si falla, se emite {@link WallRejected}.</li>
+ *       (tarea 3.9); si se coloca se emite {@link WallPlaced} y si falla,
+ *       {@link WallRejected} — el cliente marca la casilla en su retícula
+ *       local en ambos casos.</li>
  *   <li><b>Trampa explosiva</b> en la propia casilla del Saboteador (RF-16,
  *       ambig. 4 de 01 §3): se activa con la entrada de un rival o guardia,
  *       explota con radio 1,5 y 35 de daño, no daña al dueño y sí a los
@@ -40,7 +43,12 @@ public final class ArtificialWallAbility implements SpecialAbility {
     public boolean activate(Hero hero, World world) {
         Vec2 cell = world.wallTargetCell(hero);
         boolean wallOk = world.tryPlaceArtificialWall(cell);
-        if (!wallOk) {
+        if (wallOk) {
+            // El cliente necesita la casilla para marcar su retícula local
+            // (dibujo y predicción); sin este evento el muro sería invisible
+            // en modo online (F3 fase 3).
+            world.emitEvent(new WallPlaced(hero.id(), (int) cell.x(), (int) cell.y()));
+        } else {
             world.emitEvent(new WallRejected(hero.id(), (int) cell.x(), (int) cell.y()));
         }
         boolean trapOk = world.tryPlaceTrap(hero);

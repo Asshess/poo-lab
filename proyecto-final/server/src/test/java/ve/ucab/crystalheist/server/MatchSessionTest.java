@@ -22,6 +22,7 @@ import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
 import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
+import ve.ucab.crystalheist.event.WallPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
@@ -87,6 +88,11 @@ class MatchSessionTest {
                 MatchSession.toMessage(new BlockDestroyed(3, 4)));
         assertEquals(GameEventMsg.wallRejected(1, 5, 6),
                 MatchSession.toMessage(new WallRejected(1, 5, 6)));
+        // El muro colocado también viaja (F3 fase 3): sin este caso el hilo
+        // de la sala revienta con IllegalArgumentException al colocarlo, y el
+        // cliente no podría marcar la casilla en su retícula local.
+        assertEquals(GameEventMsg.wallPlaced(1, 5, 6),
+                MatchSession.toMessage(new WallPlaced(1, 5, 6)));
         // Cristales (F3 fase 1): sin estos casos el hilo de la sala revienta
         // con IllegalArgumentException en cada tick que emite un cristal.
         // CrystalPicked viaja como (crystalId, heroId); el mensaje de red

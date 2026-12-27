@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.map.ArtificialWall;
 import ve.ucab.crystalheist.map.DestructibleBlock;
 import ve.ucab.crystalheist.map.FloorTile;
 import ve.ucab.crystalheist.map.IndestructibleWall;
@@ -533,6 +534,13 @@ public final class OnlineView {
                     grid.setTile(e.col(), e.row(), FloorTile.INSTANCE);
                 }
                 case WALL_REJECTED -> hitSfx.play();
+                // El muro artificial se marca en la retícula local: dibujo y
+                // predicción lo ven (F3 fase 3; sin esto el muro del
+                // Saboteador sería invisible en modo online).
+                case WALL_PLACED -> {
+                    grid.setTile(e.col(), e.row(), ArtificialWall.INSTANCE);
+                    abilitySfx.play();
+                }
                 // El SFX propio de cristales llega con el audio de F4; la
                 // recogida reutiliza el chime de habilidad por ahora.
                 case CRYSTAL_PICKED -> abilitySfx.play();
@@ -590,6 +598,9 @@ public final class OnlineView {
                     color = GameView.Palette.WALL;
                 } else if (tileObj instanceof DestructibleBlock) {
                     color = GameView.Palette.CRATE;
+                } else if (tileObj instanceof ArtificialWall) {
+                    // muro del Saboteador: color de su clase (F3 fase 3)
+                    color = GameView.claseColor(HeroClass.SABOTEUR);
                 } else {
                     color = ((col + row) & 1) == 0 ? GameView.Palette.FLOOR_A
                             : GameView.Palette.FLOOR_B;
@@ -599,7 +610,7 @@ public final class OnlineView {
                 }
                 batch.setColor(color);
                 batch.draw(whiteSprite, sx, sy, tile, tile);
-                if (tileObj instanceof IndestructibleWall) {
+                if (tileObj instanceof IndestructibleWall || tileObj instanceof ArtificialWall) {
                     batch.setColor(GameView.Palette.WALL_TOP);
                     batch.draw(whiteSprite, sx, sy + tile - 5, tile, 5);
                 }

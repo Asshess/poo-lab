@@ -184,6 +184,7 @@ class MessageCodecRoundTripTest {
         roundTrip(GameEventMsg.abilityUsed(1, AbilityType.TANK_SHIELD));
         roundTrip(GameEventMsg.blockDestroyed(3, 4));
         roundTrip(GameEventMsg.wallRejected(2, 5, 6));
+        roundTrip(GameEventMsg.wallPlaced(2, 5, 6));
         roundTrip(GameEventMsg.crystalSpawned());
         roundTrip(GameEventMsg.crystalPicked(4));
         roundTrip(GameEventMsg.heroDied(2));

@@ -18,8 +18,8 @@ import ve.ucab.crystalheist.ability.AbilityType;
  * @param damage daño recibido (solo {@link EventKind#HERO_DAMAGED})
  * @param ability habilidad activada (solo {@link EventKind#ABILITY_USED})
  * @param col columna afectada (solo {@link EventKind#BLOCK_DESTROYED},
- *            {@link EventKind#WALL_REJECTED}, {@link EventKind#TRAP_PLACED}
- *            y {@link EventKind#TRAP_EXPLODED})
+ *            {@link EventKind#WALL_REJECTED}, {@link EventKind#WALL_PLACED},
+ *            {@link EventKind#TRAP_PLACED} y {@link EventKind#TRAP_EXPLODED})
  * @param row fila afectada (mismos tipos que {@code col})
  */
 public record GameEventMsg(EventKind kind, int heroId, int guardId, int damage,
@@ -49,6 +49,15 @@ public record GameEventMsg(EventKind kind, int heroId, int guardId, int damage,
     /** {@code WallRejected} → evento de red. */
     public static GameEventMsg wallRejected(int heroId, int col, int row) {
         return new GameEventMsg(EventKind.WALL_REJECTED, heroId, 0, 0, null, col, row);
+    }
+
+    /**
+     * {@code WallPlaced} → evento de red (F3 fase 3): {@code heroId} es el
+     * Saboteador y {@code col}/{@code row} la casilla del muro; el cliente la
+     * marca en su retícula local (dibujo y predicción).
+     */
+    public static GameEventMsg wallPlaced(int heroId, int col, int row) {
+        return new GameEventMsg(EventKind.WALL_PLACED, heroId, 0, 0, null, col, row);
     }
 
     /**

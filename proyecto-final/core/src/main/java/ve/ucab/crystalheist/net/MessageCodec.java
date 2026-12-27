@@ -241,6 +241,11 @@ public final class MessageCodec {
                 d.writeShort(e.col());
                 d.writeShort(e.row());
             }
+            case WALL_PLACED -> {
+                d.writeInt(e.heroId());
+                d.writeShort(e.col());
+                d.writeShort(e.row());
+            }
             case CRYSTAL_SPAWNED -> {
                 // sin payload: la posición del cristal viaja en el Snapshot
             }
@@ -462,6 +467,8 @@ public final class MessageCodec {
             case BLOCK_DESTROYED ->
                     GameEventMsg.blockDestroyed(d.readUnsignedShort(), d.readUnsignedShort());
             case WALL_REJECTED -> GameEventMsg.wallRejected(d.readInt(),
+                    d.readUnsignedShort(), d.readUnsignedShort());
+            case WALL_PLACED -> GameEventMsg.wallPlaced(d.readInt(),
                     d.readUnsignedShort(), d.readUnsignedShort());
             case CRYSTAL_SPAWNED -> GameEventMsg.crystalSpawned();
             case CRYSTAL_PICKED -> GameEventMsg.crystalPicked(d.readInt());

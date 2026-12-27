@@ -15,6 +15,7 @@ import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.AbilityUsed;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.TrapPlaced;
+import ve.ucab.crystalheist.event.WallPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
@@ -170,6 +171,8 @@ class AbilityTest {
                 "el muro se rechaza pero la trampa propia se coloca: surtió efecto");
         List<GameEvent> eventos = world.drainEvents();
         assertTrue(tieneEvento(eventos, WallRejected.class), "la parte del muro sigue rechazada");
+        assertFalse(tieneEvento(eventos, WallPlaced.class),
+                "un muro rechazado no se anuncia como colocado");
         assertTrue(tieneEvento(eventos, TrapPlaced.class), "la parte de la trampa se colocó");
         // La retícula quedó intacta y la conectividad sigue en pie.
         assertInstanceOf(FloorTile.class, world.tileAt(8, 4));
@@ -190,6 +193,9 @@ class AbilityTest {
         List<GameEvent> eventos = world.drainEvents();
         assertTrue(tieneEvento(eventos, AbilityUsed.class));
         assertFalse(tieneEvento(eventos, WallRejected.class));
+        // El muro colocado se anuncia al cliente (F3 fase 3): sin este evento
+        // la retícula local no lo sabría y el muro sería invisible online.
+        assertTrue(tieneEvento(eventos, WallPlaced.class));
         assertInstanceOf(ArtificialWall.class, world.tileAt(3, 5));
         assertEquals(1, world.countArtificialWalls());
     }

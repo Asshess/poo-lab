@@ -456,7 +456,8 @@ public final class GameView implements ApplicationListener {
         };
     }
 
-    private static Color claseColor(HeroClass clase) {
+    /** Color de la clase (lo reutiliza {@link OnlineView} para el muro artificial). */
+    public static Color claseColor(HeroClass clase) {
         return switch (clase) {
             case SHOOTER -> Palette.SHOOTER;
             case TANK -> Palette.TANK;

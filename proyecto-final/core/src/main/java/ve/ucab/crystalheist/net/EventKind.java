@@ -33,7 +33,10 @@ public enum EventKind {
     /** El Saboteador colocó una trampa explosiva (F3 fase 3, RF-06c). */
     TRAP_PLACED,
     /** Una trampa explotó al entrar un rival o un guardia (F3 fase 3, RF-16). */
-    TRAP_EXPLODED;
+    TRAP_EXPLODED,
+    /** El Saboteador colocó un muro artificial (F3 fase 3, RF-06c): el
+     *  cliente marca la casilla en su retícula local (dibujo y predicción). */
+    WALL_PLACED;
 
     /**
      * Devuelve el tipo que corresponde a un byte de red.

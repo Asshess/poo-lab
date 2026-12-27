@@ -21,6 +21,7 @@ import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
 import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
+import ve.ucab.crystalheist.event.WallPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.guard.Guard;
 import ve.ucab.crystalheist.hero.Hero;
@@ -265,6 +266,9 @@ public final class MatchSession {
         }
         if (event instanceof WallRejected rejected) {
             return GameEventMsg.wallRejected(rejected.heroId(), rejected.col(), rejected.row());
+        }
+        if (event instanceof WallPlaced placed) {
+            return GameEventMsg.wallPlaced(placed.heroId(), placed.col(), placed.row());
         }
         if (event instanceof CrystalSpawned) {
             // Sin payload: la posición del cristal viaja en el Snapshot.
