@@ -12,6 +12,7 @@ import java.util.List;
 import ve.ucab.crystalheist.ability.AbilityType;
 import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.model.Direction;
 
 /**
@@ -188,6 +189,10 @@ public final class MessageCodec {
             d.writeInt(h.carried());
             d.writeInt(h.deposited());
             d.writeInt(h.respawnTicks());
+            // Fase 4: efectos de bonus activos (RF-19/20).
+            d.writeBoolean(h.camouflaged());
+            d.writeShort(h.boosterTicks());
+            d.writeShort(h.superchargeTicks());
         }
         d.writeByte(s.projectiles().size());
         for (Snapshot.SnapshotProjectile p : s.projectiles()) {
@@ -218,6 +223,14 @@ public final class MessageCodec {
             d.writeInt(t.id());
             d.writeShort(t.col());
             d.writeShort(t.row());
+        }
+        // Fase 4: bonus sueltos (RF-18). El tipo viaja como byte unsigned.
+        d.writeByte(s.bonuses().size());
+        for (Snapshot.SnapshotBonus b : s.bonuses()) {
+            d.writeInt(b.id());
+            d.writeShort(b.xTenths());
+            d.writeShort(b.yTenths());
+            d.writeByte(b.typeCode());
         }
     }
 
@@ -268,6 +281,10 @@ public final class MessageCodec {
                 d.writeShort(e.col());
                 d.writeShort(e.row());
             }
+            case BONUS_SPAWNED -> {
+                // sin payload: posición y tipo viajan en el Snapshot
+            }
+            case BONUS_PICKED -> d.writeInt(e.heroId());
         }
     }
 
@@ -411,8 +428,13 @@ public final class MessageCodec {
             int carried = d.readInt();
             int deposited = d.readInt();
             int respawnTicks = d.readInt();
+            // Fase 4: efectos de bonus activos (RF-19/20).
+            boolean camouflaged = d.readBoolean();
+            short boosterTicks = d.readShort();
+            short superchargeTicks = d.readShort();
             heroes.add(new Snapshot.SnapshotHero(id, x, y, hp, alive, state, heroClass,
-                    carried, deposited, respawnTicks));
+                    carried, deposited, respawnTicks, camouflaged, boosterTicks,
+                    superchargeTicks));
         }
         int projectileCount = d.readUnsignedByte();
         List<Snapshot.SnapshotProjectile> projectiles = new ArrayList<>(projectileCount);
@@ -453,7 +475,19 @@ public final class MessageCodec {
             short row = d.readShort();
             traps.add(new Snapshot.SnapshotTrap(id, col, row));
         }
-        return new Snapshot(tick, heroes, projectiles, crystals, guards, traps);
+        int bonusCount = d.readUnsignedByte();
+        List<Snapshot.SnapshotBonus> bonuses = new ArrayList<>(bonusCount);
+        for (int i = 0; i < bonusCount; i++) {
+            int id = d.readInt();
+            short x = d.readShort();
+            short y = d.readShort();
+            int typeCode = d.readUnsignedByte();
+            if (typeCode > Bonus.CODE_CAMOUFLAGE) {
+                throw new ProtocolException("código de bonus inválido: " + typeCode);
+            }
+            bonuses.add(new Snapshot.SnapshotBonus(id, x, y, typeCode));
+        }
+        return new Snapshot(tick, heroes, projectiles, crystals, guards, traps, bonuses);
     }
 
     private static GameEventMsg readGameEvent(DataInputStream d)
@@ -483,6 +517,8 @@ public final class MessageCodec {
                     d.readUnsignedShort(), d.readUnsignedShort());
             case TRAP_EXPLODED ->
                     GameEventMsg.trapExploded(d.readUnsignedShort(), d.readUnsignedShort());
+            case BONUS_SPAWNED -> GameEventMsg.bonusSpawned();
+            case BONUS_PICKED -> GameEventMsg.bonusPicked(d.readInt());
         };
     }
 

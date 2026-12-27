@@ -3,6 +3,7 @@ package ve.ucab.crystalheist.net;
 import java.util.List;
 import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.model.Direction;
 
 /**
@@ -14,8 +15,9 @@ import ve.ucab.crystalheist.model.Direction;
  * por héroe, los cristales que carga ({@code carried}), los depositados
  * ({@code deposited}, fase 2) y los ticks de respawn si está muerto
  * ({@code respawnTicks}, fase 2); los guardias ({@code guards[]}) y las
- * trampas activas ({@code traps[]}) se añaden en la fase 3. Los bonus se
- * añaden en la fase 4.</p>
+ * trampas activas ({@code traps[]}) se añaden en la fase 3; los bonus sueltos
+ * ({@code bonuses[]}) y los efectos activos por héroe ({@code camouflaged},
+ * {@code boosterTicks}, {@code superchargeTicks}) en la fase 4 (RF-18..20).</p>
  *
  * @param tick número de tick del servidor
  * @param heroes héroes del mundo
@@ -24,12 +26,15 @@ import ve.ucab.crystalheist.model.Direction;
  * @param guards guardias de la partida (fase 3; los muertos viajan con
  *               {@code hp == 0} hasta su reaparición, 05 §5)
  * @param traps trampas activas del Saboteador (fase 3)
+ * @param bonuses bonus sueltos en el mapa (fase 4, RF-18); los recogidos
+ *                desaparecen de la lista
  */
 public record Snapshot(long tick, List<SnapshotHero> heroes,
                        List<SnapshotProjectile> projectiles,
                        List<SnapshotCrystal> crystals,
                        List<SnapshotGuard> guards,
-                       List<SnapshotTrap> traps) implements Message {
+                       List<SnapshotTrap> traps,
+                       List<SnapshotBonus> bonuses) implements Message {
 
     public Snapshot {
         heroes = List.copyOf(heroes);
@@ -37,15 +42,26 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
         crystals = List.copyOf(crystals);
         guards = List.copyOf(guards);
         traps = List.copyOf(traps);
+        bonuses = List.copyOf(bonuses);
     }
 
     /**
-     * Constructor sin guardias ni trampas (modo solo, tests y demos):
+     * Constructor sin guardias, trampas ni bonus (modo solo, tests y demos):
      * equivale a un snapshot de la fase 2.
      */
     public Snapshot(long tick, List<SnapshotHero> heroes,
             List<SnapshotProjectile> projectiles, List<SnapshotCrystal> crystals) {
-        this(tick, heroes, projectiles, crystals, List.of(), List.of());
+        this(tick, heroes, projectiles, crystals, List.of(), List.of(), List.of());
+    }
+
+    /**
+     * Constructor sin bonus (tests y demos): equivale a un snapshot de la
+     * fase 3.
+     */
+    public Snapshot(long tick, List<SnapshotHero> heroes,
+            List<SnapshotProjectile> projectiles, List<SnapshotCrystal> crystals,
+            List<SnapshotGuard> guards, List<SnapshotTrap> traps) {
+        this(tick, heroes, projectiles, crystals, guards, traps, List.of());
     }
 
     @Override
@@ -69,10 +85,19 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
      * @param respawnTicks ticks de respawn restantes si el héroe está
      *                     {@link HeroState#DEAD} (F3 fase 2, RF-17); 0 en
      *                     cualquier otro estado
+     * @param camouflaged si el camuflaje está activo (F3 fase 4, RF-20): el
+     *                    cliente lo dibuja translúcido y sin halo de brillo
+     * @param boosterTicks ticks de Propulsor restantes (F3 fase 4, RF-19); el
+     *                     cliente los convierte a segundos dividiendo por
+     *                     {@link ve.ucab.crystalheist.rules.GameConfig#TICK_RATE}
+     * @param superchargeTicks ticks de la ventana «cooldown a cero» del
+     *                         Supercargador restantes (F3 fase 4, RF-19)
      */
     public record SnapshotHero(int id, short xTenths, short yTenths, short hp,
                                boolean alive, HeroState state, HeroClass heroClass,
-                               int carried, int deposited, int respawnTicks) {
+                               int carried, int deposited, int respawnTicks,
+                               boolean camouflaged, short boosterTicks,
+                               short superchargeTicks) {
 
         public SnapshotHero {
             if (state == null) {
@@ -81,6 +106,17 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
             if (heroClass == null) {
                 throw new NullPointerException("heroClass no puede ser null");
             }
+        }
+
+        /**
+         * Constructor sin efectos de bonus (tests y demos): equivale a un
+         * héroe de la fase 3.
+         */
+        public SnapshotHero(int id, short xTenths, short yTenths, short hp,
+                boolean alive, HeroState state, HeroClass heroClass,
+                int carried, int deposited, int respawnTicks) {
+            this(id, xTenths, yTenths, hp, alive, state, heroClass, carried,
+                    deposited, respawnTicks, false, (short) 0, (short) 0);
         }
     }
 
@@ -149,5 +185,26 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
      * @param row fila de la casilla
      */
     public record SnapshotTrap(int id, short col, short row) {
+    }
+
+    /**
+     * Un bonus suelto en el mapa dentro del snapshot (F3 fase 4, RF-18). No
+     * se interpola: los bonus están quietos en la casilla donde cayó el
+     * bloque (mismo criterio que las trampas).
+     *
+     * @param id id del bonus
+     * @param xTenths posición X en décimas de casilla (centro de la casilla)
+     * @param yTenths posición Y en décimas de casilla
+     * @param typeCode tipo del bonus ({@code 0..3}, ver {@link Bonus#CODE_HEALTH}):
+     *                 el cliente pinta un color por tipo
+     */
+    public record SnapshotBonus(int id, short xTenths, short yTenths, int typeCode) {
+
+        public SnapshotBonus {
+            if (typeCode < Bonus.CODE_HEALTH || typeCode > Bonus.CODE_CAMOUFLAGE) {
+                throw new IllegalArgumentException(
+                        "código de bonus fuera de rango: " + typeCode);
+            }
+        }
     }
 }

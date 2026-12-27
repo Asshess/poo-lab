@@ -2,7 +2,9 @@ package ve.ucab.crystalheist;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +12,8 @@ import java.util.Random;
 import java.util.Set;
 import ve.ucab.crystalheist.combat.Trap;
 import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.BonusPicked;
+import ve.ucab.crystalheist.event.BonusSpawned;
 import ve.ucab.crystalheist.event.CrystalDeposited;
 import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
@@ -25,6 +29,8 @@ import ve.ucab.crystalheist.guard.GuardSpawner;
 import ve.ucab.crystalheist.guard.PatrolRoute;
 import ve.ucab.crystalheist.guard.PathFinder;
 import ve.ucab.crystalheist.hero.Hero;
+import ve.ucab.crystalheist.item.Bonus;
+import ve.ucab.crystalheist.item.BonusFactory;
 import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.ArtificialWall;
 import ve.ucab.crystalheist.map.EnergyCore;
@@ -87,6 +93,24 @@ public final class World {
     private int nextGuardId = 1;
     /** Contador de ids de trampas (mismo criterio de espacio propio). */
     private int nextTrapId = 1;
+    /** Contador de ids de bonus (mismo criterio de espacio propio). */
+    private int nextBonusId = 1;
+    /**
+     * Bonus sueltos en el mapa (RF-18): los suelta un bloque roto con
+     * probabilidad {@link GameConfig#BONUS_DROP_CHANCE} y los retira la
+     * recogida por colisión. {@code ArrayList} en orden de aparición: el
+     * recorrido es determinista (regla de oro 4).
+     */
+    private final List<Bonus> bonuses = new ArrayList<>();
+    /**
+     * Bonus de duración activos por héroe (F3 fase 4, RF-19): el reloj de
+     * caducidad vive aquí —el {@code World} manda los tiempos (regla de oro
+     * 2)— y al vencer se llama a {@link Bonus#expire}. Un efecto a la vez
+     * por héroe: un bonus de duración nuevo reemplaza al anterior.
+     * {@code LinkedHashMap} en orden de recogida: recorrido determinista
+     * (regla de oro 4).
+     */
+    private final Map<Integer, ActiveBonus> activeBonuses = new LinkedHashMap<>();
     /** Segundos desde el último intento de escalado de guardias (01 §4.5). */
     private float guardScaleTimer;
     /**
@@ -240,6 +264,8 @@ public final class World {
         projectiles.removeIf(p -> !p.isAlive());
         updateHeroesLife();
         updateCrystals();
+        updateBonuses();
+        updateActiveBonuses(dt);
         updateDeposits();
         if (energyCore != null) {
             energyCore.tick(dt, this);
@@ -732,11 +758,154 @@ public final class World {
         int maxRow = (int) Math.floor(area.y() + area.height());
         for (int row = minRow; row <= maxRow; row++) {
             for (int col = minCol; col <= maxCol; col++) {
-                if (map.inBounds(col, row) && grid[row][col].isDestructible()) {
-                    grid[row][col] = FloorTile.INSTANCE;
-                    emitEvent(new BlockDestroyed(col, row));
+                destroyBlockAt(col, row);
+            }
+        }
+    }
+
+    /**
+     * Rompe el bloque destructible de la casilla (lo convierte en piso, emite
+     * {@link BlockDestroyed} y, con probabilidad {@link
+     * GameConfig#BONUS_DROP_CHANCE}, suelta un bonus en ella — RF-18). Es la
+     * única puerta de rotura de bloques: la usan el proyectil que agota el HP
+     * del crate y la embestida del Tanque, así el drop vive en un solo sitio.
+     *
+     * @param col columna de la casilla
+     * @param row fila de la casilla
+     * @return true si la casilla tenía un bloque y quedó rota
+     */
+    public boolean destroyBlockAt(int col, int row) {
+        if (!map.inBounds(col, row) || !grid[row][col].isDestructible()) {
+            return false;
+        }
+        grid[row][col] = FloorTile.INSTANCE;
+        emitEvent(new BlockDestroyed(col, row));
+        if (random.nextFloat() < GameConfig.BONUS_DROP_CHANCE) {
+            dropBonusAt(col, row);
+        }
+        return true;
+    }
+
+    /**
+     * Suelta un bonus de tipo al azar en el centro de la casilla (lo usa
+     * {@link #destroyBlockAt}; el tipo lo elige el {@link Random} inyectado).
+     *
+     * @param col columna de la casilla
+     * @param row fila de la casilla
+     * @return el bonus creado y registrado
+     */
+    public Bonus dropBonusAt(int col, int row) {
+        Bonus bonus = BonusFactory.create(random, nextBonusId++,
+                new Vec2(col + 0.5f, row + 0.5f));
+        bonuses.add(bonus);
+        emitEvent(new BonusSpawned(bonus.id(), bonus.typeCode()));
+        return bonus;
+    }
+
+    /**
+     * Recoge los bonus que un héroe vivo pisa (RF-19): colisión AABB entre el
+     * hitbox del héroe y el del bonus, en orden de lista (determinista). El
+     * efecto se aplica por polimorfismo ({@link Bonus#apply}); los de
+     * duración quedan activos en el héroe hasta caducar en su {@code
+     * tickTimers}.
+     */
+    private void updateBonuses() {
+        Iterator<Bonus> it = bonuses.iterator();
+        while (it.hasNext()) {
+            Bonus bonus = it.next();
+            for (Hero hero : heroes) {
+                if (hero.isAlive() && hero.bounds().intersects(bonus.bounds())) {
+                    bonus.apply(hero);
+                    if (bonus.getDuration() > 0f) {
+                        // Un bonus de duración reemplaza al activo del héroe
+                        // (un efecto a la vez): el anterior se revierte ya.
+                        ActiveBonus previous = activeBonuses.get(hero.id());
+                        if (previous != null) {
+                            previous.bonus.expire(hero);
+                        }
+                        activeBonuses.put(hero.id(),
+                                new ActiveBonus(bonus, bonus.getDuration()));
+                    }
+                    it.remove();
+                    emitEvent(new BonusPicked(hero.id(), bonus.typeCode()));
+                    break;
                 }
             }
+        }
+    }
+
+    /**
+     * Caduca los bonus de duración activos (F3 fase 4): decrementa su reloj y
+     * llama a {@link Bonus#expire} al vencer. El reloj vive aquí (el
+     * {@code World} manda los tiempos); el héroe solo guarda el estado
+     * resultante. El recorrido usa el {@link LinkedHashMap} (orden de
+     * recogida, determinista — regla de oro 4).
+     *
+     * @param dt duración del tick en segundos
+     */
+    private void updateActiveBonuses(float dt) {
+        Iterator<Map.Entry<Integer, ActiveBonus>> it =
+                activeBonuses.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Integer, ActiveBonus> entry = it.next();
+            ActiveBonus active = entry.getValue();
+            active.secondsLeft -= dt;
+            Hero hero = findHero(entry.getKey());
+            if (hero == null) {
+                it.remove(); // el héroe se fue: el efecto se pierde sin estado
+                continue;
+            }
+            if (active.secondsLeft <= 0f) {
+                active.bonus.expire(hero);
+                it.remove();
+            }
+        }
+    }
+
+    /** @return los bonus sueltos en el mapa, en orden de aparición. */
+    public List<Bonus> bonuses() {
+        return Collections.unmodifiableList(bonuses);
+    }
+
+    /**
+     * Tipo del bonus de duración activo de un héroe (F3 fase 4): lo lee el
+     * servidor para el {@code Snapshot} ({@code boosterTicks} /
+     * {@code superchargeTicks}).
+     *
+     * @param heroId id del héroe
+     * @return código de tipo ({@code 0..3}) o -1 si no lleva bonus activo
+     */
+    public int activeBonusType(int heroId) {
+        ActiveBonus active = activeBonuses.get(heroId);
+        return active == null ? -1 : active.bonus.typeCode();
+    }
+
+    /**
+     * Segundos restantes del bonus de duración activo de un héroe (F3 fase
+     * 4): lo lee el servidor para los ticks del {@code Snapshot}.
+     *
+     * @param heroId id del héroe
+     * @return segundos restantes (&ge; 0), o 0 si no lleva bonus activo
+     */
+    public float activeBonusSecondsLeft(int heroId) {
+        ActiveBonus active = activeBonuses.get(heroId);
+        return active == null ? 0f : Math.max(0f, active.secondsLeft);
+    }
+
+    /**
+     * Bonus de duración activo de un héroe con su reloj de caducidad (F3
+     * fase 4). El reloj lo decrementa {@link World#updateActiveBonuses}; el
+     * bonus y el héroe son objetos vivos de la simulación, propiedad del
+     * {@code World}.
+     */
+    private static final class ActiveBonus {
+
+        final Bonus bonus;
+        float secondsLeft;
+
+        ActiveBonus(Bonus bonus, float secondsLeft) {
+            this.bonus = bonus;
+            this.secondsLeft = secondsLeft;
         }
     }
 

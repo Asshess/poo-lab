@@ -42,6 +42,20 @@ public final class GameConfig {
     public static final float RESPAWN_SECONDS = 5f;
     public static final float SPAWN_INVULNERABLE_SECONDS = 2f;
     public static final float BONUS_DROP_CHANCE = 0.25f;
+    /** Tamaño (en casillas) del hitbox de un bonus en el mapa. */
+    public static final float BONUS_SIZE = 0.5f;
+    /** HP que cura la Poción de Salud (RF-19, 01 §4.4). */
+    public static final int HEAL_AMOUNT = 30;
+    /** Coeficiente de peso con Propulsor activo (01 §4.3: 0,15 → 0,075). */
+    public static final float BOOSTER_WEIGHT_COEFFICIENT = 0.075f;
+    /** Multiplicador de velocidad con Propulsor activo (+25 %, 01 §4.3). */
+    public static final float BOOSTER_SPEED_MULT = 1.25f;
+    /** Duración del Propulsor en segundos (01 §4.4). */
+    public static final float BOOSTER_DURATION_SECONDS = 6f;
+    /** Duración de la ventana «cooldown a cero» del Supercargador (01 §4.4). */
+    public static final float SUPERCHARGER_DURATION_SECONDS = 5f;
+    /** Duración del Camuflaje en segundos (RF-20, 01 §4.3). */
+    public static final float CAMOUFLAGE_DURATION_SECONDS = 5f;
 
     // Héroe (AABB del personaje en casillas; el enunciado no fija tamaño)
     public static final float HERO_SIZE = 0.6f;
@@ -200,7 +214,22 @@ public final class GameConfig {
      * @return velocidad efectiva en casillas/segundo
      */
     public static float effectiveSpeed(float baseSpeed, int crystals) {
-        return baseSpeed / (1f + WEIGHT_COEFFICIENT * crystals);
+        return effectiveSpeed(baseSpeed, crystals, WEIGHT_COEFFICIENT);
+    }
+
+    /**
+     * Velocidad efectiva con un coeficiente de peso propio: con Propulsor
+     * activo el coeficiente baja a {@link #BOOSTER_WEIGHT_COEFFICIENT}
+     * (01 §4.3); el +25 % de velocidad lo aporta {@link
+     * ve.ucab.crystalheist.hero.Hero#speedMultiplier()}, no esta fórmula.
+     *
+     * @param baseSpeed velocidad base en casillas/segundo
+     * @param crystals  cristales en el inventario (>= 0)
+     * @param coef      coeficiente de peso (0,15 normal; 0,075 con propulsor)
+     * @return velocidad efectiva en casillas/segundo
+     */
+    public static float effectiveSpeed(float baseSpeed, int crystals, float coef) {
+        return baseSpeed / (1f + coef * crystals);
     }
 
     /**

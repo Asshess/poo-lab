@@ -97,6 +97,20 @@ public abstract class Character extends Entity {
         shield = null;
     }
 
+    /**
+     * Cura HP hasta el máximo (Poción de Salud, RF-19). Un héroe muerto no
+     * se cura: el {@code World} solo reparte bonus a héroes vivos, y la
+     * guarda evita dejar un estado incoherente (HP > 0 con muerto).
+     *
+     * @param amount HP a curar (&ge; 0; se recorta al máximo)
+     */
+    public void heal(int amount) {
+        if (amount <= 0 || hp <= 0) {
+            return;
+        }
+        hp = Math.min(maxHp, hp + amount);
+    }
+
     /** @return el escudo activo, o {@code null} si no hay. */
     public Shield shield() {
         return shield;

@@ -36,7 +36,15 @@ public enum EventKind {
     TRAP_EXPLODED,
     /** El Saboteador colocó un muro artificial (F3 fase 3, RF-06c): el
      *  cliente marca la casilla en su retícula local (dibujo y predicción). */
-    WALL_PLACED;
+    WALL_PLACED,
+    /** Un bloque roto soltó un bonus en el mapa (F3 fase 4, RF-18): posición
+     *  y tipo viajan en el {@code Snapshot} ({@code bonuses[]}); el evento
+     *  solo dispara el efecto de aparición. */
+    BONUS_SPAWNED,
+    /** Un héroe recogió un bonus (F3 fase 4, RF-19): el efecto ya se aplicó
+     *  en el servidor y viaja en el estado del héroe del {@code Snapshot}
+     *  ({@code camouflaged}, {@code boosterTicks}, {@code superchargeTicks}). */
+    BONUS_PICKED;
 
     /**
      * Devuelve el tipo que corresponde a un byte de red.

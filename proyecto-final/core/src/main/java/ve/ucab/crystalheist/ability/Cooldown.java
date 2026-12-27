@@ -36,6 +36,15 @@ public final class Cooldown {
     }
 
     /**
+     * Deja el cooldown listo de inmediato («cooldown a cero», Supercargador
+     * RF-19): el reloj interno vuelve a su valor inicial, así que
+     * {@link #isReady(float)} devuelve true en cualquier instante.
+     */
+    public void reset() {
+        readyAtSeconds = 0f;
+    }
+
+    /**
      * @param now tiempo actual en segundos del mundo
      * @return segundos que faltan (0 cuando está listo)
      */

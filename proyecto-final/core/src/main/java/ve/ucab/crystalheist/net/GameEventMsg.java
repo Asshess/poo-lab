@@ -141,6 +141,26 @@ public record GameEventMsg(EventKind kind, int heroId, int guardId, int damage,
         return new GameEventMsg(EventKind.TRAP_EXPLODED, 0, 0, 0, null, col, row);
     }
 
+    /**
+     * {@code BonusSpawned} → evento de red (F3 fase 4, RF-18). Sin payload,
+     * mismo criterio que {@link #crystalSpawned()}: la posición y el tipo del
+     * bonus viajan en el {@code Snapshot} ({@code bonuses[]}); este evento
+     * solo dispara el efecto de aparición en el cliente.
+     */
+    public static GameEventMsg bonusSpawned() {
+        return new GameEventMsg(EventKind.BONUS_SPAWNED, 0, 0, 0, null, 0, 0);
+    }
+
+    /**
+     * {@code BonusPicked} → evento de red (F3 fase 4, RF-19): {@code heroId}
+     * es quien recogió. El tipo y el efecto no viajan aquí: el estado del
+     * bonus activo se refleja en el {@code Snapshot} ({@code camouflaged},
+     * {@code boosterTicks}, {@code superchargeTicks}) y el cliente lo deduce.
+     */
+    public static GameEventMsg bonusPicked(int heroId) {
+        return new GameEventMsg(EventKind.BONUS_PICKED, heroId, 0, 0, null, 0, 0);
+    }
+
     @Override
     public MessageType type() {
         return MessageType.GAME_EVENT;

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import ve.ucab.crystalheist.ability.AbilityType;
 import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.map.WorldMap;
 import ve.ucab.crystalheist.model.Direction;
@@ -159,10 +160,12 @@ class MessageCodecRoundTripTest {
     void snapshotIdaYVuelta() throws Exception {
         Message original = new Snapshot(1234L,
                 // deposited y respawnTicks con valores distintivos: si el
-                // codec los escribiera en otro orden, la ida y vuelta fallaría
-                List.of(new Snapshot.SnapshotHero(0, (short) 310, (short) 190, (short) 90, true, HeroState.ACTIVE, HeroClass.SHOOTER, 3, 2, 0),
-                        new Snapshot.SnapshotHero(1, (short) 100, (short) 200, (short) 0, false, HeroState.DORMANT, HeroClass.TANK, 0, 1, 0),
-                        new Snapshot.SnapshotHero(2, (short) 50, (short) 50, (short) 77, true, HeroState.DEAD, HeroClass.SABOTEUR, 10, 7, 150)),
+                // codec los escribiera en otro orden, la ida y vuelta fallaría.
+                // Fase 4: camouflaged/boosterTicks/superchargeTicks también
+                // con valores distintivos por héroe.
+                List.of(new Snapshot.SnapshotHero(0, (short) 310, (short) 190, (short) 90, true, HeroState.ACTIVE, HeroClass.SHOOTER, 3, 2, 0, true, (short) 120, (short) 0),
+                        new Snapshot.SnapshotHero(1, (short) 100, (short) 200, (short) 0, false, HeroState.DORMANT, HeroClass.TANK, 0, 1, 0, false, (short) 0, (short) 0),
+                        new Snapshot.SnapshotHero(2, (short) 50, (short) 50, (short) 77, true, HeroState.DEAD, HeroClass.SABOTEUR, 10, 7, 150, false, (short) 0, (short) 95)),
                 List.of(new Snapshot.SnapshotProjectile(1, (short) 320, (short) 191, Direction.EAST),
                         new Snapshot.SnapshotProjectile(2, (short) 100, (short) 100, Direction.SOUTH)),
                 List.of(new Snapshot.SnapshotCrystal(7, (short) 155, (short) 260, -1),
@@ -173,9 +176,16 @@ class MessageCodecRoundTripTest {
                 List.of(new Snapshot.SnapshotGuard(1, (short) 310, (short) 190, (short) 80, GuardStateType.CHASE, (short) -10, (short) 0),
                         new Snapshot.SnapshotGuard(2, (short) 100, (short) 200, (short) 0, GuardStateType.PATROL, (short) 0, (short) 10)),
                 List.of(new Snapshot.SnapshotTrap(3, (short) 5, (short) 6),
-                        new Snapshot.SnapshotTrap(4, (short) 12, (short) 30)));
+                        new Snapshot.SnapshotTrap(4, (short) 12, (short) 30)),
+                // Fase 4: bonus sueltos, uno por cada código de tipo.
+                List.of(new Snapshot.SnapshotBonus(5, (short) 100, (short) 200, Bonus.CODE_HEALTH),
+                        new Snapshot.SnapshotBonus(6, (short) 310, (short) 190, Bonus.CODE_BOOSTER),
+                        new Snapshot.SnapshotBonus(7, (short) 50, (short) 50, Bonus.CODE_SUPERCHARGER),
+                        new Snapshot.SnapshotBonus(8, (short) 255, (short) 130, Bonus.CODE_CAMOUFLAGE)));
         roundTrip(original);
+        // constructores de conveniencia (fases 2 y 3): misma forma de alambre
         roundTrip(new Snapshot(0L, List.of(), List.of(), List.of()));
+        roundTrip(new Snapshot(0L, List.of(), List.of(), List.of(), List.of(), List.of()));
     }
 
     @Test
@@ -196,6 +206,9 @@ class MessageCodecRoundTripTest {
         roundTrip(GameEventMsg.guardLostTarget(5));
         roundTrip(GameEventMsg.trapPlaced(3, 7, 8));
         roundTrip(GameEventMsg.trapExploded(7, 8));
+        // Fase 4: bonus (sin payload el nacimiento; el recogido lleva héroe).
+        roundTrip(GameEventMsg.bonusSpawned());
+        roundTrip(GameEventMsg.bonusPicked(4));
     }
 
     @Test

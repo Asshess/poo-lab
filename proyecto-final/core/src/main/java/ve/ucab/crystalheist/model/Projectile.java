@@ -163,8 +163,9 @@ public final class Projectile extends Entity {
         if (tile.isDestructible()) {
             Tile after = tile.onHit(damage);
             if (after instanceof FloorTile) {
-                world.placeTile(col, row, after);
-                world.emitEvent(new BlockDestroyed(col, row));
+                // Rotura centralizada en el World (RF-18): el drop de bonus
+                // vive en un solo sitio, no en cada camino de rotura.
+                world.destroyBlockAt(col, row);
             } else {
                 world.placeTile(col, row, after);
             }

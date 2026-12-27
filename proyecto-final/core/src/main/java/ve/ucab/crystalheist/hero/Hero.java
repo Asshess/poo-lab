@@ -42,12 +42,24 @@ public abstract class Hero extends Character {
     private int depositedCount;
     /**
      * Camuflaje activo (RF-20): un héroe camuflado no lo detectan los
-     * guardias (05 §3) y su brillo vale cero. Lo activa el bonus
-     * CAMOUFLAGE de la fase 4 con su temporizador de 5 s; en fase 3 el
-     * flag existe y {@code VisionSensor} lo consulta, pero ningún bonus
-     * lo pone todavía.
+     * guardias (05 §3) y su brillo vale cero. Lo pone y lo quita el bonus
+     * CAMOUFLAGE vía {@code Camuflaje.apply/expire} (F3 fase 4); el reloj
+     * de los 5 s lo lleva el {@link World}, no el héroe.
      */
     private boolean camouflaged;
+    /**
+     * Propulsor activo (RF-19): coeficiente de peso 0,075 y +25 % de
+     * velocidad. Lo pone y lo quita {@code SpeedBooster.apply/expire}; el
+     * reloj de los 6 s lo lleva el {@link World}.
+     */
+    private boolean boosterActive;
+    /**
+     * Ventana «cooldown a cero» del Supercargador abierta (RF-19): usar la
+     * habilidad no consume cooldown. La abre y la cierra
+     * {@code Supercharger.apply/expire}; el reloj de los 5 s lo lleva el
+     * {@link World}.
+     */
+    private boolean supercharged;
 
     protected Hero(int id, String name, HeroClass heroClass, Vec2 position,
             SpecialAbility ability) {
@@ -196,9 +208,9 @@ public abstract class Hero extends Character {
     }
 
     /**
-     * Activa o desactiva el camuflaje (RF-20). Lo llama el bonus
-     * CAMOUFLAGE (fase 4) con su temporizador; los guardias no detectan
-     * héroes camuflados (05 §3).
+     * Activa o desactiva el camuflaje (RF-20). Lo llaman {@code
+     * Camuflaje.apply/expire} a través del {@link World} (que lleva el reloj
+     * de los 5 s); los guardias no detectan héroes camuflados (05 §3).
      *
      * @param camouflaged true para camuflarse
      */
@@ -207,11 +219,58 @@ public abstract class Hero extends Character {
     }
 
     /**
+     * Activa o desactiva el Propulsor (RF-19). Lo llaman {@code
+     * SpeedBooster.apply/expire} a través del {@link World} (que lleva el
+     * reloj de los 6 s): activo, el coeficiente de peso baja a {@link
+     * GameConfig#BOOSTER_WEIGHT_COEFFICIENT} y la velocidad suma {@link
+     * GameConfig#BOOSTER_SPEED_MULT}.
+     *
+     * @param active true para activar el propulsor
+     */
+    public void setBoosterActive(boolean active) {
+        this.boosterActive = active;
+    }
+
+    /** @return true si el Propulsor está activo (RF-19). */
+    public boolean isBoosterActive() {
+        return boosterActive;
+    }
+
+    /**
+     * Abre o cierra la ventana «cooldown a cero» del Supercargador (RF-19).
+     * La abren {@code Supercharger.apply} (además deja la habilidad lista de
+     * inmediato) y la cierra {@code Supercharger.expire}, a través del
+     * {@link World} (que lleva el reloj de los 5 s).
+     *
+     * @param active true para abrir la ventana
+     */
+    public void setSupercharged(boolean active) {
+        this.supercharged = active;
+    }
+
+    /** @return true si la ventana «cooldown a cero» está abierta (RF-19). */
+    public boolean isSupercharged() {
+        return supercharged;
+    }
+
+    /**
+     * Coeficiente de peso vigente: {@link GameConfig#WEIGHT_COEFFICIENT}
+     * (0,15) o {@link GameConfig#BOOSTER_WEIGHT_COEFFICIENT} (0,075) con
+     * Propulsor activo (01 §4.3).
+     */
+    public float weightCoefficient() {
+        return isBoosterActive() ? GameConfig.BOOSTER_WEIGHT_COEFFICIENT
+                : GameConfig.WEIGHT_COEFFICIENT;
+    }
+
+    /**
      * Multiplicador de velocidad por embestida activa (1 sin embestida;
-     * {@link GameConfig#CHARGE_SPEED_MULT} durante la del Tanque).
+     * {@link GameConfig#CHARGE_SPEED_MULT} durante la del Tanque) y por
+     * Propulsor ({@link GameConfig#BOOSTER_SPEED_MULT}); ambos se multiplican.
      */
     public float speedMultiplier() {
-        return isCharging() ? GameConfig.CHARGE_SPEED_MULT : 1f;
+        float mult = isCharging() ? GameConfig.CHARGE_SPEED_MULT : 1f;
+        return isBoosterActive() ? mult * GameConfig.BOOSTER_SPEED_MULT : mult;
     }
 
     /** @return true si la embestida sigue activa. */
@@ -269,7 +328,12 @@ public abstract class Hero extends Character {
         if (!isAlive() || !abilityCooldown.isReady(world.now())) {
             return false;
         }
-        abilityCooldown.start(world.now());
+        // Supercargador (RF-19): dentro de su ventana la habilidad no consume
+        // cooldown — el «cooldown a cero 5 s» de 01 §4.4 permite encadenar
+        // activaciones durante la ventana.
+        if (!isSupercharged()) {
+            abilityCooldown.start(world.now());
+        }
         boolean ok = ability.activate(this, world);
         if (ok) {
             world.emitEvent(new AbilityUsed(id(), ability.type()));
@@ -287,6 +351,9 @@ public abstract class Hero extends Character {
     public void tickTimers(float dt) {
         super.tickTimers(dt);
         chargeSecondsLeft = Math.max(0f, chargeSecondsLeft - dt);
+        // Los efectos de bonus (camuflaje, propulsor, supercargador) no llevan
+        // reloj aquí: el World caduca el bonus activo y llama a expire()
+        // (F3 fase 4). El héroe solo guarda el estado resultante.
         if (dead) {
             respawnSecondsLeft = Math.max(0f, respawnSecondsLeft - dt);
         }
@@ -303,9 +370,11 @@ public abstract class Hero extends Character {
             return;
         }
         // RF-12: el botín pesa — la velocidad base se divide por
-        // (1 + 0.15 * cristales), fórmula de 01 §4.3 en GameConfig.
-        float speed = GameConfig.effectiveSpeed(baseSpeed(), crystalCount())
-                * speedMultiplier();
+        // (1 + coef * cristales), fórmula de 01 §4.3 en GameConfig; con
+        // Propulsor activo el coeficiente baja a 0,075 y el +25 % lo aporta
+        // speedMultiplier().
+        float speed = GameConfig.effectiveSpeed(baseSpeed(), crystalCount(),
+                weightCoefficient()) * speedMultiplier();
         Vec2 step = direction.normalized().times(speed * dt);
         setPosition(world.resolveMovement(position(), step));
         setVelocity(direction.normalized().times(speed));
