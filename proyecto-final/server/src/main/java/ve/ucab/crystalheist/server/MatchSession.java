@@ -15,6 +15,8 @@ import ve.ucab.crystalheist.event.CrystalDeposited;
 import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.CrystalSpawned;
+import ve.ucab.crystalheist.event.CountdownCancelled;
+import ve.ucab.crystalheist.event.CountdownStarted;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.GuardAlerted;
 import ve.ucab.crystalheist.event.GuardLostTarget;
@@ -36,6 +38,7 @@ import ve.ucab.crystalheist.model.Vec2;
 import ve.ucab.crystalheist.net.GameEventMsg;
 import ve.ucab.crystalheist.net.HeroState;
 import ve.ucab.crystalheist.net.MapStyle;
+import ve.ucab.crystalheist.net.MatchEnd;
 import ve.ucab.crystalheist.net.MatchStart;
 import ve.ucab.crystalheist.net.Message;
 import ve.ucab.crystalheist.net.MoveIntent;
@@ -65,6 +68,21 @@ public final class MatchSession {
     private final Consumer<Message> broadcaster;
     private final int dormantTicks;
     private final Map<Integer, Long> dormantSinceTick = new TreeMap<>();
+    /**
+     * {@code true} desde que la partida terminó (victoria de Extracción o
+     * todos los héroes retirados): {@link #tick()} se convierte en un no-op
+     * y {@link #matchEnded()} devuelve {@code true} para que la sala cierre
+     * el encuentro (F3 fase 5, RF-21). El {@code MatchEnd} con las stats se
+     * difunde una sola vez, en {@link #finishMatch(int)}.
+     */
+    private boolean matchOver;
+    /**
+     * Stats ({@code [kills, deposited]}) de los héroes retirados por
+     * dormidos (F3 fase 5): {@link #buildMatchEnd} las usa cuando el héroe
+     * ya no está en el mundo, para que la pantalla final refleje lo que el
+     * jugador hizo antes de irse en vez de 0/0.
+     */
+    private final Map<Integer, int[]> retiredStats = new TreeMap<>();
 
     /**
      * @param world mundo de la partida (ya creado por la sala)
@@ -107,13 +125,76 @@ public final class MatchSession {
     /**
      * Avanza la partida un tick: simula el mundo, convierte los eventos en
      * mensajes de red y retira a los héroes dormidos que cumplieron el plazo.
+     * Al terminar la partida (victoria de Extracción —RF-21/22— o todos los
+     * héroes retirados) difunde el {@code MatchEnd} con las stats y queda
+     * inerte.
      */
     public void tick() {
+        if (matchOver) {
+            return;
+        }
         world.tick(1f / GameConfig.TICK_RATE);
         for (GameEvent event : world.drainEvents()) {
             broadcaster.accept(toMessage(event));
         }
         expireDormantHeroes();
+        // Fase 5 (RF-21): la victoria la evalúa el servidor (ExtractionVictory
+        // dentro del World). Si terminó, o se fueron todos los héroes, el
+        // encuentro cierra con MatchEnd (ganador o NONE) + stats por jugador.
+        if (world.victory().isFinished()) {
+            finishMatch(world.victory().winnerId());
+        } else if (world.heroes().isEmpty()) {
+            finishMatch(MatchEnd.NO_WINNER);
+        }
+    }
+
+    /**
+     * Cierra el encuentro: marca la sesión como terminada y difunde el
+     * {@code MatchEnd} (una sola vez) con el ganador y las stats por jugador.
+     *
+     * @param winnerId id del ganador, o {@link MatchEnd#NO_WINNER} (-1)
+     */
+    private void finishMatch(int winnerId) {
+        if (matchOver) {
+            return;
+        }
+        matchOver = true;
+        broadcaster.accept(buildMatchEnd(winnerId));
+    }
+
+    /**
+     * Construye el {@code MatchEnd} con las stats por jugador (RF-21): bajas
+     * ({@code killCount}, acreditadas por el World al morir un rival) y
+     * cristales depositados ({@code depositedCount}). Un héroe retirado por
+     * dormido usa la instantánea de {@link #retiredStats} (lo que hizo antes
+     * de irse); uno nunca registrado en el mundo contribuye con 0/0.
+     *
+     * @param winnerId id del ganador, o {@link MatchEnd#NO_WINNER}
+     */
+    private MatchEnd buildMatchEnd(int winnerId) {
+        List<MatchEnd.PlayerResult> results = new ArrayList<>(players.size());
+        for (MatchPlayer player : players) {
+            int kills = 0;
+            int crystals = 0;
+            boolean encontrado = false;
+            for (Hero hero : world.heroes()) {
+                if (hero.id() == player.playerId()) {
+                    kills = hero.killCount();
+                    crystals = hero.depositedCount();
+                    encontrado = true;
+                    break;
+                }
+            }
+            if (!encontrado) {
+                int[] archivadas = retiredStats.get(player.playerId());
+                if (archivadas != null) {
+                    kills = archivadas[0];
+                    crystals = archivadas[1];
+                }
+            }
+            results.add(new MatchEnd.PlayerResult(player.playerId(), kills, crystals));
+        }
+        return new MatchEnd(winnerId, results);
     }
 
     /**
@@ -126,9 +207,15 @@ public final class MatchSession {
         dormantSinceTick.put(playerId, world.tickCount());
     }
 
-    /** @return true si ya no queda ningún héroe en la partida. */
+    /**
+     * @return {@code true} si la partida terminó: por victoria de
+     *         Extracción o retiro de todos los héroes (F3 fase 5, RF-21).
+     *         Lo consulta la sala ({@code Room.runOnce}) para cerrar el
+     *         encuentro; el {@code MatchEnd} ya se difundió en
+     *         {@link #finishMatch(int)} durante el último {@link #tick()}.
+     */
     public boolean matchEnded() {
-        return world.heroes().isEmpty();
+        return matchOver || world.heroes().isEmpty();
     }
 
     /** Aplica una intención de movimiento (bitmask de {@link MoveIntent} → vector). */
@@ -342,6 +429,12 @@ public final class MatchSession {
         if (event instanceof BonusPicked picked) {
             return GameEventMsg.bonusPicked(picked.heroId());
         }
+        if (event instanceof CountdownStarted started) {
+            return GameEventMsg.countdownStarted(started.leaderId());
+        }
+        if (event instanceof CountdownCancelled cancelled) {
+            return GameEventMsg.countdownCancelled(cancelled.stealerId());
+        }
         throw new IllegalArgumentException("evento sin mensaje de protocolo: " + event);
     }
 
@@ -387,8 +480,27 @@ public final class MatchSession {
     private void expireDormantHeroes() {
         for (Map.Entry<Integer, Long> entry : new TreeMap<>(dormantSinceTick).entrySet()) {
             if (world.tickCount() - entry.getValue() >= dormantTicks) {
+                snapshotRetiredStats(entry.getKey());
                 world.removeHero(entry.getKey());
                 dormantSinceTick.remove(entry.getKey());
+            }
+        }
+    }
+
+    /**
+     * Guarda las stats del héroe que va a retirarse (F3 fase 5): los
+     * {@code MatchEnd} necesitan las bajas y los depositados de cada
+     * jugador aunque su héroe ya no esté en el mundo. Sin este
+     * instantánea, un jugador que se fue a mitad de partida aparecería con
+     * 0/0 en la pantalla final aunque hubiera ganado antes.
+     *
+     * @param heroId id del héroe que se retira
+     */
+    private void snapshotRetiredStats(int heroId) {
+        for (Hero hero : world.heroes()) {
+            if (hero.id() == heroId) {
+                retiredStats.put(heroId, new int[]{hero.killCount(), hero.depositedCount()});
+                return;
             }
         }
     }

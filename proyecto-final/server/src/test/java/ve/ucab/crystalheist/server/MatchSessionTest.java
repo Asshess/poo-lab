@@ -16,6 +16,8 @@ import ve.ucab.crystalheist.event.CrystalDeposited;
 import ve.ucab.crystalheist.event.CrystalDropped;
 import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.CrystalSpawned;
+import ve.ucab.crystalheist.event.CountdownCancelled;
+import ve.ucab.crystalheist.event.CountdownStarted;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.GuardAlerted;
 import ve.ucab.crystalheist.event.GuardLostTarget;
@@ -137,6 +139,13 @@ class MatchSessionTest {
                 MatchSession.toMessage(new BonusSpawned(3, Bonus.CODE_CAMOUFLAGE)));
         assertEquals(GameEventMsg.bonusPicked(7),
                 MatchSession.toMessage(new BonusPicked(7, Bonus.CODE_HEALTH)));
+        // Cuenta final (F3 fase 5): sin estos casos el hilo de la sala
+        // revienta con IllegalArgumentException al arrancar o cancelarse la
+        // cuenta. COUNTDOWN_STARTED lleva el líder; CANCELLED, el ladrón.
+        assertEquals(GameEventMsg.countdownStarted(1),
+                MatchSession.toMessage(new CountdownStarted(1)));
+        assertEquals(GameEventMsg.countdownCancelled(3),
+                MatchSession.toMessage(new CountdownCancelled(3)));
     }
 
     // respawnTicks (RF-17): 0 para un héroe vivo; para uno muerto, los
@@ -344,5 +353,73 @@ class MatchSessionTest {
         assertTrue(h.camouflaged(), "el efecto camuflaje viaja en el héroe del snapshot");
         assertEquals(0, h.boosterTicks(), "sin propulsor activo, 0 ticks");
         assertEquals(0, h.superchargeTicks(), "sin supercargador activo, 0 ticks");
+    }
+
+    // F3 fase 5 (RF-21): al terminar la partida, el MatchEnd se difunde una
+    // sola vez con las stats por jugador. Caso que la viola: nunca se envía
+    // (el cliente se queda colgado en MATCH) o se envía en cada tick.
+
+    @Test
+    void alTerminarLaPartidaSeDifundeUnMatchEndUnaSolaVezConStats() {
+        World world = worldConDosHeroes();
+        List<ve.ucab.crystalheist.net.Message> difundidos = new java.util.ArrayList<>();
+        MatchSession session = new MatchSession(world, 12345L, MapStyle.LABERINTO,
+                List.of(new MatchSession.MatchPlayer(1, "A", HeroClass.SHOOTER, 0),
+                        new MatchSession.MatchPlayer(2, "B", HeroClass.TANK, 1)),
+                difundidos::add, 5);
+        // Ana mata a Beto con daño atribuido (como un proyectil suyo).
+        world.hero(2).takeDamage(9999, 1);
+        // Ana deposita 3 cristales (stats).
+        world.hero(1).addDeposited(3);
+
+        session.markDormant(1);
+        session.markDormant(2);
+        for (int i = 0; i < 8; i++) {
+            session.tick();
+        }
+        assertTrue(session.matchEnded());
+
+        List<ve.ucab.crystalheist.net.MatchEnd> fines = difundidos.stream()
+                .filter(m -> m instanceof ve.ucab.crystalheist.net.MatchEnd)
+                .map(m -> (ve.ucab.crystalheist.net.MatchEnd) m)
+                .toList();
+        assertEquals(1, fines.size(), "el MatchEnd se difunde exactamente una vez");
+        ve.ucab.crystalheist.net.MatchEnd fin = fines.get(0);
+        assertEquals(ve.ucab.crystalheist.net.MatchEnd.NO_WINNER, fin.winnerId(),
+                "todos se fueron: sin ganador");
+        assertEquals(2, fin.results().size(), "una fila por jugador registrado");
+        ve.ucab.crystalheist.net.MatchEnd.PlayerResult ana = fin.results().stream()
+                .filter(r -> r.playerId() == 1).findFirst().orElseThrow();
+        assertEquals(1, ana.kills(), "la baja de Beto se le acredita a Ana");
+        assertEquals(3, ana.crystals(), "los 3 depositados viajan en las stats");
+        ve.ucab.crystalheist.net.MatchEnd.PlayerResult beto = fin.results().stream()
+                .filter(r -> r.playerId() == 2).findFirst().orElseThrow();
+        assertEquals(0, beto.kills(), "Beto no mató a nadie");
+        assertEquals(0, beto.crystals(), "Beto no depositó");
+    }
+
+    @Test
+    void laVictoriaDeExtraccionCierraLaPartidaConGanadorYStats() {
+        World world = worldConDosHeroes();
+        List<ve.ucab.crystalheist.net.Message> difundidos = new java.util.ArrayList<>();
+        MatchSession session = new MatchSession(world, 12345L, MapStyle.LABERINTO,
+                List.of(new MatchSession.MatchPlayer(1, "A", HeroClass.SHOOTER, 0),
+                        new MatchSession.MatchPlayer(2, "B", HeroClass.TANK, 1)),
+                difundidos::add, 900);
+        // Ana gana: 10 depositados + cuenta final de 10 s sin rivales en su zona.
+        world.hero(1).addDeposited(GameConfig.CRYSTALS_TO_WIN);
+        for (int i = 0; i < (int) (GameConfig.FINAL_COUNTDOWN_SECONDS * GameConfig.TICK_RATE) + 5; i++) {
+            session.tick();
+        }
+        assertTrue(session.matchEnded(), "la cuenta final debe cerrar la partida");
+
+        ve.ucab.crystalheist.net.MatchEnd fin = difundidos.stream()
+                .filter(m -> m instanceof ve.ucab.crystalheist.net.MatchEnd)
+                .map(m -> (ve.ucab.crystalheist.net.MatchEnd) m)
+                .findFirst().orElseThrow();
+        assertEquals(1, fin.winnerId(), "gana Ana, que conservó la bóveda");
+        ve.ucab.crystalheist.net.MatchEnd.PlayerResult ana = fin.results().stream()
+                .filter(r -> r.playerId() == 1).findFirst().orElseThrow();
+        assertEquals(GameConfig.CRYSTALS_TO_WIN, ana.crystals());
     }
 }

@@ -328,6 +328,58 @@ class ServerIntegrationTest {
     }
 
     /**
+     * F3 fase 5 (RF-21): la partida solo termina cuando se retiran todos los
+     * héroes (o hay victoria). Si los dos rivales se van y sus héroes
+     * cumplen el plazo de dormido, el que queda sigue jugando solo: el
+     * snapshot baja a un héroe y la partida continúa. (El {@code MatchEnd}
+     * con stats se verifica en {@link MatchSessionTest}: por socket solo
+     * llegaría a un cliente conectado en el instante del cierre, y ese
+     * instante —victoria con 10 cristales— lo cubre el runbook en vivo.)
+     */
+    @Test
+    void siSeVanLosDosRivalesElQueQuedaSigueJugandoSolo() throws Exception {
+        GameServer server = servidor(configDePrueba(16, 16, 60, 300));
+        try {
+            FakeClient ana = FakeClient.connect(server.port());
+            FakeClient bob = FakeClient.connect(server.port());
+            FakeClient cal = FakeClient.connect(server.port());
+            int idAna = ana.join(Protocol.VERSION, "Ana", CLAVE);
+            bob.join(Protocol.VERSION, "Bob", CLAVE);
+            cal.join(Protocol.VERSION, "Cal", CLAVE);
+            ana.readUntil(MessageType.ROOM_JOINED);
+            bob.readUntil(MessageType.ROOM_JOINED);
+            cal.readUntil(MessageType.ROOM_JOINED);
+            ana.send(new ReadyToggle(true));
+            bob.send(new ReadyToggle(true));
+            cal.send(new ReadyToggle(true));
+            ana.readUntil(MessageType.MATCH_START);
+            bob.readUntil(MessageType.MATCH_START);
+            cal.readUntil(MessageType.MATCH_START);
+
+            // Bob y Cal se van: sus héroes quedan dormidos y se retiran a los
+            // 60 ticks (2 s). Ana no debe quedar bloqueada: sigue jugando sola.
+            bob.close();
+            cal.close();
+
+            Snapshot solo = null;
+            long limite = System.currentTimeMillis() + 8_000;
+            while (solo == null && System.currentTimeMillis() < limite) {
+                Snapshot snap = (Snapshot) ana.readUntil(MessageType.SNAPSHOT);
+                if (snap.heroes().size() == 1) {
+                    solo = snap;
+                }
+            }
+            assertNotNull(solo,
+                    "al retirarse los dos rivales el snapshot debe quedar con un héroe");
+            assertTrue(solo.tick() > 0, "la partida sigue avanzando: no terminó");
+            assertEquals(HeroState.ACTIVE, heroEn(solo, idAna).orElseThrow().state(),
+                    "Ana sigue activa jugando sola");
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
      * Punto (d): un {@code Hello} con versión, clave o nombre inválidos
      * recibe su {@code ErrorMsg} y el servidor cierra la conexión
      * (decisión 8: el error mata solo esa conexión).
