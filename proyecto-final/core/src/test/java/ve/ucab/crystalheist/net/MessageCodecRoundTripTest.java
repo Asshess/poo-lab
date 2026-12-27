@@ -68,8 +68,54 @@ class MessageCodecRoundTripTest {
         Message original = new RoomUpdate("KQTR",
                 List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0, HeroClass.TANK, true, true),
                         new RoomUpdate.RoomPlayer(2, "Luis", 1, null, false, false)),
-                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 48213L);
+                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 48213L,
+                RoomVisibility.PUBLIC);
         roundTrip(original);
+        // F3 fase 7: la visibilidad viaja al final del payload; con PRIVATE
+        // el byte cambia y la ida y vuelta debe distinguirlo.
+        roundTrip(new RoomUpdate("KQTR", List.of(),
+                MapStyle.CRUCES, GameMode.EXTRACCION, RoomState.IN_MATCH, 7L,
+                RoomVisibility.PRIVATE));
+    }
+
+    // ------------------------------------------------------------------
+    // F3 fase 7: mensajes de salas múltiples
+    // ------------------------------------------------------------------
+
+    @Test
+    void quickPlayIdaYVuelta() throws Exception {
+        roundTrip(new QuickPlay());
+    }
+
+    @Test
+    void createRoomIdaYVuelta() throws Exception {
+        roundTrip(new CreateRoom(RoomVisibility.PUBLIC));
+        roundTrip(new CreateRoom(RoomVisibility.PRIVATE));
+    }
+
+    @Test
+    void joinRoomIdaYVuelta() throws Exception {
+        roundTrip(new JoinRoom("KQTR"));
+        roundTrip(new JoinRoom("AAAA"));
+    }
+
+    @Test
+    void listRoomsIdaYVuelta() throws Exception {
+        roundTrip(new ListRooms());
+    }
+
+    @Test
+    void rematchIdaYVuelta() throws Exception {
+        roundTrip(new Rematch());
+    }
+
+    @Test
+    void roomListIdaYVuelta() throws Exception {
+        roundTrip(new RoomList(List.of()));
+        roundTrip(new RoomList(List.of(
+                new RoomInfo("KQTR", 2, 3, MapStyle.LABERINTO, RoomState.OPEN),
+                new RoomInfo("ZZZZ", 3, 3, MapStyle.CRUCES, RoomState.IN_MATCH),
+                new RoomInfo("ABCD", 0, 3, MapStyle.ABIERTO, RoomState.COUNTDOWN))));
     }
 
     @Test

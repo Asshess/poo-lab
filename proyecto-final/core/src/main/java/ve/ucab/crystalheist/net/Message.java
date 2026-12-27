@@ -12,7 +12,8 @@ public sealed interface Message
         permits Hello, HelloAccepted, RoomJoined, RoomUpdate, ChooseClass,
                 ReadyToggle, ConfigureMatch, MatchStart, MoveIntent,
                 ShootIntent, AbilityIntent, Snapshot, GameEventMsg, MatchEnd,
-                Ping, Pong, Leave, ErrorMsg {
+                Ping, Pong, Leave, ErrorMsg,
+                QuickPlay, CreateRoom, JoinRoom, ListRooms, Rematch, RoomList {
 
     /** @return el tipo de red de este mensaje (byte de framing). */
     MessageType type();

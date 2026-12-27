@@ -128,6 +128,19 @@ public final class MessageCodec {
                 // sin payload
             }
             case ErrorMsg e -> d.writeByte(e.code().ordinal());
+            // F3 fase 7: salas múltiples.
+            case QuickPlay q -> {
+                // sin payload
+            }
+            case CreateRoom c -> d.writeByte(c.visibility().ordinal());
+            case JoinRoom j -> d.writeUTF(j.code());
+            case ListRooms l -> {
+                // sin payload
+            }
+            case Rematch r -> {
+                // sin payload
+            }
+            case RoomList l -> writeRoomList(l, d);
         }
         return bos.toByteArray();
     }
@@ -147,6 +160,22 @@ public final class MessageCodec {
         d.writeByte(m.mode().ordinal());
         d.writeByte(m.state().ordinal());
         d.writeLong(m.seed());
+        // F3 fase 7 (apéndice): visibilidad de la sala.
+        d.writeByte(m.visibility().ordinal());
+    }
+
+    /** Escribe la lista de salas públicas (F3 fase 7): tamaño + cada fila. */
+    private static void writeRoomList(RoomList m, DataOutputStream d) throws IOException {
+        // El tope lo pone maxRooms del servidor (pequeño), pero el record
+        // puede viajar en tests: el tamaño va en int para no truncarlo.
+        d.writeInt(m.rooms().size());
+        for (RoomInfo info : m.rooms()) {
+            d.writeUTF(info.code());
+            d.writeInt(info.players());
+            d.writeInt(info.maxPlayers());
+            d.writeByte(info.mapStyle().ordinal());
+            d.writeByte(info.state().ordinal());
+        }
     }
 
     private static void writeMatchStart(MatchStart m, DataOutputStream d) throws IOException {
@@ -344,6 +373,14 @@ public final class MessageCodec {
                 case PONG -> new Pong(d.readLong());
                 case ERROR_MSG -> new ErrorMsg(
                         enumAt(ErrorCode.class, d.readUnsignedByte(), "código de error"));
+                // F3 fase 7: salas múltiples.
+                case QUICK_PLAY -> new QuickPlay();
+                case CREATE_ROOM -> new CreateRoom(
+                        enumAt(RoomVisibility.class, d.readUnsignedByte(), "visibilidad"));
+                case JOIN_ROOM -> new JoinRoom(d.readUTF());
+                case LIST_ROOMS -> new ListRooms();
+                case REMATCH -> new Rematch();
+                case ROOM_LIST -> readRoomList(d);
             };
         } catch (EOFException e) {
             throw new ProtocolException("payload truncado de " + type, e);
@@ -382,7 +419,24 @@ public final class MessageCodec {
         GameMode mode = enumAt(GameMode.class, d.readUnsignedByte(), "modo");
         RoomState state = enumAt(RoomState.class, d.readUnsignedByte(), "estado de sala");
         long seed = d.readLong();
-        return new RoomUpdate(code, players, mapStyle, mode, state, seed);
+        RoomVisibility visibility = enumAt(RoomVisibility.class, d.readUnsignedByte(), "visibilidad");
+        return new RoomUpdate(code, players, mapStyle, mode, state, seed, visibility);
+    }
+
+    /** Lee la lista de salas públicas (F3 fase 7). */
+    private static RoomList readRoomList(DataInputStream d)
+            throws IOException, ProtocolException {
+        int count = d.readInt();
+        List<RoomInfo> rooms = new ArrayList<>(Math.min(count, 64));
+        for (int i = 0; i < count; i++) {
+            String code = d.readUTF();
+            int players = d.readInt();
+            int maxPlayers = d.readInt();
+            MapStyle mapStyle = enumAt(MapStyle.class, d.readUnsignedByte(), "estilo de mapa");
+            RoomState state = enumAt(RoomState.class, d.readUnsignedByte(), "estado de sala");
+            rooms.add(new RoomInfo(code, players, maxPlayers, mapStyle, state));
+        }
+        return new RoomList(rooms);
     }
 
     private static MatchStart readMatchStart(DataInputStream d)

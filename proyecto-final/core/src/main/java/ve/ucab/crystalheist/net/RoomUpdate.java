@@ -15,13 +15,19 @@ import ve.ucab.crystalheist.hero.HeroClass;
  * @param state estado de la sala
  * @param seed semilla del próximo mapa (se muestra en el lobby y es la que
  *             llevará el {@code MatchStart}; fase 4)
+ * @param visibility pública o privada (F3 fase 7; el lobby la muestra y la
+ *            lista de públicas solo incluye las {@link RoomVisibility#PUBLIC})
  */
 public record RoomUpdate(String code, List<RoomPlayer> players, MapStyle mapStyle,
-                         GameMode mode, RoomState state, long seed) implements Message {
+                         GameMode mode, RoomState state, long seed,
+                         RoomVisibility visibility) implements Message {
 
     public RoomUpdate {
         if (code == null) {
             throw new NullPointerException("code no puede ser null");
+        }
+        if (visibility == null) {
+            throw new NullPointerException("visibility no puede ser null");
         }
         players = List.copyOf(players);
     }

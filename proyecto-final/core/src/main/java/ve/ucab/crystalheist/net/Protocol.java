@@ -21,9 +21,12 @@ public final class Protocol {
      * 3 en la fase 5 al añadir {@code SERVIDOR_CERRADO} a {@code ErrorCode}
      * (el anfitrión LAN avisa a los demás al cerrar la partida); 4 en la fase 1
      * de F3 al añadir {@code crystals[]} y {@code carried} al {@code Snapshot}
-     * (los cristales y el inventario viajan en el snapshot).
+     * (los cristales y el inventario viajan en el snapshot); 5 en la fase 7 de
+     * F3 al añadir los mensajes de salas múltiples ({@code QuickPlay},
+     * {@code CreateRoom}, {@code JoinRoom}, {@code ListRooms}, {@code RoomList}
+     * y {@code Rematch}) y {@code visibility} a {@code RoomUpdate}.
      */
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
 
     /** Límite de tamaño por mensaje (64 KB, doc 04 §4). */
     public static final int MAX_MESSAGE_BYTES = 64 * 1024;

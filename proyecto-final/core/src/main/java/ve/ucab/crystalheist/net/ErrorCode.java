@@ -3,8 +3,9 @@ package ve.ucab.crystalheist.net;
 /**
  * Códigos de error que viajan en {@link ErrorMsg} (doc 15 §6).
  *
- * <p>Los códigos de salas múltiples ({@link #SALA_NO_EXISTE}) se definen ya
- * porque el enum es compartido; su uso llega en F3.</p>
+ * <p>Los códigos de salas múltiples ({@link #SALA_NO_EXISTE},
+ * {@link #SALA_LLENA}, {@link #SALA_EN_PARTIDA}) los usa el gestor de salas
+ * de F3 fase 7.</p>
  */
 public enum ErrorCode {
 
@@ -24,7 +25,10 @@ public enum ErrorCode {
     SALA_EN_PARTIDA,
     /** La sala ya tiene 3 jugadores. */
     SALA_LLENA,
-    /** El código de sala no existe (F3). */
+    /**
+     * El código de sala no existe (F3 fase 7: {@code JoinRoom} con un código
+     * inexistente o de una sala ya cerrada).
+     */
     SALA_NO_EXISTE,
     /** El servidor se está cerrando (p. ej. el anfitrión LAN cerró la partida). */
     SERVIDOR_CERRADO;

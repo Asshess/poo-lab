@@ -49,7 +49,23 @@ public enum MessageType {
     /** Eco de {@link MessageType#PING}. */
     PONG,
     /** Rechazo con un código de error. */
-    ERROR_MSG;
+    ERROR_MSG,
+
+    // F3 fase 7: salas múltiples (apéndice al final — ordinales estables)
+
+    /** Cliente → Servidor: partida rápida (15 §3). */
+    QUICK_PLAY,
+    /** Cliente → Servidor: crear sala pública o privada (15 §6). */
+    CREATE_ROOM,
+    /** Cliente → Servidor: unirse con código de 4 letras (15 §4). */
+    JOIN_ROOM,
+    /** Cliente → Servidor: pedir la lista de salas públicas (15 §6). */
+    LIST_ROOMS,
+    /** Cliente → Servidor: revancha tras la partida (15 §2). */
+    REMATCH,
+
+    /** Servidor → Cliente: respuesta a {@link MessageType#LIST_ROOMS}. */
+    ROOM_LIST;
 
     /**
      * Devuelve el tipo que corresponde a un byte de red.
