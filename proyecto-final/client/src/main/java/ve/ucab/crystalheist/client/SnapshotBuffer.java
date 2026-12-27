@@ -195,7 +195,7 @@ public final class SnapshotBuffer {
         }
         return new InterpolatedHero(base.id(), x, y, base.hp(), base.alive(),
                 base.state(), base.heroClass(), base.carried(), base.deposited(),
-                base.respawnTicks());
+                base.respawnTicks(), base.camouflaged());
     }
 
     /**
@@ -228,7 +228,7 @@ public final class SnapshotBuffer {
      */
     public record InterpolatedHero(int id, float x, float y, int hp, boolean alive,
             HeroState state, HeroClass heroClass, int carried, int deposited,
-            int respawnTicks) {
+            int respawnTicks, boolean camouflaged) {
     }
 
     /** Proyectil interpolado en unidades de casilla. */

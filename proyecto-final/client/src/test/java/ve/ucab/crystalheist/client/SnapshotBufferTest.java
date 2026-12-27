@@ -224,4 +224,29 @@ class SnapshotBufferTest {
                 "la muerte/reaparición (hp=0) no debe interpolar la posición");
         assertEquals(0, g.hp(), "a t=1050 el guardia aún no ha reaparecido");
     }
+
+    // F3 fase 4: el camuflaje (RF-20) viaja en el héroe interpolado — es un
+    // estado como el hp o la clase, no se interpola: la posición sí. Caso que
+    // la viola: el buffer pierde el flag (el cliente dibujaría al camuflado
+    // opaco y con halo de brillo).
+    @Test
+    void elCamuflajeViajaEnElHeroeInterpolado() {
+        SnapshotBuffer buffer = new SnapshotBuffer();
+        buffer.add(camufladoEn(100, 50), 1000); // (10, 5) camuflado
+        buffer.add(camufladoEn(200, 50), 1100); // (20, 5) camuflado
+        // t=1150 → dibujo en 1050: mitad entre las llegadas
+        SnapshotBuffer.InterpolatedHero h = solo(buffer, 1150);
+        assertEquals(15.0f, h.x(), 0.001f, "la posición sí se interpola");
+        assertTrue(h.camouflaged(), "el camuflaje viaja en la muestra interpolada");
+    }
+
+    private static Snapshot camufladoEn(int xTenths, int yTenths) {
+        return new Snapshot(1L,
+                java.util.List.of(new Snapshot.SnapshotHero(1,
+                        (short) xTenths, (short) yTenths, (short) 100,
+                        true, HeroState.ACTIVE, HeroClass.SHOOTER, 0, 0, 0,
+                        true, (short) 0, (short) 0)),
+                java.util.List.of(),
+                java.util.List.of());
+    }
 }

@@ -18,6 +18,7 @@ import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.WallRejected;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.ArtificialWall;
 import ve.ucab.crystalheist.map.DestructibleBlock;
@@ -338,19 +339,35 @@ public final class GameView implements ApplicationListener {
                     carried ? 0.75f : 1f);
             batch.draw(whiteSprite, cx - size / 2f, cy - size / 2f + lift, size, size);
         }
-        // halo de brillo del botín (RF-13): crece con los cristales cargados
+        // bonus sueltos (F3 fase 4, RF-18): un color por tipo (arte final:
+        // F4 / equipo). Están quietos donde cayó el bloque, como las trampas.
+        float bonusSize = tile * 0.34f;
+        for (Bonus bonus : session.world().bonuses()) {
+            float bx = bonus.position().x() * tile - camX;
+            float by = worldH - bonus.position().y() * tile - camY;
+            batch.setColor(Palette.BLACK);
+            batch.draw(whiteSprite, bx - bonusSize / 2f - 2f, by - bonusSize / 2f - 2f,
+                    bonusSize + 4f, bonusSize + 4f);
+            batch.setColor(bonusColor(bonus.typeCode()));
+            batch.draw(whiteSprite, bx - bonusSize / 2f, by - bonusSize / 2f,
+                    bonusSize, bonusSize);
+        }
+        // halo de brillo del botín (RF-13): crece con los cristales cargados.
+        // Con camuflaje (RF-20) no hay halo: el héroe queda oculto.
         int carriedCount = hero.crystalCount();
-        if (carriedCount > 0) {
+        if (carriedCount > 0 && !hero.isCamouflaged()) {
             float glow = hero.glowRadius() * tile;
             batch.setColor(Palette.GLOW.r, Palette.GLOW.g, Palette.GLOW.b, 0.35f);
             batch.draw(whiteSprite, heroScreenX - camX - glow / 2f,
                     heroScreenY - camY - glow / 2f, glow, glow);
         }
         // héroe local: cuadrado de 0.6 celda con el color de su clase
-        // (translúcido mientras espera el respawn, RF-17)
+        // (translúcido mientras espera el respawn, RF-17, y con camuflaje,
+        // RF-20: la «niebla» es el oscurecimiento simple — decisión 10)
         float heroSize = tile * 0.6f;
         Color colorClase = claseColor(hero.heroClass());
-        batch.setColor(colorClase.r, colorClase.g, colorClase.b, hero.isDead() ? 0.4f : 1f);
+        float alpha = hero.isDead() ? 0.4f : (hero.isCamouflaged() ? 0.35f : 1f);
+        batch.setColor(colorClase.r, colorClase.g, colorClase.b, alpha);
         batch.draw(whiteSprite, heroScreenX - camX - heroSize / 2f, heroScreenY - camY - heroSize / 2f,
                 heroSize, heroSize);
         // escudo del Tanque: borde alrededor del héroe
@@ -466,6 +483,22 @@ public final class GameView implements ApplicationListener {
     }
 
     /**
+     * Color del bonus según su código de tipo ({@code 0..3}, ver {@link
+     * ve.ucab.crystalheist.item.Bonus}). Lo usan {@link GameView} (modo
+     * solo) y {@link OnlineView} (modo online): un solo criterio de dibujo
+     * para los cuatro subtipos.
+     */
+    public static Color bonusColor(int typeCode) {
+        return switch (typeCode) {
+            case Bonus.CODE_HEALTH -> Palette.BONUS_HEALTH;
+            case Bonus.CODE_BOOSTER -> Palette.BONUS_BOOSTER;
+            case Bonus.CODE_SUPERCHARGER -> Palette.BONUS_SUPERCHARGER;
+            case Bonus.CODE_CAMOUFLAGE -> Palette.BONUS_CAMOUFLAGE;
+            default -> Palette.WHITE;
+        };
+    }
+
+    /**
      * Paleta A · Cryo del moodboard (docs/visual/17-moodboard-visual.html):
      * temporal para F1; el arte final la sustituirá.
      */
@@ -485,6 +518,16 @@ public final class GameView implements ApplicationListener {
         static final Color GUARD = Color.valueOf("#ff4d5e");
         /** Trampa del Saboteador (F3 fase 3): ámbar, distingue de GUARD y CRYSTAL. */
         static final Color TRAP = Color.valueOf("#ffc93d");
+        // Bonus (F3 fase 4, RF-18/19): un color por tipo. Placeholders del
+        // equipo de IA hasta el arte final (CREDITS.md / fase F4).
+        /** Poción de Salud: verde. */
+        static final Color BONUS_HEALTH = Color.valueOf("#52e07c");
+        /** Propulsor: amarillo (distinto del ámbar de TRAP por el canal azul). */
+        static final Color BONUS_BOOSTER = Color.valueOf("#f5e663");
+        /** Supercargador: magenta. */
+        static final Color BONUS_SUPERCHARGER = Color.valueOf("#ff7ad9");
+        /** Camuflaje: gris pálido «sigilo», claro sobre el piso oscuro. */
+        static final Color BONUS_CAMOUFLAGE = Color.valueOf("#9fb8cc");
         static final Color WHITE = Color.valueOf("#e8f4ff");
         static final Color BLACK = Color.valueOf("#05070a");
         static final Color ZONE = Color.valueOf("#2c4a5e");

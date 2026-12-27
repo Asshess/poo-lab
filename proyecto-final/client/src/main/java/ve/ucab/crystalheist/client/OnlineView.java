@@ -546,6 +546,11 @@ public final class OnlineView {
                 case CRYSTAL_PICKED -> abilitySfx.play();
                 // El Núcleo es ambiental: no suena cada nacimiento.
                 case CRYSTAL_SPAWNED -> { /* sin SFX */ }
+                // Bonus (F3 fase 4): el SFX propio llega con el audio de F4;
+                // la recogida reutiliza el chime de habilidad. El nacimiento
+                // lo marca el snapshot (bonuses[]), no suena.
+                case BONUS_PICKED -> abilitySfx.play();
+                case BONUS_SPAWNED -> { /* sin SFX */ }
                 default -> { /* tipos futuros: el cliente no decide lógica */ }
             }
         }
@@ -635,6 +640,7 @@ public final class OnlineView {
             // RF-08); aquí solo se refleja la mirada del guardia.
             drawGuardsAndCones(sample, tile, cols, rows, worldH, camX, camY);
             drawTraps(sample, tile, worldH, camX, camY);
+            drawBonuses(sample, tile, worldH, camX, camY);
             // proyectiles interpolados
             batch.setColor(GameView.Palette.WHITE);
             for (SnapshotBuffer.InterpolatedProjectile p : sample.projectiles()) {
@@ -669,15 +675,20 @@ public final class OnlineView {
                 }
                 float hx = h.x() * tile - camX;
                 float hy = worldH - h.y() * tile - camY;
-                // halo de brillo del botín (RF-13): crece con los cristales
-                if (h.carried() > 0) {
+                // halo de brillo del botín (RF-13): crece con los cristales.
+                // Con camuflaje (RF-20) no hay halo: el héroe queda oculto.
+                if (h.carried() > 0 && !h.camouflaged()) {
                     float glow = GameConfig.glowRadius(h.carried()) * tile;
                     batch.setColor(GameView.Palette.GLOW.r, GameView.Palette.GLOW.g,
                             GameView.Palette.GLOW.b, 0.35f);
                     batch.draw(whiteSprite, hx - glow / 2f, hy - glow / 2f, glow, glow);
                 }
                 Color c = claseColor(h.heroClass());
-                batch.setColor(c.r, c.g, c.b, alphaFor(h.state()));
+                // camuflaje: translúcido (la «niebla» de RF-20 es el
+                // oscurecimiento simple de la decisión 10 — el héroe oculto
+                // apenas se dibuja)
+                float alpha = h.camouflaged() ? 0.35f : alphaFor(h.state());
+                batch.setColor(c.r, c.g, c.b, alpha);
                 batch.draw(whiteSprite, hx - heroSize / 2f, hy - heroSize / 2f, heroSize, heroSize);
                 font.setColor(GameView.Palette.WHITE);
                 font.draw(batch, nombreDe(h.id()), hx - 12, hy + heroSize / 2f + 12);
@@ -688,17 +699,20 @@ public final class OnlineView {
             float heroSize = tile * 0.6f;
             float lx = prediction.x() * tile - camX;
             float ly = worldH - prediction.y() * tile - camY;
-            // halo de brillo del botín local (RF-13)
+            // halo de brillo del botín local (RF-13); con camuflaje (RF-20)
+            // no hay halo: el héroe queda oculto
             Snapshot.SnapshotHero local = localHero();
             int carried = local == null ? 0 : local.carried();
-            if (carried > 0) {
+            boolean camouflaged = local != null && local.camouflaged();
+            if (carried > 0 && !camouflaged) {
                 float glow = GameConfig.glowRadius(carried) * tile;
                 batch.setColor(GameView.Palette.GLOW.r, GameView.Palette.GLOW.g,
                         GameView.Palette.GLOW.b, 0.35f);
                 batch.draw(whiteSprite, lx - glow / 2f, ly - glow / 2f, glow, glow);
             }
             Color c = claseColor(prediction.heroClass());
-            batch.setColor(c.r, c.g, c.b, prediction.isDimmed() ? 0.4f : 1f);
+            float alpha = prediction.isDimmed() ? 0.4f : (camouflaged ? 0.35f : 1f);
+            batch.setColor(c.r, c.g, c.b, alpha);
             batch.draw(whiteSprite, lx - heroSize / 2f, ly - heroSize / 2f, heroSize, heroSize);
             font.setColor(GameView.Palette.WHITE);
             font.draw(batch, config.name(), lx - 12, ly + heroSize / 2f + 12);
@@ -788,6 +802,31 @@ public final class OnlineView {
             batch.draw(whiteSprite, tx - size / 2f - 2f, ty - size / 2f - 2f, size + 4f, size + 4f);
             batch.setColor(GameView.Palette.TRAP);
             batch.draw(whiteSprite, tx - size / 2f, ty - size / 2f, size, size);
+        }
+    }
+
+    /**
+     * Dibuja los bonus sueltos del mapa (F3 fase 4, RF-18). Como las trampas,
+     * no se interpolan: están quietos en la casilla donde cayó el bloque; se
+     * leen del snapshot de referencia. Un color por tipo (los colores son
+     * placeholders hasta el arte final, F4 / equipo).
+     */
+    private void drawBonuses(SnapshotBuffer.Sample sample, int tile, float worldH,
+            float camX, float camY) {
+        float size = tile * 0.34f;
+        int screenW = Gdx.graphics.getWidth();
+        int screenH = Gdx.graphics.getHeight();
+        for (Snapshot.SnapshotBonus b : sample.reference().bonuses()) {
+            float bx = b.xTenths() / 10f * tile - camX;
+            float by = worldH - b.yTenths() / 10f * tile - camY;
+            if (bx < -tile || bx > screenW || by < -tile || by > screenH) {
+                continue;
+            }
+            // borde oscuro: distingue el bonus del piso en ambos tonos
+            batch.setColor(GameView.Palette.BLACK);
+            batch.draw(whiteSprite, bx - size / 2f - 2f, by - size / 2f - 2f, size + 4f, size + 4f);
+            batch.setColor(GameView.bonusColor(b.typeCode()));
+            batch.draw(whiteSprite, bx - size / 2f, by - size / 2f, size, size);
         }
     }
 
