@@ -53,7 +53,14 @@ public enum EventKind {
     /** La cuenta regresiva final se canceló (F3 fase 5, RF-22): {@code
      *  heroId} es el rival que robó en la zona del líder y su total bajó de
      *  10; el cliente limpia el aviso de cuenta. */
-    COUNTDOWN_CANCELLED;
+    COUNTDOWN_CANCELLED,
+    /** Arrancó la muerte súbita (F3 fase 6; ambig. 3 de {@code 01} §3): el
+     *  límite global {@code GameConfig.MATCH_SECONDS} terminó en empate y
+     *  la prórroga de {@code GameConfig.SUDDEN_DEATH_SECONDS} segundos está
+     *  activa. Sin payload (estado global; la duración la conoce
+     *  {@code GameConfig} en los dos extremos); el cliente muestra el banner
+     *  con reloj local, solo display. */
+    SUDDEN_DEATH;
 
     /**
      * Devuelve el tipo que corresponde a un byte de red.

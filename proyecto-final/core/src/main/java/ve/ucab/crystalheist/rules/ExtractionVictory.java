@@ -5,6 +5,7 @@ import java.util.Map;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.CountdownCancelled;
 import ve.ucab.crystalheist.event.CountdownStarted;
+import ve.ucab.crystalheist.event.SuddenDeathStarted;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.model.Vec2;
 
@@ -22,8 +23,9 @@ import ve.ucab.crystalheist.model.Vec2;
  * <p>Con el límite global {@link GameConfig#MATCH_SECONDS} segundos gana
  * quien tenga más depositados; el empate en la cabeza entra en muerte
  * súbita de {@link GameConfig#SUDDEN_DEATH_SECONDS} segundos (ambigüedad 3
- * de {@code 01} §3): el primer depósito de la prórroga gana; si nadie
- * deposita, la partida termina sin ganador (empate).</p>
+ * de {@code 01} §3), anunciada con {@link SuddenDeathStarted}: el primer
+ * depósito de la prórroga gana; si nadie deposita, la partida termina sin
+ * ganador (empate).</p>
  *
  * <p>Es una clase con estado (no la interfaz {@code VictoryCondition} del
  * UML de {@code 02}): la cuenta, el robo y la prórroga son temporizadores
@@ -183,6 +185,9 @@ public final class ExtractionVictory {
             for (Hero hero : world.heroes()) {
                 suddenDeathBaseline.put(hero.id(), hero.depositedCount());
             }
+            // F3 fase 6: el aviso viaja a todos los clientes (banner con
+            // reloj local, solo display); la prórroga la lleva el servidor.
+            world.emitEvent(new SuddenDeathStarted());
         } else {
             finished = true;
             winnerId = top.id();

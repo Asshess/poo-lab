@@ -179,6 +179,16 @@ public record GameEventMsg(EventKind kind, int heroId, int guardId, int damage,
         return new GameEventMsg(EventKind.COUNTDOWN_CANCELLED, stealerId, 0, 0, null, 0, 0);
     }
 
+    /**
+     * {@code SuddenDeathStarted} → evento de red (F3 fase 6; ambig. 3 de
+     * {@code 01} §3). Sin payload: la muerte súbita es un estado global de
+     * la partida y la duración la conoce {@code GameConfig} en los dos
+     * extremos (mismo criterio que {@link #crystalSpawned()}).
+     */
+    public static GameEventMsg suddenDeath() {
+        return new GameEventMsg(EventKind.SUDDEN_DEATH, 0, 0, 0, null, 0, 0);
+    }
+
     @Override
     public MessageType type() {
         return MessageType.GAME_EVENT;

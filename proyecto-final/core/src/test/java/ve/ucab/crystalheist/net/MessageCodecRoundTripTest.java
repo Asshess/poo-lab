@@ -212,6 +212,8 @@ class MessageCodecRoundTripTest {
         // Fase 5: cuenta regresiva final (lleva el héroe líder / ladrón).
         roundTrip(GameEventMsg.countdownStarted(1));
         roundTrip(GameEventMsg.countdownCancelled(3));
+        // Fase 6: muerte súbita (sin payload, estado global).
+        roundTrip(GameEventMsg.suddenDeath());
     }
 
     @Test

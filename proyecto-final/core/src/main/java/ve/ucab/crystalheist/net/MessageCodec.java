@@ -287,6 +287,9 @@ public final class MessageCodec {
             case BONUS_PICKED -> d.writeInt(e.heroId());
             case COUNTDOWN_STARTED -> d.writeInt(e.heroId());
             case COUNTDOWN_CANCELLED -> d.writeInt(e.heroId());
+            case SUDDEN_DEATH -> {
+                // sin payload: estado global de la partida (F3 fase 6)
+            }
         }
     }
 
@@ -523,6 +526,7 @@ public final class MessageCodec {
             case BONUS_PICKED -> GameEventMsg.bonusPicked(d.readInt());
             case COUNTDOWN_STARTED -> GameEventMsg.countdownStarted(d.readInt());
             case COUNTDOWN_CANCELLED -> GameEventMsg.countdownCancelled(d.readInt());
+            case SUDDEN_DEATH -> GameEventMsg.suddenDeath();
         };
     }
 

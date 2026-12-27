@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import ve.ucab.crystalheist.event.CountdownCancelled;
 import ve.ucab.crystalheist.event.CountdownStarted;
 import ve.ucab.crystalheist.event.GameEvent;
+import ve.ucab.crystalheist.event.SuddenDeathStarted;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.hero.HeroFactory;
@@ -213,6 +214,43 @@ class ExtractionVictoryTest {
         assertTrue(world.victory().isFinished(), "vencida la prórroga de 30 s termina");
         assertEquals(ExtractionVictory.NO_LEADER, world.victory().winnerId(),
                 "empate persistente: sin ganador");
+    }
+
+    // F3 fase 6 (ambig. 3 de 01 §3): la muerte súbita se anuncia con un
+    // evento para que todos los clientes muestren el banner (caso que la
+    // viola: sin evento el banner nunca aparece; el que la cumple: el
+    // empate en el límite emite SuddenDeathStarted, y un límite con líder
+    // claro no lo emite).
+
+    @Test
+    void elEmpateEnElLimiteEmiteSuddenDeathStarted() {
+        leader.addDeposited(5);
+        thief.addDeposited(5);
+        world.drainEvents();
+        int ticks = 0;
+        while (!world.victory().isInSuddenDeath() && ticks < 20_000) {
+            world.tick(DT);
+            ticks++;
+        }
+        assertTrue(world.victory().isInSuddenDeath(), "empate en la cabeza: muerte súbita");
+        List<GameEvent> eventos = world.drainEvents();
+        assertTrue(eventos.stream().anyMatch(e -> e instanceof SuddenDeathStarted),
+                "el límite en empate debe emitir SuddenDeathStarted (banner del cliente)");
+    }
+
+    @Test
+    void elLimiteConLiderClaroNoEmiteSuddenDeathStarted() {
+        leader.addDeposited(5);
+        thief.addDeposited(3);
+        world.drainEvents();
+        int ticks = 0;
+        while (!world.victory().isFinished() && ticks < 20_000) {
+            world.tick(DT);
+            ticks++;
+        }
+        assertTrue(world.victory().isFinished());
+        assertFalse(world.drainEvents().stream().anyMatch(e -> e instanceof SuddenDeathStarted),
+                "sin empate no hay muerte súbita que anunciar");
     }
 
     // RF-21: la victoria la evalúa el servidor (ExtractionVictory dentro del
