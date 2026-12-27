@@ -209,6 +209,9 @@ class MessageCodecRoundTripTest {
         // Fase 4: bonus (sin payload el nacimiento; el recogido lleva héroe).
         roundTrip(GameEventMsg.bonusSpawned());
         roundTrip(GameEventMsg.bonusPicked(4));
+        // Fase 5: cuenta regresiva final (lleva el héroe líder / ladrón).
+        roundTrip(GameEventMsg.countdownStarted(1));
+        roundTrip(GameEventMsg.countdownCancelled(3));
     }
 
     @Test

@@ -13,6 +13,15 @@ public abstract class Character extends Entity {
     private Shield shield;
     /** Segundos de invulnerabilidad restantes (decrecen con el tick, reloj inyectado). */
     private float invulnerableSecondsLeft;
+    /**
+     * Id del último atacante identificado (F3 fase 5): lo registra la
+     * sobrecarga con {@code attackerId} de {@link #takeDamage} cuando el
+     * daño llega de otro héroe (proyectil o trampa). Lo lee el
+     * {@link ve.ucab.crystalheist.World} al morir el personaje para
+     * acreditar la baja (stats del {@code MatchEnd}, RF-21); -1 si nadie
+     * identificado. Se limpia al morir y al renacer.
+     */
+    private int lastAttackerId = -1;
 
     protected Character(int id, Vec2 position, int maxHp, float baseSpeed) {
         super(id, position);
@@ -56,11 +65,29 @@ public abstract class Character extends Entity {
      * @return true si este daño mató al personaje
      */
     public boolean takeDamage(int damage) {
+        return takeDamage(damage, -1);
+    }
+
+    /**
+     * Aplica daño atribuyendo el golpe a un atacante (F3 fase 5): si el
+     * daño se aplica, {@link #lastAttackerId()} queda con el id del
+     * atacante —lo usa el {@link ve.ucab.crystalheist.World} para acreditar
+     * la baja al morir (stats del {@code MatchEnd}, RF-21). Un
+     * {@code attackerId} negativo (daño de guardia, entorno…) no deja rastro.
+     *
+     * @param damage     puntos de daño (&ge; 0)
+     * @param attackerId id del héroe atacante, o negativo si no aplica
+     * @return true si este daño mató al personaje
+     */
+    public boolean takeDamage(int damage, int attackerId) {
         if (damage < 0) {
             throw new IllegalArgumentException("el daño no puede ser negativo: " + damage);
         }
         if (!isAlive() || isInvulnerable()) {
             return false;
+        }
+        if (attackerId >= 0) {
+            lastAttackerId = attackerId;
         }
         int pending = damage;
         if (shield != null) {
@@ -70,6 +97,26 @@ public abstract class Character extends Entity {
             hp = Math.max(0, hp - pending);
         }
         return hp == 0;
+    }
+
+    /**
+     * @return id del último héroe que le hizo daño identificado, o -1
+     *         (F3 fase 5: lo lee el {@code World} al morir para acreditar
+     *         la baja)
+     */
+    public int lastAttackerId() {
+        return lastAttackerId;
+    }
+
+    /**
+     * Fija (o limpia, con un id negativo) el último atacante identificado.
+     * Lo llama el {@link ve.ucab.crystalheist.World} al acreditar o limpiar
+     * la baja.
+     *
+     * @param attackerId id del atacante, o negativo para limpiar
+     */
+    public void setLastAttackerId(int attackerId) {
+        this.lastAttackerId = attackerId;
     }
 
     /** @return true si el personaje está invulnerable (ignora el daño). */
@@ -90,11 +137,13 @@ public abstract class Character extends Entity {
 
     /**
      * Restaura el HP al máximo y quita el escudo activo (lo usa el respawn
-     * tras la muerte, RF-17).
+     * tras la muerte, RF-17). Limpia también el último atacante: al renacer
+     * el héroe no arrastra deuda de baja (F3 fase 5).
      */
     public void restore() {
         hp = maxHp;
         shield = null;
+        lastAttackerId = -1;
     }
 
     /**

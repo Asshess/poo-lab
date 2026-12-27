@@ -285,6 +285,8 @@ public final class MessageCodec {
                 // sin payload: posición y tipo viajan en el Snapshot
             }
             case BONUS_PICKED -> d.writeInt(e.heroId());
+            case COUNTDOWN_STARTED -> d.writeInt(e.heroId());
+            case COUNTDOWN_CANCELLED -> d.writeInt(e.heroId());
         }
     }
 
@@ -519,6 +521,8 @@ public final class MessageCodec {
                     GameEventMsg.trapExploded(d.readUnsignedShort(), d.readUnsignedShort());
             case BONUS_SPAWNED -> GameEventMsg.bonusSpawned();
             case BONUS_PICKED -> GameEventMsg.bonusPicked(d.readInt());
+            case COUNTDOWN_STARTED -> GameEventMsg.countdownStarted(d.readInt());
+            case COUNTDOWN_CANCELLED -> GameEventMsg.countdownCancelled(d.readInt());
         };
     }
 

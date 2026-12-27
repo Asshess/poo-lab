@@ -121,7 +121,11 @@ public final class Projectile extends Entity {
 
             Hero victim = world.heroOnSegment(px, py, qx, qy, ownerId);
             if (victim != null) {
-                victim.takeDamage(damage);
+                // F3 fase 5: el proyectil atribuye el golpe a su dueño
+                // (ownerId) para que el World acredite la baja al matar
+                // (stats del MatchEnd, RF-21). heroOnSegment ya excluye al
+                // dueño, así que la víctima siempre es un rival.
+                victim.takeDamage(damage, ownerId);
                 world.emitEvent(new HeroDamaged(victim.id(), damage));
                 px = qx;
                 py = qy;

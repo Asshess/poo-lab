@@ -41,6 +41,13 @@ public abstract class Hero extends Character {
     /** Cristales llevados a la Zona de Escape (puntaje, RF-11). */
     private int depositedCount;
     /**
+     * Bajas contra rivales (F3 fase 5): las acredita el {@link World} al
+     * morir un héroe cuyo último atacante identificado ({@code
+     * lastAttackerId}) es este. Viaja en las stats del {@code MatchEnd}
+     * (RF-21).
+     */
+    private int killCount;
+    /**
      * Camuflaje activo (RF-20): un héroe camuflado no lo detectan los
      * guardias (05 §3) y su brillo vale cero. Lo pone y lo quita el bonus
      * CAMOUFLAGE vía {@code Camuflaje.apply/expire} (F3 fase 4); el reloj
@@ -145,12 +152,24 @@ public abstract class Hero extends Character {
 
     /**
      * Suma cristales al puntaje depositado (lo llama el {@link World} al
-     * resolver un depósito en la Zona de Escape).
+     * resolver un depósito en la Zona de Escape). Con un {@code count}
+     * negativo resta: lo usa el robo en la bóveda de la cuenta final (F3
+     * fase 5, RF-22) cuando un rival baja el total del líder.
      *
-     * @param count cuántos cristales se depositaron
+     * @param count cuántos cristales se depositaron (o se restan al robar)
      */
     public void addDeposited(int count) {
         this.depositedCount += count;
+    }
+
+    /** @return bajas contra rivales acreditadas (stats del {@code MatchEnd}). */
+    public int killCount() {
+        return killCount;
+    }
+
+    /** Suma una baja (lo llama el {@link World} al acreditar la muerte de un rival). */
+    public void addKill() {
+        this.killCount++;
     }
 
     /** @return true si el héroe murió y espera el respawn (fase 2, RF-17). */

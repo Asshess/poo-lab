@@ -161,6 +161,24 @@ public record GameEventMsg(EventKind kind, int heroId, int guardId, int damage,
         return new GameEventMsg(EventKind.BONUS_PICKED, heroId, 0, 0, null, 0, 0);
     }
 
+    /**
+     * {@code CountdownStarted} → evento de red (F3 fase 5, RF-22):
+     * {@code heroId} es el líder de la cuenta final. La duración no viaja:
+     * el cliente cuenta desde {@code GameConfig.FINAL_COUNTDOWN_SECONDS}.
+     */
+    public static GameEventMsg countdownStarted(int leaderId) {
+        return new GameEventMsg(EventKind.COUNTDOWN_STARTED, leaderId, 0, 0, null, 0, 0);
+    }
+
+    /**
+     * {@code CountdownCancelled} → evento de red (F3 fase 5, RF-22):
+     * {@code heroId} es el rival que robó en la zona del líder y canceló
+     * la cuenta.
+     */
+    public static GameEventMsg countdownCancelled(int stealerId) {
+        return new GameEventMsg(EventKind.COUNTDOWN_CANCELLED, stealerId, 0, 0, null, 0, 0);
+    }
+
     @Override
     public MessageType type() {
         return MessageType.GAME_EVENT;

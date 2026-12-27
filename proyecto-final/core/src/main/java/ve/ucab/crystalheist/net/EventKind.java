@@ -44,7 +44,16 @@ public enum EventKind {
     /** Un héroe recogió un bonus (F3 fase 4, RF-19): el efecto ya se aplicó
      *  en el servidor y viaja en el estado del héroe del {@code Snapshot}
      *  ({@code camouflaged}, {@code boosterTicks}, {@code superchargeTicks}). */
-    BONUS_PICKED;
+    BONUS_PICKED,
+    /** Arrancó la cuenta regresiva final (F3 fase 5, RF-22): {@code heroId}
+     *  es el líder que depositó 10 cristales y debe conservarlos 10 s; el
+     *  cliente muestra la cuenta a todos (la duración no viaja: es
+     *  {@code GameConfig.FINAL_COUNTDOWN_SECONDS}). */
+    COUNTDOWN_STARTED,
+    /** La cuenta regresiva final se canceló (F3 fase 5, RF-22): {@code
+     *  heroId} es el rival que robó en la zona del líder y su total bajó de
+     *  10; el cliente limpia el aviso de cuenta. */
+    COUNTDOWN_CANCELLED;
 
     /**
      * Devuelve el tipo que corresponde a un byte de red.

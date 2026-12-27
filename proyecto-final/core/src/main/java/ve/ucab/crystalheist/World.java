@@ -40,6 +40,7 @@ import ve.ucab.crystalheist.map.WorldMap;
 import ve.ucab.crystalheist.model.Projectile;
 import ve.ucab.crystalheist.model.Rect;
 import ve.ucab.crystalheist.model.Vec2;
+import ve.ucab.crystalheist.rules.ExtractionVictory;
 import ve.ucab.crystalheist.rules.GameConfig;
 
 /**
@@ -80,6 +81,14 @@ public final class World {
     private final Map<Integer, Integer> playerIndexByHero = new LinkedHashMap<>();
     /** El Núcleo de Energía (RF-10); {@code null} si el mapa no tiene casilla de Núcleo. */
     private final EnergyCore energyCore;
+    /**
+     * Victoria del modo Extracción (RF-21/22, F3 fase 5): cuenta final por
+     * los 10 cristales, robo en la bóveda, límite global y muerte súbita.
+     * La tick-ea el {@link World} en su paso final y el servidor consulta
+     * {@link ExtractionVictory#isFinished()} para emitir el {@code MatchEnd}
+     * (la victoria la decide el servidor, regla de oro 1).
+     */
+    private final ExtractionVictory victory = new ExtractionVictory();
     private long tickCount;
     private float timeSeconds;
     private int nextProjectileId = 1;
@@ -239,8 +248,8 @@ public final class World {
      * temporizadores, guardias —IA, movimiento, daño de contacto, escalado
      * y reaparición—, trampas —disparo y explosión—, proyectiles —ahora
      * también golpean guardias—, muerte/respawn de héroes, cristales
-     * —recogida y Núcleo— y depósito; la victoria se añade en la fase 5 de
-     * F3 manteniendo el orden).
+     * —recogida y Núcleo—, depósito y, al final, la victoria de Extracción
+     * (F3 fase 5, RF-21/22)).
      *
      * <p>Todas las fuentes de daño aplican {@code takeDamage} en su propio
      * paso; las muertes se procesan de forma centralizada
@@ -270,6 +279,10 @@ public final class World {
         if (energyCore != null) {
             energyCore.tick(dt, this);
         }
+        // Fase 5 (RF-21/22): la victoria se evalúa al final del tick, con
+        // los depósitos ya resueltos (updateDeposits) y el reloj del mundo
+        // al día. Es el paso final del orden fijo (doc 02 §8).
+        victory.update(this, dt);
         tickCount++;
     }
 
@@ -306,11 +319,33 @@ public final class World {
     private void die(Hero hero) {
         hero.beginDeath();
         emitEvent(new HeroDied(hero.id()));
+        creditKill(hero);
         Vec2 deathSpot = hero.position();
         for (Crystal crystal : hero.drainInventory()) {
             crystal.release();
             crystal.setPosition(deathSpot);
             emitEvent(new CrystalDropped(crystal.id(), hero.id()));
+        }
+    }
+
+    /**
+     * Acredita la baja del héroe que acaba de morir (F3 fase 5, RF-21): si
+     * su último atacante identificado es otro héroe que sigue en la
+     * partida, se le suma una baja (viaja en las stats del {@code
+     * MatchEnd}). El atacante puede irse de la partida (dormido que cumplió
+     * su plazo): entonces la baja no se acredita a nadie. El suicidio
+     * (atacante == víctima) tampoco acredita. Se limpia el rastro del
+     * atacante para que la próxima muerte no arrastre deuda.
+     */
+    private void creditKill(Hero victim) {
+        int attackerId = victim.lastAttackerId();
+        victim.setLastAttackerId(-1);
+        if (attackerId < 0 || attackerId == victim.id()) {
+            return;
+        }
+        Hero attacker = findHero(attackerId);
+        if (attacker != null) {
+            attacker.addKill();
         }
     }
 
@@ -569,7 +604,10 @@ public final class World {
                 continue;
             }
             if (center.distanceTo(hero.position()) <= GameConfig.TRAP_RADIUS) {
-                hero.takeDamage(GameConfig.TRAP_DAMAGE);
+                // F3 fase 5: la trampa atribuye el golpe a su dueño (el
+                // Saboteador) para acreditar la baja si mata (RF-21). El
+                // dueño ya fue excluido arriba, así que la víctima es rival.
+                hero.takeDamage(GameConfig.TRAP_DAMAGE, trap.ownerHeroId());
                 emitEvent(new HeroDamaged(hero.id(), GameConfig.TRAP_DAMAGE));
             }
         }
@@ -594,6 +632,16 @@ public final class World {
      */
     public float now() {
         return timeSeconds;
+    }
+
+    /**
+     * @return la victoria de Extracción de la partida (RF-21/22, F3 fase
+     *         5): cuenta final, robo en la bóveda, límite global y muerte
+     *         súbita. El servidor la consulta para emitir el {@code
+     *         MatchEnd} cuando {@link ExtractionVictory#isFinished()}.
+     */
+    public ExtractionVictory victory() {
+        return victory;
     }
 
     /**

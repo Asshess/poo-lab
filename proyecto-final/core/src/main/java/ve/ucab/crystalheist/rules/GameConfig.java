@@ -21,6 +21,10 @@ public final class GameConfig {
     public static final int MATCH_SECONDS = 8 * 60;
     public static final int FINAL_COUNTDOWN_SECONDS = 10;
     public static final int CRYSTALS_TO_WIN = 10;
+    /** Segundos entre robos de un rival en la bóveda (RF-22, ambig. 1 de 01 §3). */
+    public static final float STEAL_SECONDS = 2f;
+    /** Duración de la muerte súbita cuando el límite global termina en empate (ambig. 3). */
+    public static final int SUDDEN_DEATH_SECONDS = 30;
 
     // Cristales, masa y brillo
     public static final float WEIGHT_COEFFICIENT = 0.15f;
