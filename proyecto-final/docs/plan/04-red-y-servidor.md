@@ -105,7 +105,7 @@ Validación del `Hello` (orden fijo, `HelloValidator`, puro y testable sin socke
 
 - Posiciones **absolutas** (no deltas) para tolerar pérdidas de estado, comprimidas a `short` en **décimas de casilla**.
 - Frecuencia 20 Hz (`GameConfig.SNAPSHOT_RATE`); la simulación corre a 30 Hz (§3).
-- En F2 el snapshot lleva héroes (con `HeroState` activo/dormido/muerto) y proyectiles. En F3 se amplía por fases: fase 1 `crystals[]` (`carrierId` −1 = suelto; los llevados siguen la posición de su portador) y `carried` por héroe; fase 2 `deposited` y `respawnTicks`; fase 3 `guards[]` (los muertos viajan con `hp=0` hasta reaparecer; el cliente los oculta) y `traps[]` (no se interpolan, van del `Snapshot.reference()`); fase 4 `bonuses[]` y efectos activos.
+- En F2 el snapshot lleva héroes (con `HeroState` activo/dormido/muerto) y proyectiles. En F3 se amplía por fases: fase 1 `crystals[]` (`carrierId` −1 = suelto; los llevados siguen la posición de su portador) y `carried` por héroe; fase 2 `deposited` y `respawnTicks`; fase 3 `guards[]` (los muertos viajan con `hp=0` hasta reaparecer; el cliente los oculta) y `traps[]` (no se interpolan, van del `Snapshot.reference()`); fase 4 `bonuses[]` (séptimo componente: `SnapshotBonus(id, xTenths, yTenths, typeCode 0..3)`; **no se interpolan**, van del `Snapshot.reference()` como las trampas) y efectos activos por héroe — `SnapshotHero` += `camouflaged`, `boosterTicks`, `superchargeTicks` al final (las conveniencias de las fases 2/3 quedan intactas). **`VERSION` sigue en 4** durante las fases 1–5: el bump 4→5 es de la fase 7.
 
 ## 5. Suavizar el movimiento en el cliente
 

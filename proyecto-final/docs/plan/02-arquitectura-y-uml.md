@@ -242,7 +242,8 @@ El servidor emite eventos; los manda a los clientes; el cliente los convierte en
 ```
 CrystalSpawned, CrystalPicked, CrystalDropped, CrystalDeposited
 HeroDamaged, HeroDied, HeroRespawned
-AbilityUsed(heroId, tipo), BlockDestroyed(col, fila), BonusSpawned, BonusPicked(tipo)
+AbilityUsed(heroId, tipo), BlockDestroyed(col, fila)
+BonusSpawned(bonusId, tipo), BonusPicked(heroId, tipo)               (F3 fase 4; por red BONUS_SPAWNED viaja sin payload y BONUS_PICKED lleva heroId)
 WallPlaced(heroId, col, fila), WallRejected(heroId, col, fila)        (F3 fase 3; el cliente marca la casilla en su retícula local)
 GuardAlerted(guardId, heroId), GuardLostTarget                        (F3 fase 3; el signo «!»/«?» es F4)
 TrapPlaced(heroId, col, fila), TrapExploded(col, fila)                (F3 fase 3)
