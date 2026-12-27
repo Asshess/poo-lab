@@ -24,6 +24,7 @@ import ve.ucab.crystalheist.event.GuardLostTarget;
 import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
+import ve.ucab.crystalheist.event.SuddenDeathStarted;
 import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.event.WallPlaced;
@@ -146,6 +147,12 @@ class MatchSessionTest {
                 MatchSession.toMessage(new CountdownStarted(1)));
         assertEquals(GameEventMsg.countdownCancelled(3),
                 MatchSession.toMessage(new CountdownCancelled(3)));
+        // Muerte súbita (F3 fase 6): sin este caso el hilo de la sala
+        // revienta con IllegalArgumentException en el tick que el límite
+        // global termina en empate (mismo bug que la fase 1 con los
+        // cristales). Sin payload: estado global de la partida.
+        assertEquals(GameEventMsg.suddenDeath(),
+                MatchSession.toMessage(new SuddenDeathStarted()));
     }
 
     // respawnTicks (RF-17): 0 para un héroe vivo; para uno muerto, los

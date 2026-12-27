@@ -23,6 +23,7 @@ import ve.ucab.crystalheist.event.GuardLostTarget;
 import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
+import ve.ucab.crystalheist.event.SuddenDeathStarted;
 import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.event.WallPlaced;
@@ -434,6 +435,11 @@ public final class MatchSession {
         }
         if (event instanceof CountdownCancelled cancelled) {
             return GameEventMsg.countdownCancelled(cancelled.stealerId());
+        }
+        if (event instanceof SuddenDeathStarted) {
+            // Sin payload: la muerte súbita es un estado global de la
+            // partida (F3 fase 6); la duración la conoce GameConfig.
+            return GameEventMsg.suddenDeath();
         }
         throw new IllegalArgumentException("evento sin mensaje de protocolo: " + event);
     }
