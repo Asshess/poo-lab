@@ -290,6 +290,76 @@ class NetSessionTest {
         session.close();
     }
 
+    /** Lleva la sesión hasta MATCH (lobby → MatchStart), como en partida real. */
+    private static NetSession sesionEnMatch(FakeConnection canal) {
+        NetSession session = nueva(canal);
+        canal.enqueue(new RoomJoined("WXYZ", 1, 0));
+        canal.enqueue(salaAbierta(1, "Ana", true));
+        await(() -> session.state() == NetSession.State.LOBBY);
+        canal.enqueue(new MatchStart(12345L, MapStyle.LABERINTO, 4, 2,
+                new byte[] {0, 1, 2, 0, 0, 0, 1, 0},
+                new MatchStart.Cell(1, 0), List.of(), List.of(), 1));
+        await(() -> session.state() == NetSession.State.MATCH);
+        return session;
+    }
+
+    // F3 fase 5 (RF-21): el MatchEnd pasa la sesión a GAME_OVER y la sala
+    // reabierta (RoomUpdate OPEN, que llega justo después por TCP) NO pisa
+    // la pantalla de ganador hasta que el jugador la descarta.
+
+    @Test
+    void elMatchEndPasaAGameOverYLaSalaReabiertaNoLoPisa() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = sesionEnMatch(canal);
+        canal.enqueue(new MatchEnd(1, List.of(
+                new MatchEnd.PlayerResult(1, 0, 10),
+                new MatchEnd.PlayerResult(2, 0, 4))));
+        await(() -> session.state() == NetSession.State.GAME_OVER);
+        assertNotNull(session.matchEnd());
+        // El servidor cierra el encuentro y reabre la sala: el update llega
+        // después del MatchEnd y no debe sacarnos de GAME_OVER. Semilla
+        // distinta (999) para saber que este update ya fue procesado.
+        canal.enqueue(new RoomUpdate("WXYZ",
+                List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0,
+                        HeroClass.SHOOTER, false, true)),
+                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 999L));
+        await(() -> {
+            RoomUpdate u = session.latestRoomUpdate();
+            return u != null && u.seed() == 999L;
+        });
+        assertEquals(NetSession.State.GAME_OVER, session.state(),
+                "GAME_OVER es pegajoso: el RoomUpdate(OPEN) no lo pisa");
+        session.close();
+    }
+
+    @Test
+    void dismissGameOverVuelveAlLobby() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = sesionEnMatch(canal);
+        canal.enqueue(new MatchEnd(MatchEnd.NO_WINNER, List.of()));
+        await(() -> session.state() == NetSession.State.GAME_OVER);
+        session.dismissGameOver();
+        assertEquals(NetSession.State.LOBBY, session.state(),
+                "al descartar la pantalla se vuelve al lobby para revancha");
+        session.close();
+    }
+
+    @Test
+    void elGameOverSoloSeAlcanzaDesdeMatch() {
+        // Caso que viola la máquina: un MatchEnd fuera de partida (p.ej. en
+        // el lobby) no debe abrir la pantalla de ganador.
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new RoomJoined("WXYZ", 1, 0));
+        canal.enqueue(salaAbierta(1, "Ana", false));
+        await(() -> session.state() == NetSession.State.LOBBY);
+        canal.enqueue(new MatchEnd(1, List.of()));
+        await(() -> session.matchEnd() != null);
+        assertEquals(NetSession.State.LOBBY, session.state(),
+                "fuera de MATCH el MatchEnd no abre GAME_OVER");
+        session.close();
+    }
+
     @Test
     void siNoSePuedeConectarQuedaDesconectadoConMensaje() {
         NetSession session = new NetSession(() -> {

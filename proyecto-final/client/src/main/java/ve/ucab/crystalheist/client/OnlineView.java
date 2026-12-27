@@ -30,6 +30,7 @@ import ve.ucab.crystalheist.net.GameEventMsg;
 import ve.ucab.crystalheist.net.GameMode;
 import ve.ucab.crystalheist.net.HeroState;
 import ve.ucab.crystalheist.net.MapStyle;
+import ve.ucab.crystalheist.net.MatchEnd;
 import ve.ucab.crystalheist.net.MatchStart;
 import ve.ucab.crystalheist.net.MoveIntent;
 import ve.ucab.crystalheist.net.ReadyToggle;
@@ -95,6 +96,16 @@ public final class OnlineView {
     private final Set<Integer> seenProjectiles = new HashSet<>();
     private boolean shootSfxArmed;
     private boolean paused;
+    /**
+     * Banner de la cuenta regresiva final (F3 fase 5, RF-22): id del líder
+     * y instante local de llegada del {@code COUNTDOWN_STARTED}. El
+     * restante se calcula con el reloj local
+     * ({@link GameConfig#FINAL_COUNTDOWN_SECONDS} − transcurrido): es solo
+     * display, la cuenta la lleva el servidor y el {@code MatchEnd} llega
+     * cuando de verdad termina. {@code -1} = sin cuenta activa.
+     */
+    private int countdownLeaderId = -1;
+    private long countdownStartMillis = -1;
 
     /**
      * Vista online con el destino deducido de la configuración (arranque
@@ -152,6 +163,7 @@ public final class OnlineView {
             case LOBBY -> renderLobby();
             case COUNTDOWN -> renderCountdown();
             case MATCH -> renderMatch(dt);
+            case GAME_OVER -> renderGameOver();
             case DISCONNECTED -> renderDisconnected();
         }
     }
@@ -333,6 +345,51 @@ public final class OnlineView {
         }
     }
 
+    /**
+     * Pantalla de ganador (F3 fase 5, RF-21): quién ganó (o empate) con las
+     * stats por jugador —bajas y cristales depositados— y la semilla del
+     * mapa. ENTER/ESC/SPACE la descarta y vuelve al lobby para la revancha
+     * ({@link NetSession#dismissGameOver()}); el servidor ya reabrió la sala
+     * (el {@code RoomUpdate(OPEN)} no pisa este estado).
+     */
+    private void renderGameOver() {
+        MatchEnd end = session.matchEnd();
+        int w = Gdx.graphics.getWidth();
+        int h = Gdx.graphics.getHeight();
+        batch.begin();
+        batch.setColor(0f, 0f, 0f, 0.75f);
+        batch.draw(whiteSprite, 0f, 0f, w, h);
+        font.setColor(GameView.Palette.GLOW);
+        String titulo = end == null || end.winnerId() == MatchEnd.NO_WINNER
+                ? "¡EMPATE!"
+                : "¡GANÓ " + nombreDe(end.winnerId()) + "!";
+        font.draw(batch, titulo, w / 2f - titulo.length() * 5f, h - 60);
+        int y = h - 110;
+        if (end != null) {
+            font.setColor(GameView.Palette.WHITE);
+            font.draw(batch, "Jugador            Bajas   Cristales", 40, y);
+            for (MatchEnd.PlayerResult r : end.results()) {
+                String linea = String.format("%-18s  %4d   %6d",
+                        nombreDe(r.playerId()), r.kills(), r.crystals());
+                font.draw(batch, linea, 40, y - 24);
+                y -= 24;
+            }
+        }
+        MatchStart start = session.matchStart();
+        if (start != null) {
+            font.setColor(GameView.Palette.WALL_TOP);
+            font.draw(batch, "Semilla: " + start.seed(), 40, y - 30);
+        }
+        font.setColor(GameView.Palette.GLOW);
+        font.draw(batch, "ENTER / ESC / SPACE: volver al lobby", 40, 40);
+        batch.end();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
+                || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)
+                || Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
+            session.dismissGameOver();
+        }
+    }
+
     // ------------------------------------------------------------------
     // Lobby: input y estado
     // ------------------------------------------------------------------
@@ -420,6 +477,8 @@ public final class OnlineView {
         seenProjectiles.clear();
         shootSfxArmed = false;
         paused = false;
+        countdownLeaderId = -1;
+        countdownStartMillis = -1;
     }
 
     // ------------------------------------------------------------------
@@ -435,7 +494,11 @@ public final class OnlineView {
             batch.end();
             return;
         }
-        if (grid == null) {
+        // Revancha (F3 fase 5): tras GAME_OVER el jugador vuelve al lobby y
+        // arranca otra partida con un MatchStart nuevo; la retícula y la
+        // predicción de la partida anterior quedan obsoletas y hay que
+        // reiniciarlas (sin esto se dibujaría el mapa viejo).
+        if (grid == null || m != this.matchStart) {
             iniciarPartida(m);
         }
         long now = System.currentTimeMillis();
@@ -551,6 +614,19 @@ public final class OnlineView {
                 // lo marca el snapshot (bonuses[]), no suena.
                 case BONUS_PICKED -> abilitySfx.play();
                 case BONUS_SPAWNED -> { /* sin SFX */ }
+                // Cuenta final (F3 fase 5, RF-22): arranca/cancela el banner.
+                // El SFX propio llega con el audio de F4; por ahora reutiliza
+                // el chime de habilidad.
+                case COUNTDOWN_STARTED -> {
+                    countdownLeaderId = e.heroId();
+                    countdownStartMillis = System.currentTimeMillis();
+                    abilitySfx.play();
+                }
+                case COUNTDOWN_CANCELLED -> {
+                    countdownLeaderId = -1;
+                    countdownStartMillis = -1;
+                    abilitySfx.play();
+                }
                 default -> { /* tipos futuros: el cliente no decide lógica */ }
             }
         }
@@ -718,10 +794,37 @@ public final class OnlineView {
             font.draw(batch, config.name(), lx - 12, ly + heroSize / 2f + 12);
         }
         hud();
+        dibujarBannerCuentaFinal();
         if (paused) {
             overlayPausa();
         }
         batch.end();
+    }
+
+    /**
+     * Banner de la cuenta regresiva final (F3 fase 5, RF-22): «¡NOMBRE debe
+     * conservar 10! 7…». Solo display: el restante se calcula con el reloj
+     * local desde la llegada del {@code COUNTDOWN_STARTED} y la cuenta real
+     * la lleva el servidor (el {@code MatchEnd} llega cuando termina). Se
+     * limpia con {@code COUNTDOWN_CANCELLED} (un rival robó y el total bajó
+     * de 10).
+     */
+    private void dibujarBannerCuentaFinal() {
+        if (countdownLeaderId < 0 || countdownStartMillis < 0) {
+            return;
+        }
+        float restante = GameConfig.FINAL_COUNTDOWN_SECONDS
+                - (System.currentTimeMillis() - countdownStartMillis) / 1000f;
+        if (restante <= 0) {
+            // El servidor aún no mandó el MatchEnd (latencia): no mentir con
+            // «0» fijado, el banner espera al cierre real.
+            return;
+        }
+        int w = Gdx.graphics.getWidth();
+        font.setColor(GameView.Palette.GLOW);
+        String texto = "¡" + nombreDe(countdownLeaderId) + " debe conservar!  "
+                + (int) Math.ceil(restante) + "…";
+        font.draw(batch, texto, w / 2f - texto.length() * 4f, Gdx.graphics.getHeight() - 26);
     }
 
     /**

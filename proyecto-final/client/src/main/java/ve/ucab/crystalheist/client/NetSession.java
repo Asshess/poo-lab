@@ -58,6 +58,13 @@ public final class NetSession implements AutoCloseable {
         COUNTDOWN,
         /** Partida en curso (recibido el {@code MatchStart}). */
         MATCH,
+        /**
+         * Partida terminada (recibido el {@code MatchEnd}, F3 fase 5): el
+         * cliente muestra la pantalla de ganador. Es pegajoso: el
+         * {@code RoomUpdate(OPEN)} de la sala que reabre no lo pisa hasta
+         * que el jugador la descarta ({@link #dismissGameOver()}).
+         */
+        GAME_OVER,
         /** Canal cerrado (ordenadamente o por error). */
         DISCONNECTED
     }
@@ -237,7 +244,13 @@ public final class NetSession implements AutoCloseable {
                 if (u.state() == RoomState.COUNTDOWN) {
                     transition(State.COUNTDOWN);
                 } else if (u.state() == RoomState.OPEN) {
-                    transition(State.LOBBY);
+                    // F3 fase 5: el MatchEnd y el RoomUpdate(OPEN) de la sala
+                    // que reabre llegan juntos (orden TCP). La pantalla de
+                    // ganador es pegajosa: no se pisa hasta que el jugador la
+                    // descarta con dismissGameOver().
+                    if (state != State.GAME_OVER) {
+                        transition(State.LOBBY);
+                    }
                 }
             }
             case MatchStart m -> {
@@ -247,7 +260,13 @@ public final class NetSession implements AutoCloseable {
             case Snapshot s -> snapshotBuffer.add(s, clock.getAsLong());
             case GameEventMsg e -> events.add(e);
             case Pong p -> pingMillis = clock.getAsLong() - p.timestamp();
-            case MatchEnd me -> matchEnd = me;
+            case MatchEnd me -> {
+                // F3 fase 5 (RF-21): el servidor decidió el final; el cliente
+                // solo lo muestra. El estado GAME_OVER es pegajoso (ver
+                // RoomUpdate OPEN arriba).
+                matchEnd = me;
+                transition(State.GAME_OVER);
+            }
             case ErrorMsg err -> errorMessage = describeError(err.code());
             default -> {
                 // Ping y Leave no vienen del servidor en F2
@@ -260,16 +279,28 @@ public final class NetSession implements AutoCloseable {
         if (current == State.DISCONNECTED || current == next) {
             return;
         }
-        // CONNECTING→LOBBY→COUNTDOWN→MATCH; la sala reabierta vuelve a LOBBY
+        // CONNECTING→LOBBY→COUNTDOWN→MATCH→GAME_OVER; la sala reabierta
+        // vuelve a LOBBY (y GAME_OVER solo se descarta a mano, F3 fase 5).
         boolean legal = switch (next) {
             case LOBBY -> true;
             case COUNTDOWN -> current == State.LOBBY;
             case MATCH -> current == State.COUNTDOWN || current == State.LOBBY;
+            case GAME_OVER -> current == State.MATCH;
             default -> false;
         };
         if (legal) {
             state = next;
         }
+    }
+
+    /**
+     * Descarta la pantalla de ganador y vuelve al lobby (F3 fase 5): lo
+     * llama el cliente al pulsar ENTER/ESC/SPACE en {@code GAME_OVER}. Sin
+     * esto el estado sería pegajoso para siempre y el jugador no podría
+     * volver a jugar sin reconectar.
+     */
+    public void dismissGameOver() {
+        transition(State.LOBBY);
     }
 
     private void setDisconnected(String message) {
