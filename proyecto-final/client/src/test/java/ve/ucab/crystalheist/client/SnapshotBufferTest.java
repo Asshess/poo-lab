@@ -249,4 +249,34 @@ class SnapshotBufferTest {
                 java.util.List.of(),
                 java.util.List.of());
     }
+
+    // F3 fase 6 (indicadores de efectos, diferidos de la fase 4): los ticks
+    // de Propulsor y Supercargador viajan del snapshot a la muestra
+    // interpolada (estado discreto: se toman del snapshot base, como el
+    // camuflaje). Caso que la viola: interpolate() los olvida y los puntos
+    // del HUD nunca aparecen; el que la cumple: llegan con su valor.
+    @Test
+    void losTicksDeEfectosViajanEnElHeroeInterpolado() {
+        SnapshotBuffer buffer = new SnapshotBuffer();
+        buffer.add(effectsEn(100, 50, (short) 120, (short) 60), 1000);
+        buffer.add(effectsEn(200, 50, (short) 90, (short) 30), 1100);
+        // t=1150 → dibujo en 1050: entre las llegadas; los ticks son del
+        // snapshot base (no se interpolan), como el estado y la mirada
+        SnapshotBuffer.InterpolatedHero h = solo(buffer, 1150);
+        assertEquals(120, h.boosterTicks(),
+                "el Propulsor viaja en la muestra interpolada");
+        assertEquals(60, h.superchargeTicks(),
+                "el Supercargador viaja en la muestra interpolada");
+    }
+
+    private static Snapshot effectsEn(int xTenths, int yTenths,
+            short boosterTicks, short superchargeTicks) {
+        return new Snapshot(1L,
+                java.util.List.of(new Snapshot.SnapshotHero(1,
+                        (short) xTenths, (short) yTenths, (short) 100,
+                        true, HeroState.ACTIVE, HeroClass.SHOOTER, 0, 0, 0,
+                        false, boosterTicks, superchargeTicks)),
+                java.util.List.of(),
+                java.util.List.of());
+    }
 }

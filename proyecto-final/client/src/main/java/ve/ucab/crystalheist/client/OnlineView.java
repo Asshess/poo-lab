@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.map.ArtificialWall;
 import ve.ucab.crystalheist.map.DestructibleBlock;
@@ -106,6 +107,24 @@ public final class OnlineView {
      */
     private int countdownLeaderId = -1;
     private long countdownStartMillis = -1;
+    /**
+     * Banner de muerte súbita (F3 fase 6; ambig. 3 de {@code 01} §3):
+     * instante local de llegada del {@code SUDDEN_DEATH}. El restante se
+     * calcula con el reloj local ({@link GameConfig#SUDDEN_DEATH_SECONDS} −
+     * transcurrido): solo display, la prórroga la lleva el servidor y el
+     * {@code MatchEnd} llega cuando de verdad termina. {@code -1} = sin
+     * súbita activa. Nunca se solapa con el banner de la cuenta final: la
+     * súbita solo arranca sin cuenta activa ({@code ExtractionVictory}).
+     */
+    private long suddenDeathStartMillis = -1;
+    /**
+     * Instante local del último {@code AbilityIntent} enviado (F3 fase 6):
+     * la barra de cooldown del HUD online es una estimación display-only
+     * desde esta pulsación (el servidor manda y rechaza lo que no toca;
+     * mismo patrón que el reloj local del banner de cuenta final).
+     * {@code -1} = nunca se pulsó (barra llena, «K listo»).
+     */
+    private long abilitySentMillis = -1;
 
     /**
      * Vista online con el destino deducido de la configuración (arranque
@@ -479,6 +498,8 @@ public final class OnlineView {
         paused = false;
         countdownLeaderId = -1;
         countdownStartMillis = -1;
+        suddenDeathStartMillis = -1;
+        abilitySentMillis = -1;
     }
 
     // ------------------------------------------------------------------
@@ -573,6 +594,9 @@ public final class OnlineView {
             }
             if (Gdx.input.isKeyJustPressed(Input.Keys.K)) {
                 session.send(new AbilityIntent(facing));
+                // La barra de cooldown del HUD es una estimación display-only
+                // desde esta pulsación (F3 fase 6); el servidor manda.
+                abilitySentMillis = System.currentTimeMillis();
             }
             prediction.advance(dt, grid);
             // reconciliación con el snapshot más reciente (el buffer guarda el retardo)
@@ -625,6 +649,15 @@ public final class OnlineView {
                 case COUNTDOWN_CANCELLED -> {
                     countdownLeaderId = -1;
                     countdownStartMillis = -1;
+                    abilitySfx.play();
+                }
+                // Muerte súbita (F3 fase 6; ambig. 3 de 01 §3): el límite
+                // global terminó en empate. El banner usa reloj local
+                // (solo display); la prórroga la lleva el servidor y el
+                // MatchEnd llega cuando termina. El SFX propio llega con el
+                // audio de F4; por ahora reutiliza el chime de habilidad.
+                case SUDDEN_DEATH -> {
+                    suddenDeathStartMillis = System.currentTimeMillis();
                     abilitySfx.play();
                 }
                 default -> { /* tipos futuros: el cliente no decide lógica */ }
@@ -768,6 +801,10 @@ public final class OnlineView {
                 batch.draw(whiteSprite, hx - heroSize / 2f, hy - heroSize / 2f, heroSize, heroSize);
                 font.setColor(GameView.Palette.WHITE);
                 font.draw(batch, nombreDe(h.id()), hx - 12, hy + heroSize / 2f + 12);
+                // indicadores de efectos (F3 fase 6, diferidos de la fase 4)
+                dibujarEfectos(hx, hy, heroSize,
+                        HeroEffects.of(h.camouflaged(), h.boosterTicks() > 0,
+                                h.superchargeTicks() > 0));
             }
         }
         // héroe local (predicción)
@@ -792,13 +829,88 @@ public final class OnlineView {
             batch.draw(whiteSprite, lx - heroSize / 2f, ly - heroSize / 2f, heroSize, heroSize);
             font.setColor(GameView.Palette.WHITE);
             font.draw(batch, config.name(), lx - 12, ly + heroSize / 2f + 12);
+            // indicadores de efectos (F3 fase 6, diferidos de la fase 4)
+            dibujarEfectos(lx, ly, heroSize,
+                    HeroEffects.of(camouflaged,
+                            local != null && local.boosterTicks() > 0,
+                            local != null && local.superchargeTicks() > 0));
         }
+        // Niebla de guerra (F3 fase 6, decisión 10): oscurecimiento simple
+        // de las casillas lejanas al héroe local. Se dibuja después de todas
+        // las entidades del mundo y antes del HUD (el HUD y los banners son
+        // espacio de pantalla y no se oscurecen).
+        dibujarNiebla(prediction.x(), prediction.y(), tile, cols, rows, worldH, camX, camY);
         hud();
         dibujarBannerCuentaFinal();
+        dibujarBannerMuerteSubita();
         if (paused) {
             overlayPausa();
         }
         batch.end();
+    }
+
+    /**
+     * Niebla de guerra (F3 fase 6, decisión 10 de {@code PROMPT-F3.md}):
+     * oscurecimiento simple por casilla según la distancia al héroe local
+     * ({@link FogOfWar}). Se dibuja tras las entidades del mundo y antes
+     * del HUD; el servidor no lo conoce (solo display: la detección
+     * autoritativa la decide el servidor, RF-08/RF-20).
+     *
+     * @param heroX columna del héroe local (unidades de casilla)
+     * @param heroY fila del héroe local (unidades de casilla)
+     * @param tile  tamaño de casilla en píxeles
+     * @param cols  columnas del mapa
+     * @param rows  filas del mapa
+     * @param worldH alto del mapa en píxeles (para voltear Y)
+     * @param camX  desplazamiento X de la cámara en píxeles
+     * @param camY  desplazamiento Y de la cámara en píxeles
+     */
+    private void dibujarNiebla(float heroX, float heroY, int tile, int cols, int rows,
+            float worldH, float camX, float camY) {
+        int screenW = Gdx.graphics.getWidth();
+        int screenH = Gdx.graphics.getHeight();
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                float dx = col + 0.5f - heroX;
+                float dy = row + 0.5f - heroY;
+                float alpha = FogOfWar.alphaAt((float) Math.sqrt(dx * dx + dy * dy));
+                if (alpha <= 0.01f) {
+                    continue; // dentro del radio completo: se ve todo
+                }
+                float sx = col * tile - camX;
+                float sy = worldH - (row + 1) * tile - camY;
+                if (sx < -tile || sx > screenW || sy < -tile || sy > screenH) {
+                    continue;
+                }
+                batch.setColor(GameView.Palette.BLACK.r, GameView.Palette.BLACK.g,
+                        GameView.Palette.BLACK.b, alpha);
+                batch.draw(whiteSprite, sx, sy, tile, tile);
+            }
+        }
+    }
+
+    /**
+     * Puntos de los efectos de bonus activos (F3 fase 6, diferidos de la
+     * fase 4): uno por efecto en el orden fijo de {@link HeroEffects},
+     * sobre la cabeza del héroe (encima del nombre). Color del bonus
+     * correspondiente ({@code GameView.Palette.BONUS_*}, placeholder hasta
+     * el arte final de F4).
+     *
+     * @param hx       centro X del héroe en píxeles de pantalla
+     * @param hy       centro Y del héroe en píxeles de pantalla
+     * @param heroSize lado del héroe en píxeles (para separar del nombre)
+     * @param efectos  índices activos de {@link HeroEffects}
+     */
+    private void dibujarEfectos(float hx, float hy, float heroSize, int[] efectos) {
+        for (int i = 0; i < efectos.length; i++) {
+            Color c = switch (efectos[i]) {
+                case HeroEffects.BOOSTER -> GameView.Palette.BONUS_BOOSTER;
+                case HeroEffects.SUPERCHARGER -> GameView.Palette.BONUS_SUPERCHARGER;
+                default -> GameView.Palette.BONUS_CAMOUFLAGE;
+            };
+            batch.setColor(c);
+            batch.draw(whiteSprite, hx - 9f + i * 8f, hy + heroSize / 2f + 26f, 6f, 6f);
+        }
     }
 
     /**
@@ -824,6 +936,33 @@ public final class OnlineView {
         font.setColor(GameView.Palette.GLOW);
         String texto = "¡" + nombreDe(countdownLeaderId) + " debe conservar!  "
                 + (int) Math.ceil(restante) + "…";
+        font.draw(batch, texto, w / 2f - texto.length() * 4f, Gdx.graphics.getHeight() - 26);
+    }
+
+    /**
+     * Banner de muerte súbita (F3 fase 6; ambig. 3 de {@code 01} §3):
+     * «¡MUERTE SÚBITA!  N…» cuando el límite global terminó con empate en
+     * la cabeza de depositados. Solo display: el restante se calcula con el
+     * reloj local desde la llegada del {@code SUDDEN_DEATH} y la prórroga
+     * real la lleva el servidor (el {@code MatchEnd} llega cuando termina).
+     * Nunca se solapa con el banner de la cuenta final: la súbita solo
+     * arranca sin cuenta activa ({@code ExtractionVictory.update}).
+     */
+    private void dibujarBannerMuerteSubita() {
+        if (suddenDeathStartMillis < 0) {
+            return;
+        }
+        float restante = GameConfig.SUDDEN_DEATH_SECONDS
+                - (System.currentTimeMillis() - suddenDeathStartMillis) / 1000f;
+        if (restante <= 0) {
+            // El servidor aún no mandó el MatchEnd (latencia): no mentir con
+            // «0» fijado, el banner espera al cierre real (igual que la
+            // cuenta final).
+            return;
+        }
+        int w = Gdx.graphics.getWidth();
+        font.setColor(GameView.Palette.GLOW);
+        String texto = "¡MUERTE SÚBITA!  " + (int) Math.ceil(restante) + "…";
         font.draw(batch, texto, w / 2f - texto.length() * 4f, Gdx.graphics.getHeight() - 26);
     }
 
@@ -886,7 +1025,39 @@ public final class OnlineView {
             batch.setColor(GameView.Palette.GUARD);
             batch.draw(whiteSprite, gx - guardSize / 2f, gy - guardSize / 2f,
                     guardSize, guardSize);
+            // Signo de alerta (F3 fase 6, S9 de 07 en su versión simple):
+            // «!» en Persecución, «?» en Búsqueda. La versión animada con
+            // rebote (Tier C de 02 §6) queda para F4; el estado ya viaja en
+            // el snapshot (decisión de fase 3) y la detección la decide el
+            // servidor. font.draw usa el color de la fuente, no el del batch.
+            char alerta = symbolFor(g.state());
+            if (alerta != '\0') {
+                font.setColor(alerta == '!' ? GameView.Palette.GUARD : GameView.Palette.TRAP);
+                font.draw(batch, String.valueOf(alerta), gx - 3f, gy - guardSize / 2f - 4f);
+            }
         }
+    }
+
+    /**
+     * Signo de alerta sobre la cabeza de un guardia (F3 fase 6, S9 de
+     * {@code 07} en su versión simple): «!» en Persecución (el guardia te
+     * detectó y viene), «?» en Búsqueda (va a tu última posición conocida) y
+     * nada en Patrulla. Solo refleja el estado que ya viaja en el snapshot
+     * ({@code SnapshotGuard.state}); la detección autoritativa la decide el
+     * servidor (RF-09).
+     *
+     * @param state estado del guardia en el snapshot
+     * @return «!», «?» o {@code '\0'} si no hay alerta que mostrar
+     */
+    static char symbolFor(GuardStateType state) {
+        if (state == null) {
+            return '\0';
+        }
+        return switch (state) {
+            case CHASE -> '!';
+            case SEARCH -> '?';
+            case PATROL -> '\0';
+        };
     }
 
     /** Marcadores de trampa (F3 fase 3): no se interpolan, del snapshot de referencia. */
@@ -990,7 +1161,12 @@ public final class OnlineView {
         return null;
     }
 
-    /** HUD: nombre/clase, barra de vida (predicción) y ping. */
+    /**
+     * HUD: nombre/clase, barra de vida (predicción), cooldown de habilidad
+     * (estimación display-only desde el último {@code AbilityIntent} enviado
+     * —F3 fase 6—; el servidor manda), cristales, depositados, respawn y
+     * ping. Mismo layout que el HUD de {@link GameView} (modo solo).
+     */
     private void hud() {
         int h = Gdx.graphics.getHeight();
         int w = Gdx.graphics.getWidth();
@@ -1007,27 +1183,48 @@ public final class OnlineView {
         batch.draw(whiteSprite, 8, hudY - 12, barW, 8);
         batch.setColor(hp > maxHp / 3f ? GameView.Palette.FLOOR_A : GameView.Palette.GUARD);
         batch.draw(whiteSprite, 8, hudY - 12, barW * hp / (float) maxHp, 8);
+        // Cooldown de habilidad (F3 fase 6): en el modo online el snapshot no
+        // lleva el cooldown (cambiar el snapshot sería cambio de protocolo y
+        // la VERSION 4 se queda hasta la fase 7); la barra es una estimación
+        // display-only desde el último envio (mismo patrón que el reloj
+        // local del banner de cuenta final). El servidor rechaza lo que no
+        // toca y la estimación se reinicia con cada pulsación.
+        float cdSeconds = prediction.heroClass() == null ? 0f
+                : prediction.heroClass().abilityCooldownSeconds();
+        float remaining = cooldownRemaining(cdSeconds, abilitySentMillis,
+                System.currentTimeMillis());
+        batch.setColor(GameView.Palette.BLACK);
+        batch.draw(whiteSprite, 8, hudY - 26, barW, 8);
+        batch.setColor(remaining <= 0f
+                ? (prediction.heroClass() == null ? GameView.Palette.WHITE
+                        : claseColor(prediction.heroClass()))
+                : GameView.Palette.WALL_TOP);
+        float filled = cdSeconds > 0f ? (1f - remaining / cdSeconds) : 1f;
+        batch.draw(whiteSprite, 8, hudY - 26, barW * filled, 8);
+        font.setColor(GameView.Palette.WHITE);
+        font.draw(batch, remaining <= 0f ? "K listo" : String.format("K %.1f s", remaining),
+                8 + barW + 8, hudY - 26);
         Snapshot.SnapshotHero local = localHero();
         int carried = local == null ? 0 : local.carried();
         if (carried > 0) {
             // font.draw usa el color de la fuente (font.setColor), no el del
             // batch: con batch.setColor el texto salía del color de la clase.
             font.setColor(GameView.Palette.CRYSTAL);
-            font.draw(batch, "Cristales: " + carried, 8, hudY - 26);
+            font.draw(batch, "Cristales: " + carried, 8, hudY - 40);
         }
         if (local != null && local.deposited() > 0) {
             // WHITE y no ZONE: el teal de la zona (#2c4a5e) sobre el fondo
             // oscuro del HUD era casi ilegible (lo descubrió el recorrido
             // vivo: el contador ni el OCR lo leían). Un puntaje debe leerse.
             font.setColor(GameView.Palette.WHITE);
-            font.draw(batch, "Depositados: " + local.deposited(), 8, hudY - 40);
+            font.draw(batch, "Depositados: " + local.deposited(), 8, hudY - 54);
         }
         if (local != null && local.state() == HeroState.DEAD && local.respawnTicks() > 0) {
             // cuenta de respawn (RF-17): ticks → segundos redondeando hacia
             // arriba para que el último segundo se vea como «1» y no como «0»
             int seconds = (int) Math.ceil(local.respawnTicks() / (float) GameConfig.TICK_RATE);
             font.setColor(GameView.Palette.GUARD);
-            font.draw(batch, "Respawn en " + seconds + " s", 8, hudY - 54);
+            font.draw(batch, "Respawn en " + seconds + " s", 8, hudY - 68);
         }
         long ping = session.pingMillis();
         font.setColor(ping >= 0 && ping > 150 ? GameView.Palette.GUARD : GameView.Palette.WALL_TOP);
@@ -1077,6 +1274,25 @@ public final class OnlineView {
      */
     static float alphaFor(HeroState state) {
         return state == HeroState.DORMANT || state == HeroState.DEAD ? 0.4f : 1f;
+    }
+
+    /**
+     * Segundos de cooldown restantes de la barra del HUD online (F3 fase 6):
+     * estimación display-only desde el último {@code AbilityIntent} enviado
+     * (el servidor manda y rechaza lo que no toca; la barra se reinicia con
+     * cada pulsación, como el reloj local del banner de cuenta final).
+     *
+     * @param cooldownSeconds duración total del cooldown de la clase
+     * @param sentMillis instante local del último envio ({@code -1} = nunca)
+     * @param nowMillis reloj actual
+     * @return segundos restantes en {@code [0, cooldownSeconds]} (0 = lista)
+     */
+    static float cooldownRemaining(float cooldownSeconds, long sentMillis, long nowMillis) {
+        if (sentMillis < 0 || cooldownSeconds <= 0f) {
+            return 0f;
+        }
+        float restante = cooldownSeconds - (nowMillis - sentMillis) / 1000f;
+        return Math.max(0f, Math.min(cooldownSeconds, restante));
     }
 
     static Direction directionFromMask(int mask) {

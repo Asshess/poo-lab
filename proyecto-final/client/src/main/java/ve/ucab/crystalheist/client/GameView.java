@@ -378,6 +378,16 @@ public final class GameView implements ApplicationListener {
         }
         font.setColor(Palette.WHITE);
         font.draw(batch, hero.name(), heroScreenX - camX - 10, heroScreenY - camY + heroSize / 2f + 12);
+        // indicadores de efectos (F3 fase 6, diferidos de la fase 4): en el
+        // modo solo el héroe local ya expone los efectos como booleanos
+        dibujarEfectos(heroScreenX - camX, heroScreenY - camY, heroSize,
+                HeroEffects.of(hero.isCamouflaged(), hero.isBoosterActive(),
+                        hero.isSupercharged()));
+        // niebla de guerra (F3 fase 6, decisión 10): oscurecimiento simple
+        // de las casillas lejanas al héroe; después de todas las entidades
+        // del mundo y antes del HUD (espacio de pantalla, no se oscurece)
+        dibujarNiebla(hero.position().x(), hero.position().y(), tile,
+                map.width(), map.height(), worldH, camX, camY);
 
         // HUD (espacio de pantalla, sin cámara)
         float hudY = Gdx.graphics.getHeight() - 16;
@@ -420,6 +430,67 @@ public final class GameView implements ApplicationListener {
             renderPauseOverlay();
         }
         batch.end();
+    }
+
+    /**
+     * Niebla de guerra (F3 fase 6, decisión 10 de {@code PROMPT-F3.md}):
+     * oscurecimiento simple por casilla según la distancia al héroe local
+     * ({@link FogOfWar}); igual que en {@link OnlineView} (las vistas ya
+     * comparten el dibujo de tiles, zonas y cristales). Solo display: el
+     * servidor no lo conoce.
+     *
+     * @param heroX columna del héroe local (unidades de casilla)
+     * @param heroY fila del héroe local (unidades de casilla)
+     * @param tile  tamaño de casilla en píxeles
+     * @param cols  columnas del mapa
+     * @param rows  filas del mapa
+     * @param worldH alto del mapa en píxeles (para voltear Y)
+     * @param camX  desplazamiento X de la cámara en píxeles
+     * @param camY  desplazamiento Y de la cámara en píxeles
+     */
+    private void dibujarNiebla(float heroX, float heroY, int tile, int cols, int rows,
+            float worldH, float camX, float camY) {
+        int screenW = Gdx.graphics.getWidth();
+        int screenH = Gdx.graphics.getHeight();
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                float dx = col + 0.5f - heroX;
+                float dy = row + 0.5f - heroY;
+                float alpha = FogOfWar.alphaAt((float) Math.sqrt(dx * dx + dy * dy));
+                if (alpha <= 0.01f) {
+                    continue; // dentro del radio completo: se ve todo
+                }
+                float sx = col * tile - camX;
+                float sy = worldH - (row + 1) * tile - camY;
+                if (sx < -tile || sx > screenW || sy < -tile || sy > screenH) {
+                    continue;
+                }
+                batch.setColor(Palette.BLACK.r, Palette.BLACK.g, Palette.BLACK.b, alpha);
+                batch.draw(whiteSprite, sx, sy, tile, tile);
+            }
+        }
+    }
+
+    /**
+     * Puntos de los efectos de bonus activos (F3 fase 6, diferidos de la
+     * fase 4): sobre la cabeza del héroe, encima del nombre; mismo orden y
+     * colores que en {@link OnlineView}.
+     *
+     * @param hx       centro X del héroe en píxeles de pantalla
+     * @param hy       centro Y del héroe en píxeles de pantalla
+     * @param heroSize lado del héroe en píxeles (para separar del nombre)
+     * @param efectos  índices activos de {@link HeroEffects}
+     */
+    private void dibujarEfectos(float hx, float hy, float heroSize, int[] efectos) {
+        for (int i = 0; i < efectos.length; i++) {
+            Color c = switch (efectos[i]) {
+                case HeroEffects.BOOSTER -> Palette.BONUS_BOOSTER;
+                case HeroEffects.SUPERCHARGER -> Palette.BONUS_SUPERCHARGER;
+                default -> Palette.BONUS_CAMOUFLAGE;
+            };
+            batch.setColor(c);
+            batch.draw(whiteSprite, hx - 9f + i * 8f, hy + heroSize / 2f + 26f, 6f, 6f);
+        }
     }
 
     private void renderPauseOverlay() {

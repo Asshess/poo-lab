@@ -195,7 +195,8 @@ public final class SnapshotBuffer {
         }
         return new InterpolatedHero(base.id(), x, y, base.hp(), base.alive(),
                 base.state(), base.heroClass(), base.carried(), base.deposited(),
-                base.respawnTicks(), base.camouflaged());
+                base.respawnTicks(), base.camouflaged(), base.boosterTicks(),
+                base.superchargeTicks());
     }
 
     /**
@@ -225,10 +226,16 @@ public final class SnapshotBuffer {
      * @param carried cristales que lleva (del snapshot base; no se interpola)
      * @param deposited cristales depositados (del snapshot base; no se interpola)
      * @param respawnTicks ticks de respawn si está muerto (del snapshot base)
+     * @param boosterTicks ticks de Propulsor restantes (del snapshot base;
+     *                     estado discreto, no se interpola — F3 fase 6:
+     *                     indicadores de efectos del HUD)
+     * @param superchargeTicks ticks de Supercargador restantes (mismo
+     *                     criterio que {@code boosterTicks})
      */
     public record InterpolatedHero(int id, float x, float y, int hp, boolean alive,
             HeroState state, HeroClass heroClass, int carried, int deposited,
-            int respawnTicks, boolean camouflaged) {
+            int respawnTicks, boolean camouflaged, int boosterTicks,
+            int superchargeTicks) {
     }
 
     /** Proyectil interpolado en unidades de casilla. */
