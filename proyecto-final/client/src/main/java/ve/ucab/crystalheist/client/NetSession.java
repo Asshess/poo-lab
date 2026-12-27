@@ -7,41 +7,54 @@ import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.LongSupplier;
 import ve.ucab.crystalheist.net.ConnectionTarget;
+import ve.ucab.crystalheist.net.CreateRoom;
 import ve.ucab.crystalheist.net.ErrorCode;
 import ve.ucab.crystalheist.net.ErrorMsg;
 import ve.ucab.crystalheist.net.GameEventMsg;
 import ve.ucab.crystalheist.net.Hello;
 import ve.ucab.crystalheist.net.HelloAccepted;
+import ve.ucab.crystalheist.net.JoinRoom;
 import ve.ucab.crystalheist.net.Leave;
+import ve.ucab.crystalheist.net.ListRooms;
 import ve.ucab.crystalheist.net.MatchEnd;
 import ve.ucab.crystalheist.net.MatchStart;
 import ve.ucab.crystalheist.net.Message;
 import ve.ucab.crystalheist.net.Protocol;
 import ve.ucab.crystalheist.net.ProtocolException;
 import ve.ucab.crystalheist.net.Pong;
+import ve.ucab.crystalheist.net.QuickPlay;
+import ve.ucab.crystalheist.net.Rematch;
+import ve.ucab.crystalheist.net.RoomInfo;
 import ve.ucab.crystalheist.net.RoomJoined;
+import ve.ucab.crystalheist.net.RoomList;
 import ve.ucab.crystalheist.net.RoomState;
 import ve.ucab.crystalheist.net.RoomUpdate;
+import ve.ucab.crystalheist.net.RoomVisibility;
 import ve.ucab.crystalheist.net.Snapshot;
 
 /**
  * Sesión de red del cliente (docs/PROMPT-F2.md, fase 3): máquina de
- * estados {@code CONNECTING → LOBBY → COUNTDOWN → MATCH → DISCONNECTED}.
+ * estados {@code CONNECTING → ROOM_MENU → LOBBY → COUNTDOWN → MATCH →
+ * GAME_OVER → DISCONNECTED}. El {@code ROOM_MENU} (F3 fase 7) aparece en
+ * servidores multi-sala tras el {@code HelloAccepted}; en el de sala única
+ * (LAN) el {@code RoomJoined} llega en el mismo burst y se salta.
  *
  * <p><b>Hilos</b> (regla 2 de {@code AGENTS.md}): un solo hilo (el lector)
  * toca el socket y publica el estado; el hilo de render solo <i>lee</i>
  * (accesores {@code volatile} / cola concurrente / buffer con su propio
  * lock) y <i>escribe</i> a través de {@link #send} (una sola puerta de
  * entrada, el write del {@link ClientSocket} es atómico). El estado lo
- * cambia únicamente el hilo lector, salvo el cierre, que es idempotente.</p>
+ * cambia únicamente el hilo lector, salvo el cierre y {@link #leaveRoom()},
+ * que son idempotentes.</p>
  *
  * <p>Flujo esperado (doc 04 §6): {@code Hello} → {@code HelloAccepted} →
- * {@code RoomJoined} + {@code RoomUpdate} (LOBBY) →
- * {@code RoomUpdate} con COUNTDOWN (COUNTDOWN) → {@code MatchStart}
- * (MATCH) → {@code Snapshot} a 20 Hz + {@code GameEventMsg}. Un
- * {@code ErrorMsg} deja el mensaje para la pantalla (si el servidor cierra
- * la conexión tras versión/clave, el lector pasa a DISCONNECTED con el
- * mensaje intacto).</p>
+ * (multi-sala: elección de sala con {@code QuickPlay} / {@code CreateRoom} /
+ * {@code JoinRoom} / {@code ListRooms}) → {@code RoomJoined} +
+ * {@code RoomUpdate} (LOBBY) → {@code RoomUpdate} con COUNTDOWN (COUNTDOWN)
+ * → {@code MatchStart} (MATCH) → {@code Snapshot} a 20 Hz +
+ * {@code GameEventMsg} → {@code MatchEnd} (GAME_OVER). Un {@code ErrorMsg}
+ * deja el mensaje para la pantalla (si el servidor cierra la conexión tras
+ * versión/clave, el lector pasa a DISCONNECTED con el mensaje intacto).</p>
  */
 public final class NetSession implements AutoCloseable {
 
@@ -52,6 +65,15 @@ public final class NetSession implements AutoCloseable {
     public enum State {
         /** Conectando / esperando el {@code HelloAccepted}. */
         CONNECTING,
+        /**
+         * Menú de salas (F3 fase 7, doc 15 §3): tras el {@code HelloAccepted}
+         * en un servidor multi-sala el cliente elige sala con
+         * {@code QuickPlay} / {@code CreateRoom} / {@code JoinRoom} /
+         * {@code ListRooms}. En el servidor de sala única (LAN) el
+         * {@code RoomJoined} llega en el mismo burst y este estado nunca se
+         * dibuja (salvo que la sala esté llena: entonces se espera aquí).
+         */
+        ROOM_MENU,
         /** En el lobby (recién entrado o sala abierta). */
         LOBBY,
         /** Cuenta regresiva del servidor antes de la partida. */
@@ -102,6 +124,8 @@ public final class NetSession implements AutoCloseable {
     private volatile int slot = -1;
     private volatile String roomCode = "";
     private volatile RoomUpdate roomUpdate;
+    /** Última lista de salas públicas recibida (F3 fase 7; la pide el menú). */
+    private volatile List<RoomInfo> roomList = List.of();
     private volatile MatchStart matchStart;
     private volatile MatchEnd matchEnd;
     private volatile long pingMillis = -1;
@@ -233,12 +257,20 @@ public final class NetSession implements AutoCloseable {
 
     private void handle(Message message) {
         switch (message) {
-            case HelloAccepted h -> localId = h.yourId();
+            case HelloAccepted h -> {
+                localId = h.yourId();
+                // F3 fase 7: en un servidor multi-sala el cliente queda en el
+                // menú de salas y elige dónde entrar; en sala única (LAN) el
+                // RoomJoined llega en el mismo burst y LOBBY pisa a
+                // ROOM_MENU casi al instante (nunca se dibuja).
+                transition(State.ROOM_MENU);
+            }
             case RoomJoined r -> {
                 slot = r.slot();
                 roomCode = r.code();
                 transition(State.LOBBY);
             }
+            case RoomList l -> roomList = l.rooms();
             case RoomUpdate u -> {
                 roomUpdate = u;
                 if (u.state() == RoomState.COUNTDOWN) {
@@ -248,7 +280,10 @@ public final class NetSession implements AutoCloseable {
                     // que reabre llegan juntos (orden TCP). La pantalla de
                     // ganador es pegajosa: no se pisa hasta que el jugador la
                     // descarta con dismissGameOver().
-                    if (state != State.GAME_OVER) {
+                    // F3 fase 7: guarda contra un RoomUpdate rancio — tras
+                    // leaveRoom() el roomCode queda vacío y este broadcast
+                    // (de la sala que ya no es) no resucita el lobby.
+                    if (state != State.GAME_OVER && !roomCode.isEmpty()) {
                         transition(State.LOBBY);
                     }
                 }
@@ -279,10 +314,16 @@ public final class NetSession implements AutoCloseable {
         if (current == State.DISCONNECTED || current == next) {
             return;
         }
-        // CONNECTING→LOBBY→COUNTDOWN→MATCH→GAME_OVER; la sala reabierta
-        // vuelve a LOBBY (y GAME_OVER solo se descarta a mano, F3 fase 5).
+        // CONNECTING→ROOM_MENU→LOBBY→COUNTDOWN→MATCH→GAME_OVER; la sala
+        // reabierta vuelve a LOBBY (y GAME_OVER solo se descarta a mano,
+        // F3 fase 5). F3 fase 7: leaveRoom() devuelve a ROOM_MENU desde
+        // LOBBY o GAME_OVER, y el RoomJoined del servidor de sala única
+        // pasa de ROOM_MENU a LOBBY.
         boolean legal = switch (next) {
-            case LOBBY -> true;
+            case ROOM_MENU -> current == State.CONNECTING || current == State.LOBBY
+                    || current == State.GAME_OVER;
+            case LOBBY -> current == State.ROOM_MENU || current == State.GAME_OVER
+                    || current == State.CONNECTING;
             case COUNTDOWN -> current == State.LOBBY;
             case MATCH -> current == State.COUNTDOWN || current == State.LOBBY;
             case GAME_OVER -> current == State.MATCH;
@@ -301,6 +342,73 @@ public final class NetSession implements AutoCloseable {
      */
     public void dismissGameOver() {
         transition(State.LOBBY);
+    }
+
+    /**
+     * Sale de la sala actual y vuelve al menú de salas (F3 fase 7): lo llama
+     * {@code OnlineView} al pulsar ESC en el lobby o «Salir» en la pantalla
+     * de fin. Escribe el estado desde el hilo de render —es idempotente y
+     * seguro—: {@code state} es {@code volatile} y el servidor procesa el
+     * {@code Leave} en orden con el resto de comandos de la sala.
+     *
+     * <p>Tras el {@code Leave} el servidor difunde un {@code RoomUpdate} de
+     * la sala (puesto liberado); aquí {@code roomCode} queda vacío, así que
+     * la guarda del {@code RoomUpdate(OPEN)} evita que ese broadcast rancio
+     * resucite el lobby.</p>
+     */
+    public void leaveRoom() {
+        send(Leave.INSTANCE);
+        slot = -1;
+        roomCode = "";
+        roomUpdate = null;
+        transition(State.ROOM_MENU);
+    }
+
+    /** Partida rápida (F3 fase 7): el servidor ubica o crea una sala pública. */
+    public void requestQuickPlay() {
+        send(QuickPlay.INSTANCE);
+    }
+
+    /**
+     * Crea una sala pública o privada (F3 fase 7). El creador es el
+     * anfitrión (el primero en llegar).
+     *
+     * @param visibility pública (sale en la lista) o privada (solo con código)
+     */
+    public void requestCreateRoom(RoomVisibility visibility) {
+        send(new CreateRoom(visibility));
+    }
+
+    /**
+     * Se une a una sala con su código de 4 letras (F3 fase 7). El servidor lo
+     * normaliza (mayúsculas y sin espacios).
+     *
+     * @param code código tal cual lo escribió el jugador
+     */
+    public void requestJoinRoom(String code) {
+        send(new JoinRoom(code));
+    }
+
+    /** Pide la lista de salas públicas (F3 fase 7; la respuesta es {@code RoomList}). */
+    public void requestListRooms() {
+        send(ListRooms.INSTANCE);
+    }
+
+    /**
+     * Pide revancha (F3 fase 7): el jugador vuelve al lobby ya listo; cuando
+     * los tres la piden, la sala arranca la cuenta con un mapa nuevo.
+     */
+    public void requestRematch() {
+        send(Rematch.INSTANCE);
+    }
+
+    /**
+     * Borra el mensaje de error pendiente (F3 fase 7): lo llama el menú de
+     * salas al navegar o confirmar, para que un error viejo (p. ej. «La sala
+     * no existe») no quede pintado mientras el jugador elige otra opción.
+     */
+    public void clearError() {
+        errorMessage = null;
     }
 
     private void setDisconnected(String message) {
@@ -399,6 +507,16 @@ public final class NetSession implements AutoCloseable {
     /** @return el último estado de lobby recibido, o {@code null}. */
     public RoomUpdate latestRoomUpdate() {
         return roomUpdate;
+    }
+
+    /**
+     * @return la última lista de salas públicas recibida (F3 fase 7), o una
+     *         lista vacía si aún no llegó ninguna (el menú la pide al abrir).
+     *         Devuelve una copia inmutable defensiva: la lista es pequeña
+     *         (≤ {@code maxRooms} filas) y el menú la lee cada fotograma.
+     */
+    public List<RoomInfo> latestRoomList() {
+        return List.copyOf(roomList);
     }
 
     /** @return el {@code MatchStart} recibido, o {@code null}. */

@@ -41,8 +41,10 @@ class EmbeddedServerTest {
     private static final int COUNTDOWN_MILLIS = 300;
 
     private static EmbeddedServer shortServer() {
+        // maxRooms = 1: el servidor LAN/embebido es de sala única (auto-join
+        // tras el Hello y roomCode() fijo), F3 fase 7.
         ServerConfig cfg = new ServerConfig(0, "", 16, 16, 60,
-                3000, 10_000, 10_000, 64, 900, COUNTDOWN_MILLIS);
+                3000, 10_000, 10_000, 64, 900, COUNTDOWN_MILLIS, 1, 5_000);
         return new EmbeddedServer(new GameServer(cfg, new SystemClock(),
                 new FixedMapGenerator(), new Random(11L)));
     }
@@ -73,7 +75,7 @@ class EmbeddedServerTest {
         ServerSocket ocupado = new ServerSocket(0);
         int puerto = ocupado.getLocalPort();
         ServerConfig cfg = new ServerConfig(puerto, "", 16, 16, 60,
-                3000, 10_000, 10_000, 64, 900, COUNTDOWN_MILLIS);
+                3000, 10_000, 10_000, 64, 900, COUNTDOWN_MILLIS, 1, 5_000);
         EmbeddedServer server = new EmbeddedServer(new GameServer(cfg, new SystemClock(),
                 new FixedMapGenerator(), new Random(1L)));
         try {

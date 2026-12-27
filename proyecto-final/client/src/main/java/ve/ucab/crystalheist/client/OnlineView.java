@@ -36,6 +36,7 @@ import ve.ucab.crystalheist.net.MatchStart;
 import ve.ucab.crystalheist.net.MoveIntent;
 import ve.ucab.crystalheist.net.ReadyToggle;
 import ve.ucab.crystalheist.net.RoomUpdate;
+import ve.ucab.crystalheist.net.RoomVisibility;
 import ve.ucab.crystalheist.net.ShootIntent;
 import ve.ucab.crystalheist.net.Snapshot;
 import ve.ucab.crystalheist.rules.GameConfig;
@@ -53,9 +54,11 @@ import ve.ucab.crystalheist.rules.GameConfig;
  * posición real y la victoria las decide el servidor.</p>
  *
  * <p>Pantallas según {@link NetSession.State}: CONNECTING (overlay),
- * LOBBY (tarjetas por jugador, elección de clase, listo, host configura
- * mapa/modo), COUNTDOWN (dim + aviso), MATCH (partida), DISCONNECTED
- * (mensaje + reintento). Paleta A · Cryo, igual que {@link GameView}.</p>
+ * ROOM_MENU (selección de sala, F3 fase 7), LOBBY (tarjetas por jugador,
+ * elección de clase, listo, host configura mapa/modo, código de sala grande),
+ * COUNTDOWN (dim + aviso), MATCH (partida), GAME_OVER (ganador + revancha) y
+ * DISCONNECTED (mensaje + reintento). Paleta A · Cryo, igual que {@link
+ * GameView}.</p>
  */
 public final class OnlineView {
 
@@ -76,7 +79,11 @@ public final class OnlineView {
     private NetSession session;
     private SpriteBatch batch;
     private BitmapFont font;
+    /** Fuente grande del código de sala en el lobby (F3 fase 7, ~2.3×). */
+    private BitmapFont codeFont;
     private Texture whiteSprite;
+    /** Menú de salas (F3 fase 7); se crea al entrar en ROOM_MENU y se destruye al salir. */
+    private RoomMenuView roomMenu;
     private Sound shootSfx;
     private Sound hitSfx;
     private Sound blockBreakSfx;
@@ -156,6 +163,10 @@ public final class OnlineView {
     public void create() {
         this.batch = new SpriteBatch();
         this.font = new BitmapFont();
+        // Código de sala grande en el lobby (F3 fase 7): segunda instancia
+        // escalada para no afectar al texto normal.
+        this.codeFont = new BitmapFont();
+        this.codeFont.getData().setScale(2.3f);
         Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
         pixmap.setColor(Color.WHITE);
         pixmap.fill();
@@ -177,8 +188,16 @@ public final class OnlineView {
         float dt = Gdx.graphics.getDeltaTime();
         Gdx.gl.glClearColor(GameView.Palette.BG.r, GameView.Palette.BG.g, GameView.Palette.BG.b, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        // F3 fase 7: el menú de salas es un InputProcessor; al salir de
+        // ROOM_MENU se destruye (devuelve el teclado) antes de que ninguna
+        // otra pantalla sondee teclas.
+        if (session.state() != NetSession.State.ROOM_MENU && roomMenu != null) {
+            roomMenu.dispose();
+            roomMenu = null;
+        }
         switch (session.state()) {
             case CONNECTING -> renderConnecting();
+            case ROOM_MENU -> renderRoomMenu();
             case LOBBY -> renderLobby();
             case COUNTDOWN -> renderCountdown();
             case MATCH -> renderMatch(dt);
@@ -187,13 +206,32 @@ public final class OnlineView {
         }
     }
 
+    /**
+     * Menú de salas (F3 fase 7): lo gestiona {@link RoomMenuView} (crea sus
+     * recursos GL y toma el teclado la primera vez; se destruye al salir del
+     * estado). Lo llama {@link #render()} cuando la sesión está en
+     * {@code ROOM_MENU}.
+     */
+    private void renderRoomMenu() {
+        if (roomMenu == null) {
+            roomMenu = new RoomMenuView(session, config.name());
+            roomMenu.create();
+        }
+        roomMenu.render();
+    }
+
     /** Cierra la sesión (envía {@code Leave}) y libera los recursos GL. */
     public void dispose() {
         if (session != null) {
             session.close();
         }
+        if (roomMenu != null) {
+            roomMenu.dispose();
+            roomMenu = null;
+        }
         batch.dispose();
         font.dispose();
+        codeFont.dispose();
         whiteSprite.dispose();
         shootSfx.dispose();
         hitSfx.dispose();
@@ -267,6 +305,21 @@ public final class OnlineView {
                 drawHostingInfo(h);
             }
         }
+        // Código de sala ENORME (F3 fase 7): esquina superior derecha (espacio
+        // libre: la columna izquierda y las tarjetas no llegan ahí) para que el
+        // anfitrión lo dicta a los demás, con el chip de visibilidad debajo.
+        if (!code.isEmpty()) {
+            font.setColor(GameView.Palette.WALL_TOP);
+            font.draw(batch, "SALA", w - 150, h - 30);
+            font.setColor(GameView.Palette.GLOW);
+            codeFont.draw(batch, code, w - 150, h - 64);
+            if (room != null) {
+                font.setColor(room.visibility() == RoomVisibility.PUBLIC
+                        ? GameView.Palette.CRYSTAL : GameView.Palette.TRAP);
+                font.draw(batch, RoomMenuForm.visibilityLabel(room.visibility()),
+                        w - 150, h - 86);
+            }
+        }
         // tarjetas: una por puesto (slot 0..2)
         float cardW = 220f;
         float cardH = 190f;
@@ -298,7 +351,8 @@ public final class OnlineView {
             }
         }
         font.setColor(GameView.Palette.GLOW);
-        font.draw(batch, "A / D: clase    J o ENTER: elegir    R: listo", 8, 30);
+        font.draw(batch, "A / D: clase    J o ENTER: elegir    R: listo    ESC: salir de la sala",
+                8, 30);
         batch.end();
     }
 
@@ -367,9 +421,13 @@ public final class OnlineView {
     /**
      * Pantalla de ganador (F3 fase 5, RF-21): quién ganó (o empate) con las
      * stats por jugador —bajas y cristales depositados— y la semilla del
-     * mapa. ENTER/ESC/SPACE la descarta y vuelve al lobby para la revancha
-     * ({@link NetSession#dismissGameOver()}); el servidor ya reabrió la sala
-     * (el {@code RoomUpdate(OPEN)} no pisa este estado).
+     * mapa. <b>Revancha</b> (F3 fase 7): R/ENTER/SPACE pide revancha
+     * ({@link NetSession#requestRematch()}) y descarta la pantalla
+     * ({@link NetSession#dismissGameOver()}) para volver al lobby ya listo —
+     * el servidor arranca la cuenta cuando los tres la piden—; <b>ESC</b>
+     * sale de la sala ({@link NetSession#leaveRoom()}) y vuelve al menú de
+     * salas. El servidor ya reabrió la sala (el {@code RoomUpdate(OPEN)} no
+     * pisa este estado).
      */
     private void renderGameOver() {
         MatchEnd end = session.matchEnd();
@@ -400,12 +458,19 @@ public final class OnlineView {
             font.draw(batch, "Semilla: " + start.seed(), 40, y - 30);
         }
         font.setColor(GameView.Palette.GLOW);
-        font.draw(batch, "ENTER / ESC / SPACE: volver al lobby", 40, 40);
+        // Revancha (F3 fase 7): R/ENTER/SPACE vuelve al lobby ya listo (el
+        // servidor arranca la cuenta cuando los tres la piden); ESC sale de
+        // la sala y vuelve al menú de salas.
+        font.draw(batch, "R / ENTER / SPACE: revancha    ESC: salir de la sala", 40, 40);
         batch.end();
-        if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
-                || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)
+        if (Gdx.input.isKeyJustPressed(Input.Keys.R)
+                || Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
                 || Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
+            session.requestRematch();
             session.dismissGameOver();
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            session.leaveRoom();
         }
     }
 
@@ -471,8 +536,10 @@ public final class OnlineView {
                 session.send(new ConfigureMatch(ESTILOS[styleCursor], MODOS[modeCursor]));
             }
         }
+        // ESC sale de la sala y vuelve al menú de salas (F3 fase 7); antes
+        // cerraba la aplicación. Salir del todo es ESC desde el menú.
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-            Gdx.app.exit();
+            session.leaveRoom();
         }
     }
 

@@ -119,6 +119,21 @@
     <Bug pattern="EI_EXPOSE_REP" />
   </Match>
 
+  <!-- EI_EXPOSE_REP2 en el constructor de RoomMenuView (campo session).
+        Decisión: la NetSession es la sesión de red VIVA que OnlineView ya
+        comparte con el hilo de render; el menú de salas (ROOM_MENU) es una
+        vista de ESA sesión y necesita pedir salas (QuickPlay/CreateRoom/
+        JoinRoom/ListRooms/Rematch) y leer sus errores por la MISMA conexión.
+        No se puede clonar (es un socket con hilo lector propio), igual que
+        ClientSocket (Socket), LaggySocket (delegate) y MatchSession (World)
+        arriba. El acceso es el mismo contrato de NetSession: el hilo de
+        render escribe por send() (puerta atómica) y lee accesores volatile. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.RoomMenuView" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+
   <!-- EI_EXPOSE_REP2 en el constructor de LaggySocket (campos delegate y
        random).
        Decisión: el canal real delegado y el Random se INYECTAN (fase 5,

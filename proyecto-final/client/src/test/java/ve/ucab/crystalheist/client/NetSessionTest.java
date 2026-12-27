@@ -29,9 +29,17 @@ import ve.ucab.crystalheist.net.Pong;
 import ve.ucab.crystalheist.net.Protocol;
 import ve.ucab.crystalheist.net.ProtocolException;
 import ve.ucab.crystalheist.net.RoomJoined;
+import ve.ucab.crystalheist.net.RoomList;
+import ve.ucab.crystalheist.net.RoomInfo;
 import ve.ucab.crystalheist.net.RoomState;
 import ve.ucab.crystalheist.net.RoomUpdate;
+import ve.ucab.crystalheist.net.RoomVisibility;
 import ve.ucab.crystalheist.net.Snapshot;
+import ve.ucab.crystalheist.net.QuickPlay;
+import ve.ucab.crystalheist.net.CreateRoom;
+import ve.ucab.crystalheist.net.JoinRoom;
+import ve.ucab.crystalheist.net.Rematch;
+import ve.ucab.crystalheist.net.ListRooms;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.net.GameMode;
 import ve.ucab.crystalheist.net.MapStyle;
@@ -144,7 +152,8 @@ class NetSessionTest {
         return new RoomUpdate("ABCD",
                 List.of(new RoomUpdate.RoomPlayer(id, nombre, id - 1,
                         HeroClass.SHOOTER, listo, true)),
-                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 777L);
+                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 777L,
+                RoomVisibility.PUBLIC);
     }
 
     @Test
@@ -193,7 +202,8 @@ class NetSessionTest {
         canal.enqueue(new RoomUpdate("WXYZ",
                 List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0,
                         HeroClass.TANK, true, true)),
-                MapStyle.ABIERTO, GameMode.SUPERVIVENCIA, RoomState.COUNTDOWN, 888L));
+                MapStyle.ABIERTO, GameMode.SUPERVIVENCIA, RoomState.COUNTDOWN, 888L,
+                RoomVisibility.PUBLIC));
         await(() -> session.state() == NetSession.State.COUNTDOWN);
         assertEquals(NetSession.State.COUNTDOWN, session.state());
         session.close();
@@ -322,7 +332,8 @@ class NetSessionTest {
         canal.enqueue(new RoomUpdate("WXYZ",
                 List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0,
                         HeroClass.SHOOTER, false, true)),
-                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 999L));
+                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 999L,
+                RoomVisibility.PUBLIC));
         await(() -> {
             RoomUpdate u = session.latestRoomUpdate();
             return u != null && u.seed() == 999L;
@@ -435,5 +446,142 @@ class NetSessionTest {
     void servidorCerradoSeExplicaComoQueElAnfitrionCierroLaPartida() {
         assertEquals("El anfitrión cerró la partida",
                 NetSession.describeError(ErrorCode.SERVIDOR_CERRADO));
+    }
+
+    // ------------------------------------------------------------------
+    // F3 fase 7: menú de salas (ROOM_MENU), peticiones y leaveRoom
+    // ------------------------------------------------------------------
+
+    @Test
+    void helloAcceptedLlevaAlMenuDeSalas() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new HelloAccepted(2));
+        await(() -> session.state() == NetSession.State.ROOM_MENU);
+        assertEquals(NetSession.State.ROOM_MENU, session.state(),
+                "tras el HelloAccepted en multi-sala el cliente elige sala");
+        assertEquals(2, session.localId());
+        session.close();
+    }
+
+    @Test
+    void roomJoinedDesdeElMenuPasaALobby() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new HelloAccepted(1));
+        await(() -> session.state() == NetSession.State.ROOM_MENU);
+        canal.enqueue(new RoomJoined("KQTR", 1, 0));
+        await(() -> session.state() == NetSession.State.LOBBY);
+        assertEquals(NetSession.State.LOBBY, session.state());
+        assertEquals("KQTR", session.roomCode());
+        session.close();
+    }
+
+    @Test
+    void leaveRoomVuelveAlMenuYLimpiaElCodigo() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new RoomJoined("KQTR", 1, 0));
+        await(() -> session.state() == NetSession.State.LOBBY);
+
+        session.leaveRoom();
+
+        assertEquals(NetSession.State.ROOM_MENU, session.state(),
+                "leaveRoom devuelve al menú de salas");
+        assertEquals("", session.roomCode(), "el código se limpia");
+        assertEquals(-1, session.slot(), "el slot se libera");
+        assertTrue(canal.written().stream().anyMatch(Leave.class::isInstance),
+                "se envía Leave al servidor");
+        session.close();
+    }
+
+    @Test
+    void roomUpdateRancioTrasLeaveNoResucitaElLobby() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new RoomJoined("KQTR", 1, 0));
+        await(() -> session.state() == NetSession.State.LOBBY);
+        session.leaveRoom();
+        assertEquals(NetSession.State.ROOM_MENU, session.state());
+
+        // El servidor difunde el RoomUpdate de la sala (puesto liberado) justo
+        // después del Leave: con roomCode vacío, la guarda evita que vuelva
+        // al lobby (semilla 999 prueba que el update sí se procesó).
+        canal.enqueue(new RoomUpdate("KQTR",
+                List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0,
+                        HeroClass.SHOOTER, false, true)),
+                MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 999L,
+                RoomVisibility.PUBLIC));
+        await(() -> {
+            RoomUpdate u = session.latestRoomUpdate();
+            return u != null && u.seed() == 999L;
+        });
+        assertEquals(NetSession.State.ROOM_MENU, session.state(),
+                "un RoomUpdate rancio tras leaveRoom no resucita el lobby");
+        session.close();
+    }
+
+    @Test
+    void gameOverPuedeSalirAlMenuDeSalas() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = sesionEnMatch(canal);
+        canal.enqueue(new MatchEnd(MatchEnd.NO_WINNER, List.of()));
+        await(() -> session.state() == NetSession.State.GAME_OVER);
+        session.leaveRoom();
+        assertEquals(NetSession.State.ROOM_MENU, session.state(),
+                "«Salir» en la pantalla de fin vuelve al menú de salas");
+        session.close();
+    }
+
+    @Test
+    void lasPeticionesDeSalanEnvianSusMensajes() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new HelloAccepted(1));
+        await(() -> session.state() == NetSession.State.ROOM_MENU);
+
+        session.requestQuickPlay();
+        session.requestCreateRoom(RoomVisibility.PRIVATE);
+        session.requestJoinRoom("kqtr");
+        session.requestListRooms();
+        session.requestRematch();
+
+        assertTrue(canal.written().stream().anyMatch(QuickPlay.class::isInstance));
+        assertTrue(canal.written().stream()
+                .anyMatch(m -> m instanceof CreateRoom c && c.visibility() == RoomVisibility.PRIVATE));
+        assertTrue(canal.written().stream()
+                .anyMatch(m -> m instanceof JoinRoom j && j.code().equals("kqtr")));
+        assertTrue(canal.written().stream().anyMatch(ListRooms.class::isInstance));
+        assertTrue(canal.written().stream().anyMatch(Rematch.class::isInstance));
+        session.close();
+    }
+
+    @Test
+    void roomListSeGuardaParaElMenu() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new HelloAccepted(1));
+        await(() -> session.state() == NetSession.State.ROOM_MENU);
+        assertTrue(session.latestRoomList().isEmpty(), "sin pedir: lista vacía");
+
+        canal.enqueue(new RoomList(List.of(
+                new RoomInfo("KQTR", 2, 3, MapStyle.LABERINTO, RoomState.OPEN),
+                new RoomInfo("ZZZZ", 3, 3, MapStyle.CRUCES, RoomState.IN_MATCH))));
+        await(() -> session.latestRoomList().size() == 2);
+        assertEquals("KQTR", session.latestRoomList().get(0).code());
+        assertTrue(session.latestRoomList().get(0).joinable());
+        assertFalse(session.latestRoomList().get(1).joinable(), "en partida: no unible");
+        session.close();
+    }
+
+    @Test
+    void clearErrorBorraElMensajePendiente() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = nueva(canal);
+        canal.enqueue(new ErrorMsg(ErrorCode.SALA_NO_EXISTE));
+        await(() -> session.errorMessage() != null);
+        session.clearError();
+        assertNull(session.errorMessage(), "clearError borra el error viejo");
+        session.close();
     }
 }
