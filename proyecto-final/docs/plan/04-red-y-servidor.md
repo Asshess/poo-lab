@@ -85,8 +85,8 @@ Cada mensaje viaja como `[int longitud][byte tipo][payload]`:
 | C→S | `MoveIntent` | `mask` (bitmask de 4 direcciones: `NORTH_BIT`…`WEST_BIT`), `sequence` | Movimiento (el servidor decide velocidad y muro) |
 | C→S | `ShootIntent` | `direction` | Disparo primario |
 | C→S | `AbilityIntent` | `direction` (ó nulo) | Habilidad |
-| S→C | `Snapshot` | `tick`, `heroes[]` (`id`, `xTenths`, `yTenths`, `hp`, `alive`, `state`, `heroClass`, `carried`, `deposited`, `respawnTicks`), `projectiles[]` (`id`, `xTenths`, `yTenths`, `direction`), `crystals[]` (`id`, `xTenths`, `yTenths`, `carrierId` −1 si suelto) | 20 Hz, posiciones **absolutas** |
-| S→C | `GameEventMsg` | `kind` + campos según el evento (`HeroDamaged`, `AbilityUsed`, `BlockDestroyed`, `WallRejected`, `CrystalSpawned`, `CrystalPicked`, `HeroDied`, `HeroRespawned`, `CrystalDropped`, `CrystalDeposited`; ver `02` §6) | Efectos y sonido |
+| S→C | `Snapshot` | `tick`, `heroes[]` (`id`, `xTenths`, `yTenths`, `hp`, `alive`, `state`, `heroClass`, `carried`, `deposited`, `respawnTicks`), `projectiles[]` (`id`, `xTenths`, `yTenths`, `direction`), `crystals[]` (`id`, `xTenths`, `yTenths`, `carrierId` −1 si suelto), `guards[]` (`id`, `xTenths`, `yTenths`, `hp`, `state`, `facingX`, `facingY` — F3 fase 3; los muertos viajan con `hp=0` hasta reaparecer y el cliente los oculta), `traps[]` (`id`, `col`, `row` — F3 fase 3; no se interpolan, viajan del `Snapshot.reference()`) | 20 Hz, posiciones **absolutas** |
+| S→C | `GameEventMsg` | `kind`, `heroId`, `guardId`, `damage`, `ability`, `col`, `row` (7 componentes; `guardId` solo en `GUARD_ALERTED`/`GUARD_LOST_TARGET`, `col`/`row` en `BLOCK_DESTROYED`/`WALL_*`/`TRAP_*`; los campos que no usa cada tipo van a 0/`null`). F3 fase 3 añade al final del enum `GUARD_ALERTED`, `GUARD_LOST_TARGET`, `TRAP_PLACED`, `TRAP_EXPLODED` y `WALL_PLACED` (ordinales previos intactos; ver `02` §6) | Efectos y sonido |
 | S→C | `MatchEnd` | `winnerId` (ó `NO_WINNER = −1`), `results[]` (`playerId`, `kills`, `crystals`) | **Definido y probado en F2; se envía en F3** |
 | C→S | `Ping` | `timestamp` | Cada 2 s |
 | S→C | `Pong` | `timestamp` (eco) | Latencia |
@@ -105,7 +105,7 @@ Validación del `Hello` (orden fijo, `HelloValidator`, puro y testable sin socke
 
 - Posiciones **absolutas** (no deltas) para tolerar pérdidas de estado, comprimidas a `short` en **décimas de casilla**.
 - Frecuencia 20 Hz (`GameConfig.SNAPSHOT_RATE`); la simulación corre a 30 Hz (§3).
-- En F2 el snapshot lleva héroes (con `HeroState` activo/dormido/muerto) y proyectiles. En F3 se amplía por fases: fase 1 `crystals[]` (`carrierId` −1 = suelto; los llevados siguen la posición de su portador) y `carried` por héroe; fase 2 `deposited` y `respawnTicks`; fase 3 `guards[]`; fase 4 `bonuses[]` y efectos activos.
+- En F2 el snapshot lleva héroes (con `HeroState` activo/dormido/muerto) y proyectiles. En F3 se amplía por fases: fase 1 `crystals[]` (`carrierId` −1 = suelto; los llevados siguen la posición de su portador) y `carried` por héroe; fase 2 `deposited` y `respawnTicks`; fase 3 `guards[]` (los muertos viajan con `hp=0` hasta reaparecer; el cliente los oculta) y `traps[]` (no se interpolan, van del `Snapshot.reference()`); fase 4 `bonuses[]` y efectos activos.
 
 ## 5. Suavizar el movimiento en el cliente
 
