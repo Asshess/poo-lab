@@ -24,9 +24,13 @@ import ve.ucab.crystalheist.rules.GameConfig;
  * candidatas se barajan y se toma la primera que cumple las distancias.
  * La transitabilidad de las candidatas se consulta en la retícula
  * <b>viva</b> del {@link World} (un muro artificial sobre una candidata la
- * descarta); las distancias son las de generación (regla R8). Un muro
- * posterior no revalida el spawn, pero la validación del muro (3.9) no deja
- * cerrar rutas de patrulla.</p>
+ * descarta) <b>y</b> en la generada: un bloque roto por un proyectil es
+ * pisable en la viva pero sigue siendo bloque en la generada, y
+ * {@link PatrolRoute#compute} valida el origen sobre la generada — ofrecer
+ * una casilla rota reventaba el hilo de la sala (regresión en
+ * {@code GuardSpawnerTest}, SEVERE del runbook de fase 7). Las distancias
+ * son las de generación (regla R8). Un muro posterior no revalida el spawn,
+ * pero la validación del muro (3.9) no deja cerrar rutas de patrulla.</p>
  */
 public final class GuardSpawner {
 
@@ -36,8 +40,8 @@ public final class GuardSpawner {
     /**
      * Busca una casilla de reaparición para un guardia adicional.
      *
-     * @param world    el mundo (candidatas pisables en la retícula viva;
-     *                 distancias sobre el mapa generado)
+     * @param world    el mundo (candidatas pisables en la retícula viva y en
+     *                 la generada; distancias sobre el mapa generado)
      * @param random   generador con semilla inyectada
      * @param occupied casillas ya ocupadas por guardias (centros de casilla;
      *                 no se reaparece encima de otro guardia)
@@ -80,12 +84,19 @@ public final class GuardSpawner {
         return null;
     }
 
-    /** Casillas pisables (retícula viva) no ocupadas por guardias. */
+    /**
+     * Casillas pisables en AMBAS retículas, no ocupadas por guardias: la
+     * viva descarta los muros artificiales y la generada descarta las
+     * casillas cuyo bloque rompió un proyectil — {@code PatrolRoute.compute}
+     * valida el origen sobre la generada, y ofrecer una casilla rota
+     * revienta el hilo de la sala (SEVERE del runbook de fase 7; la
+     * regresión vive en {@code GuardSpawnerTest}).
+     */
     private static List<Vec2> candidates(WorldMap map, World world, List<Vec2> occupied) {
         List<Vec2> candidates = new ArrayList<>();
         for (int row = 0; row < map.height(); row++) {
             for (int col = 0; col < map.width(); col++) {
-                if (!world.isWalkable(col, row)) {
+                if (!world.isWalkable(col, row) || !map.isWalkable(col, row)) {
                     continue;
                 }
                 Vec2 center = new Vec2(col + 0.5f, row + 0.5f);

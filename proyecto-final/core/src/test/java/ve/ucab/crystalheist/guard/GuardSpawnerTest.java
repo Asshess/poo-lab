@@ -11,6 +11,7 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.map.ArtificialWall;
+import ve.ucab.crystalheist.map.DestructibleBlock;
 import ve.ucab.crystalheist.map.MapGraph;
 import ve.ucab.crystalheist.map.MapLoader;
 import ve.ucab.crystalheist.map.MapStyle;
@@ -93,6 +94,48 @@ class GuardSpawnerTest {
         Vec2 second = GuardSpawner.extraSpawn(world, new Random(13), List.of());
         assertNotNull(second);
         assertNotEquals(first, second, "la casilla murada ya no es candidata");
+    }
+
+    /**
+     * Regresión (runbook fase 7, SEVERE del hilo de la sala ZQGJ): un
+     * bloque roto por un proyectil es pisable en la retícula viva del
+     * {@link World} pero sigue siendo bloque en la retícula generada —
+     * {@link PatrolRoute#compute} valida el origen sobre la generada y
+     * revienta con {@code IllegalArgumentException}. extraSpawn no debe
+     * ofrecer casillas pisables solo en la viva.
+     */
+    @Test
+    void unBloqueDestruidoNoEsCandidataNiRevientaLaPatrulla() {
+        // Semilla y estilo de la partida que revivió el bug (sala ZQGJ del
+        // runbook de fase 7): (21,10) es DestructibleBlock en la generada.
+        WorldMap map = generator.generate(24026702172814420L, MapStyle.LABERINTO).map();
+        World world = new World(map, new Random(24026702172814420L));
+        // Rompe TODOS los bloques de la retícula viva (lo que hacen los
+        // proyectiles durante la partida): ninguno sigue siendo pisable en
+        // la generada.
+        int rotos = 0;
+        for (int row = 0; row < map.height(); row++) {
+            for (int col = 0; col < map.width(); col++) {
+                if (map.tileAt(col, row) instanceof DestructibleBlock
+                        && world.destroyBlockAt(col, row)) {
+                    rotos++;
+                }
+            }
+        }
+        assertTrue(rotos > 0, "el mapa tiene bloques que romper");
+        for (long seed = 1; seed <= 25; seed++) {
+            Vec2 spot = GuardSpawner.extraSpawn(world, new Random(seed), List.of());
+            if (spot == null) {
+                continue; // sin candidatas: el escalado reintenta, no es el bug
+            }
+            int col = (int) Math.floor(spot.x());
+            int row = (int) Math.floor(spot.y());
+            assertTrue(map.isWalkable(col, row),
+                    "la casilla elegida con semilla " + seed + " es pisable en la "
+                            + "retícula generada (un bloque roto reventaría "
+                            + "PatrolRoute.compute en el hilo de la sala)");
+            PatrolRoute.compute(map, spot, new Random(seed)); // no debe reventar
+        }
     }
 
     /** Mapa donde toda casilla está a < 6 del Núcleo: no hay candidata. */
