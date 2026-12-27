@@ -1,0 +1,42 @@
+==> Lobby: Ana aloja (EmbeddedServer); Luis y Sofi entran por 127.0.0.1
+OK   alojar: EmbeddedServer en 5555
+==> Esperando «partida empezó» en el log de la anfitriona
+OK   partida: semilla 5601952497763091360 estilo LABERINTO
+COLS 31
+ROWS 19
+CORE 15 9
+SPAWN1 15 2
+SPAWN2 2 9
+SPAWN3 28 9
+GUARD_CELLS 12,17 18,17
+PATH_ANA left:5 down:7 right:5
+PATH_SOUTH down:8 left:3
+TRAP_CELL 10 6
+TRAP_WALL 11 6
+LUIS_OFF 9 6
+PATH_LUIS up:3 right:8
+==> Plan: trampa en (10,6), muro en (11,6); guardias en: 12,17 18,17
+==> Check 0: guardias spawneados (ráfaga 00-t0/t1/t2, región ±100 px)
+AVISO casilla de guardia (12,17) sin guardia visible en la ráfaga
+AVISO casilla de guardia (18,17) sin guardia visible en la ráfaga
+AVISO ningún guardia visible al inicio: el patrullaje se verificará durante el recorrido
+==> Check 1: patrulla (re-escaneando las casillas de aparición)
+AVISO patrulla SIN CONFIRMAR (se reintentará con la búsqueda de Ana)
+==> Check 2: Luis (10,6) coloca muro (11,6) + trampa
+==>   Luis cayó en el camino (un guardia del sur lo detectó)
+==> Reintento 1/3: esperando respawn y a que el guardia se aleje (10 s)
+==> Reintento 2/3: esperando respawn y a que el guardia se aleje (10 s)
+OK   trampa visible: marcador ámbar en la ventana de Luis (px=100)
+OK   muro visible: casilla violeta SABOTEUR en (11,6) (px=700)
+==> Check 3: Ana camina spawn→Núcleo (pasa por la trampa)
+==>   barra Ana: 1285 px (lleno ≈ 1240)
+==> Check 4: ¿explotó la trampa? (marcador ámbar en la ventana de Luis)
+OK   trampa explotó: el marcador ámbar desapareció (px 0 <= 30)
+==>   Ana tras la caminata: muerte=0 barra=1118 (base 1285)
+OK   guardia visible junto a Ana; cono de visión: px=8485
+==>   lazo cerrado: Ana se acerca al guardia
+==>   ¡guardia golpeando! barra 128 < 968
+OK   cono de visión visible en 04-ana-pos.png (px=8485)
+OK   CADENA COMPLETA: el guardia detectó (cono/glow), persiguió y abatió a Ana (muerte + «Respawn en N s»)
+==> Recorrido terminado. Capturas en /home/ashes/Projects/Uni/POO_lab-F2/proyecto-final/docs/runbooks/demo-f3-fase-3/capturas
+OK   RECORRIDO F3 FASE 3 COMPLETO
