@@ -148,6 +148,16 @@ public final class Projectile extends Entity {
             py = qy;
             int col = cellAt(px, dir.x());
             int row = cellAt(py, dir.y());
+            if (!world.map().inBounds(col, row)) {
+                // Regresión (F3 fase 5, runbook demo-f3-fase-5): un disparo
+                // desde la columna del borde sale de la retícula; los mapas
+                // generados no tienen borde completo de muro. isWalkable da
+                // el exterior por muro (false), pero hitTile llamaba a
+                // tileAt fuera de rango y congelaba el hilo de la sala.
+                // Fuera del mapa el proyectil se pierde.
+                alive = false;
+                break;
+            }
             if (!world.isWalkable(col, row)) {
                 hitTile(world, col, row);
                 if (!alive) {

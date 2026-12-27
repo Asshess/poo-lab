@@ -275,6 +275,30 @@ class ProjectileTest {
                 "debe detenerse en la cara inferior del muro, no dentro ni al otro lado");
     }
 
+    /**
+     * Regresión (en vivo, F3 fase 5, runbook demo-f3-fase-5 corrida 1): al
+     * disparar hacia el oeste desde la columna del borde, el proyectil sale
+     * de la retícula (col=-1). Los mapas generados no tienen borde completo
+     * de muro, así que `isWalkable` da el exterior por muro (false) pero
+     * `hitTile` llamaba después a `tileAt` fuera de rango →
+     * `ArrayIndexOutOfBoundsException` que congelaba el hilo de la sala en
+     * cada tick (33k SEVERE y la partida quedó congelada con los snapshots
+     * obsoletos). El proyectil debe perderse al salir del mapa.
+     */
+    @Test
+    void unDisparoDesdeLaColumnaBordeSePierdeAlSalirDelMapa() {
+        World world = worldCon("""
+                ##########
+                .........#
+                ##########
+                """);
+        Projectile p = new Projectile(99, new Vec2(0.5f, 1.5f), new Vec2(-1f, 0f),
+                1, GameConfig.SHOOTER_PRIMARY_DAMAGE, 0);
+        p.update(0.5f, world);
+        assertFalse(p.isAlive(),
+                "el proyectil debe perderse al salir de la retícula (col=-1)");
+    }
+
     /** Cadencia: dos disparos seguidos en el mismo tick, el segundo se rechaza. */
     @Test
     void laCadenciaLimitaLosDisparosPorSegundo() {
