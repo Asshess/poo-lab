@@ -1,4 +1,4 @@
-%% UML v9 (F3 fase 8, 27/12) — Clases del dominio (core) + mapas procedurales
+%% UML v10 (F4 fase 3, 28/12) — Clases del dominio (core) + mapas procedurales
 %% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
 %% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
 %% + cliente de red (menú Solo/Online-LAN/Alojar, ConnectionTarget, ConnectForm,
@@ -8,7 +8,9 @@
 %%   red). F3 agrega: cristales/inventario (fase 1), muerte/respawn (fase 2),
 %%   guardias con patrón State + A* + visión (fase 3), bonus (fase 4), victoria
 %%   con cuenta final, robo y muerte súbita (fases 5-6) y salas múltiples con
-%%   revancha (fase 7). Los mensajes de red/protocolo tienen diagrama propio:
+%%   revancha (fase 7). F4 fase 2 agrega la caja de jugos (MatchEffects y sus
+%%   piezas puras); F4 fase 3 agrega niebla con luces (FogOfWar.Light),
+%%   Minimap y EdgeArrow. Los mensajes de red/protocolo tienen diagrama propio:
 %%   13-clases-red-protocolo.mmd; los estados, 03 (partida), 09 (guardia) y
 %%   12 (héroe).
 %% Debe coincidir con el código: si cambia una clase pública, se actualiza este
@@ -942,6 +944,9 @@ classDiagram
         -readInput() InputState
         -handleEvents()
         -renderWorld()
+        -dibujarNiebla(...) «F4 fase 3 A1: FogOfWar.alphaAt con luces por casilla (rivales con brillo, cristales, Núcleo)»
+        -dibujarMinimap(...) «F4 fase 3 A2: Minimap + puntos del mundo»
+        -dibujarFlechaZona(...) «F4 fase 3 A3: EdgeArrow.forTarget + triángulo ShapeRenderer tras batch.end()»
         -renderPauseOverlay()
     }
 
@@ -1051,7 +1056,9 @@ classDiagram
         -updateMatch(dt, sample)
         -procesarEventos(sample)
         -drawMatch(sample)
-        -dibujarNiebla(...) «F3 fase 6: FogOfWar.alphaAt por casilla, tras entidades y ANTES del HUD»
+        -dibujarNiebla(...) «F3 fase 6 + F4 fase 3 A1: FogOfWar.alphaAt con luces por casilla, tras entidades y ANTES del HUD»
+        -dibujarMinimap(...) «F4 fase 3 A2: Minimap + puntos del mundo»
+        -dibujarFlechaZona(...) «F4 fase 3 A3: EdgeArrow.forTarget + triángulo ShapeRenderer tras batch.end()»
         -dibujarEfectos(...) «F3 fase 6: HeroEffects.of — puntos sobre la cabeza»
         -dibujarBannerCuentaFinal() «F3 fase 5»
         -dibujarBannerMuerteSubita() «F3 fase 6: mutuamente excluyente con el de cuenta»
@@ -1434,11 +1441,39 @@ classDiagram
     }
 
     class FogOfWar {
-        <<PURA (sin libGDX) — F3 fase 6: niebla de guerra = oscurecimiento simple (decisión 10); las constantes viven en el cliente, el servidor no la conoce>>
+        <<PURA (sin libGDX) — F3 fase 6: niebla de guerra = oscurecimiento simple (decisión 10); F4 fase 3 A1: fuentes de luz (rivales con brillo, cristales sueltos, Núcleo con pulso) abren agujeros multiplicando la rampa base. El servidor no las conoce>>
         +float RADIUS_FULL$ = 6
         +float RADIUS_MAX$ = 10
         +float MAX_ALPHA$ = 0.8
-        +alphaAt(distance) float «rampa lineal entre los radios»
+        +float CRYSTAL_LIGHT_RADIUS$ = 2.5
+        +float CORE_LIGHT_BASE$ = 3 / CORE_LIGHT_AMP$ = 0.75 / CORE_LIGHT_PERIOD_SECONDS$ = 2 «pulso 3±0.75, período 2 s»
+        +alphaAt(distTiles) float «rampa base lineal entre los radios (sin luces)»
+        +alphaAt(distHero, x, y, lights) float «base × min(1, d/radio) de la luz más cercana»
+        +coreLightRadius(seconds) float «3 + 0.75·sen(2π·t/2)»
+    }
+
+    class FogOfWar_Light {
+        <<record anidado — F4 fase 3 A1: fuente de luz en coordenadas del mundo>>
+        +Light(x, y, radius)
+    }
+
+    class Minimap {
+        <<PURA (sin libGDX) — F4 fase 3 A2: geometría del minimapa (cuadro 150 px, esquina inferior derecha, margen 10, anclaje Y-up); el dibujo lo hacen las vistas>>
+        +int WIDTH_PX$ = 150 / MARGIN_PX$ = 10 / DOT_PX$ = 4
+        +height(cols, rows) float «alto proporcional 150·rows/cols»
+        +left(screenW) / bottom() float «esquina inferior derecha»
+        +px(col, cols) / py(row, rows, boxH) float «mundo→minimapa (Y-up)»
+        +showsRival(carried, camouflaged) boolean «solo rivales con brillo y sin camuflaje»
+    }
+
+    class EdgeArrow {
+        <<PURA (sin libGDX) — F4 fase 3 A3: flecha de objetivo fuera de pantalla (la comparte la flecha al líder de M4 fase 7); rayo origen→objetivo, clamp al rectángulo insetado por margen, ángulo atan2 en Y-up. El triángulo lo dibujan las vistas con ShapeRenderer>>
+        +Placement forTarget(srcX, srcY, tgtX, tgtY, screenW, screenH, margin) «visible=false si el objetivo está en pantalla»
+    }
+
+    class EdgeArrow_Placement {
+        <<record anidado — F4 fase 3 A3: dónde y hacia dónde apuntar>>
+        +Placement(visible, x, y, angleDeg)
     }
 
     class HeroEffects {
@@ -1751,7 +1786,6 @@ classDiagram
     RoomMenuForm --> RoomMenuForm_Field : campo activo
     RoomMenuForm ..> RoomInfo : selectedRoom / canJoinSelected
     RoomMenuView ..> NetSession : request* / leaveRoom
-    OnlineView ..> FogOfWar : alphaAt por casilla (dibujarNiebla)
     OnlineView ..> HeroEffects : of(...) puntos sobre la cabeza
 
     %% Relaciones F4 fase 2 de la capa cliente (efectos display: caja de jugos).
@@ -1766,6 +1800,17 @@ classDiagram
     MatchEffects o-- AlertBounce : rebote del signo por guardia (S9)
     MatchEffects ..> Vignette : alphaAt/pulseAlpha (A11 y borde S7)
     OnlineView ..> Vignette : HP_THRESHOLD (latido de vida crítica)
+
+    %% Relaciones F4 fase 3 de la capa cliente (A1 niebla con luces, A2 minimapa,
+    %% A3 flecha de zona). Puras: las vistas construyen las luces y dibujan.
+    GameView ..> FogOfWar : alphaAt(dist, x, y, luces) por casilla (dibujarNiebla)
+    OnlineView ..> FogOfWar : alphaAt(dist, x, y, luces) por casilla (dibujarNiebla)
+    FogOfWar ..> FogOfWar_Light : alphaAt recibe las fuentes del fotograma
+    GameView ..> Minimap : geometría + showsRival (dibujarMinimap)
+    OnlineView ..> Minimap : geometría + showsRival (dibujarMinimap)
+    GameView ..> EdgeArrow : forTarget(zona propia) + triángulo ShapeRenderer
+    OnlineView ..> EdgeArrow : forTarget(zona propia) + triángulo ShapeRenderer
+    EdgeArrow ..> EdgeArrow_Placement : forTarget devuelve colocación
 
     OnlineView ..> RoomList : latestRoomList() (lista pública)
     OnlineView ..> RoomInfo : tarjetas de la lista

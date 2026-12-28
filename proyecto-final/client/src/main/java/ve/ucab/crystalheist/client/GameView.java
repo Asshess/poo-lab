@@ -8,7 +8,9 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -57,6 +59,14 @@ public final class GameView implements ApplicationListener {
     private final LauncherConfig config;
     private final CameraController camera = new CameraController();
     private Texture whiteSprite;
+    /**
+     * Renderizador de figuras para la flecha de borde a la Zona de Escape
+     * (A3, F4 fase 3): triángulo con vértices calculados (sin ambigüedad de
+     * rotación de {@link SpriteBatch}). Pase separado tras {@code batch.end()}.
+     */
+    private ShapeRenderer shape;
+    /** Epoch (ns) del pulso seno del resplandor del Núcleo (A1, F4 fase 3). */
+    private final long renderEpochNano = System.nanoTime();
     /** Motor de audio dueño de {@link MainView} (F4); {@code null} = sin audio. */
     private GameAudio audio;
     private SpriteBatch batch;
@@ -109,6 +119,7 @@ public final class GameView implements ApplicationListener {
         pixmap.fill();
         this.whiteSprite = new Texture(pixmap);
         pixmap.dispose();
+        this.shape = new ShapeRenderer();
         if (audio != null) {
             // Música de menú mientras se elige clase; la de partida arranca
             // en startMatch() (fanfarria incluida).
@@ -152,6 +163,7 @@ public final class GameView implements ApplicationListener {
         font.dispose();
         bigFont.dispose();
         whiteSprite.dispose();
+        shape.dispose();
         // el audio (audio) es dueño MainView: se libera allí, no aquí
     }
 
@@ -516,11 +528,24 @@ public final class GameView implements ApplicationListener {
         dibujarEfectos(heroScreenX - camX, heroScreenY - camY, heroSize,
                 HeroEffects.of(hero.isCamouflaged(), hero.isBoosterActive(),
                         hero.isSupercharged()));
-        // niebla de guerra (F3 fase 6, decisión 10): oscurecimiento simple
-        // de las casillas lejanas al héroe; después de todas las entidades
-        // del mundo y antes del HUD (espacio de pantalla, no se oscurece)
+        // Niebla de guerra con luces (A1, F4 fase 3): la rampa base por
+        // distancia al héroe (decisión 10) + agujeros de luz del Núcleo
+        // (resplandor con seno) y de los cristales sueltos. En solo no hay
+        // rivales: el héroe es el centro de la niebla (no abre agujero).
+        // Solo display; el servidor no lo conoce.
+        List<FogOfWar.Light> luces = new ArrayList<>();
+        float elapsedSeg = (System.nanoTime() - renderEpochNano) / 1_000_000_000f;
+        luces.add(new FogOfWar.Light(coreCol + 0.5f, coreRow + 0.5f,
+                FogOfWar.coreLightRadius(elapsedSeg)));
+        for (Crystal crystal : session.world().crystals()) {
+            if (crystal.carrierId() >= 0) {
+                continue; // los que lleva un héroe no son fuente propia
+            }
+            luces.add(new FogOfWar.Light(crystal.position().x(), crystal.position().y(),
+                    FogOfWar.CRYSTAL_LIGHT_RADIUS));
+        }
         dibujarNiebla(hero.position().x(), hero.position().y(), tile,
-                map.width(), map.height(), worldH, camX, camY);
+                map.width(), map.height(), worldH, camX, camY, luces);
         // partículas y números flotantes (S3 + A8, F4 fase 2): tras la niebla
         // para que se lean; espacio de mundo (siguen a la cámara con sacudida)
         effects.drawWorld(batch, whiteSprite, font, tile, camX, camY, worldH);
@@ -571,6 +596,8 @@ public final class GameView implements ApplicationListener {
             font.setColor(Palette.GUARD);
             font.draw(batch, "Respawn en " + seconds + " s", 8, hudY - 68);
         }
+        // minimapa (A2, F4 fase 3): espacio de pantalla, bajo los banners
+        dibujarMinimap(hero, map);
 
         // Cuenta final dramática (S7, F4 fase 2): borde rojo pulsante +
         // número grande + tic-tac (en updateEffects). En solo el líder de la
@@ -593,6 +620,10 @@ public final class GameView implements ApplicationListener {
             renderPauseOverlay();
         }
         batch.end();
+        // flecha de borde a la Zona de Escape (A3, F4 fase 3): pase
+        // ShapeRenderer separado (tras batch.end() para no mezclar shaders);
+        // en pausa no se dibuja.
+        dibujarFlechaZona(hero, map, tile, worldH, camX, camY);
     }
 
     /**
@@ -615,30 +646,33 @@ public final class GameView implements ApplicationListener {
     }
 
     /**
-     * Niebla de guerra (F3 fase 6, decisión 10 de {@code PROMPT-F3.md}):
-     * oscurecimiento simple por casilla según la distancia al héroe local
-     * ({@link FogOfWar}); igual que en {@link OnlineView} (las vistas ya
-     * comparten el dibujo de tiles, zonas y cristales). Solo display: el
+     * Niebla de guerra con luces (F3 fase 6, decisión 10 de {@code
+     * PROMPT-F3.md}; luces A1 de F4 fase 3): oscurecimiento por casilla
+     * según la distancia al héroe local ({@link FogOfWar#alphaAt(float)}),
+     * al que restan los agujeros de luz de {@code lights} (Núcleo y
+     * cristales sueltos). Igual que en {@link OnlineView}. Solo display: el
      * servidor no lo conoce.
      *
-     * @param heroX columna del héroe local (unidades de casilla)
-     * @param heroY fila del héroe local (unidades de casilla)
-     * @param tile  tamaño de casilla en píxeles
-     * @param cols  columnas del mapa
-     * @param rows  filas del mapa
+     * @param heroX  columna del héroe local (unidades de casilla)
+     * @param heroY  fila del héroe local (unidades de casilla)
+     * @param tile   tamaño de casilla en píxeles
+     * @param cols   columnas del mapa
+     * @param rows   filas del mapa
      * @param worldH alto del mapa en píxeles (para voltear Y)
-     * @param camX  desplazamiento X de la cámara en píxeles
-     * @param camY  desplazamiento Y de la cámara en píxeles
+     * @param camX   desplazamiento X de la cámara en píxeles
+     * @param camY   desplazamiento Y de la cámara en píxeles
+     * @param lights fuentes de luz del fotograma (agujeros en la niebla)
      */
     private void dibujarNiebla(float heroX, float heroY, int tile, int cols, int rows,
-            float worldH, float camX, float camY) {
+            float worldH, float camX, float camY, List<FogOfWar.Light> lights) {
         int screenW = Gdx.graphics.getWidth();
         int screenH = Gdx.graphics.getHeight();
         for (int row = 0; row < rows; row++) {
             for (int col = 0; col < cols; col++) {
                 float dx = col + 0.5f - heroX;
                 float dy = row + 0.5f - heroY;
-                float alpha = FogOfWar.alphaAt((float) Math.sqrt(dx * dx + dy * dy));
+                float alpha = FogOfWar.alphaAt((float) Math.sqrt(dx * dx + dy * dy),
+                        col + 0.5f, row + 0.5f, lights);
                 if (alpha <= 0.01f) {
                     continue; // dentro del radio completo: se ve todo
                 }
@@ -651,6 +685,132 @@ public final class GameView implements ApplicationListener {
                 batch.draw(whiteSprite, sx, sy, tile, tile);
             }
         }
+    }
+
+    /**
+     * Minimapa (A2, F4 fase 3): cuadro pequeño en la esquina inferior derecha
+     * con las tres zonas de escape, el Núcleo, los cristales sueltos y el
+     * héroe local (en solo no hay rivales). Espacio de pantalla (batch, bajo
+     * los banners); solo display a partir del mundo local.
+     *
+     * @param hero héroe local
+     * @param map  mapa de la partida
+     */
+    private void dibujarMinimap(Hero hero, WorldMap map) {
+        int cols = map.width();
+        int rows = map.height();
+        int screenW = Gdx.graphics.getWidth();
+        float boxW = Minimap.WIDTH_PX;
+        float boxH = Minimap.height(cols, rows);
+        float bx = Minimap.left(screenW);
+        float by = Minimap.bottom();
+        // fondo translúcido + borde blanco
+        batch.setColor(Palette.BLACK.r, Palette.BLACK.g, Palette.BLACK.b, 0.55f);
+        batch.draw(whiteSprite, bx, by, boxW, boxH);
+        batch.setColor(Palette.WHITE);
+        batch.draw(whiteSprite, bx, by, boxW, 2f);
+        batch.draw(whiteSprite, bx, by + boxH - 2f, boxW, 2f);
+        batch.draw(whiteSprite, bx, by, 2f, boxH);
+        batch.draw(whiteSprite, bx + boxW - 2f, by, 2f, boxH);
+        float dot = Minimap.DOT_PX;
+        // zonas de escape (las tres): cada celda en ZONE
+        for (int player = 1; player <= 3; player++) {
+            for (Vec2 cell : map.zoneCells(player)) {
+                batch.setColor(Palette.ZONE);
+                batch.draw(whiteSprite,
+                        bx + Minimap.px(cell.x() + 0.5f, cols) - dot / 2f,
+                        by + Minimap.py(cell.y() + 0.5f, rows, boxH) - dot / 2f, dot, dot);
+            }
+        }
+        // Núcleo: resplandor GLOW, un punto más grande que los cristales
+        batch.setColor(Palette.GLOW);
+        float coreDot = dot * 1.5f;
+        batch.draw(whiteSprite,
+                bx + Minimap.px(map.core().x() + 0.5f, cols) - coreDot / 2f,
+                by + Minimap.py(map.core().y() + 0.5f, rows, boxH) - coreDot / 2f,
+                coreDot, coreDot);
+        // cristales sueltos (los que lleva el héroe van con él, no se pintan)
+        batch.setColor(Palette.CRYSTAL);
+        for (Crystal crystal : session.world().crystals()) {
+            if (crystal.carrierId() >= 0) {
+                continue;
+            }
+            batch.draw(whiteSprite,
+                    bx + Minimap.px(crystal.position().x(), cols) - dot / 2f,
+                    by + Minimap.py(crystal.position().y(), rows, boxH) - dot / 2f, dot, dot);
+        }
+        // yo (siempre): punto blanco un poco más grande
+        batch.setColor(Palette.WHITE);
+        float selfDot = dot * 1.3f;
+        batch.draw(whiteSprite,
+                bx + Minimap.px(hero.position().x(), cols) - selfDot / 2f,
+                by + Minimap.py(hero.position().y(), rows, boxH) - selfDot / 2f, selfDot, selfDot);
+    }
+
+    /**
+     * Flecha de borde a la Zona de Escape del héroe local (A3, F4 fase 3):
+     * cuando la zona queda fuera de pantalla, un triángulo en el borde señala
+     * la dirección ({@link EdgeArrow}); la lógica la comparte M4 (fase 7).
+     * Pase {@link ShapeRenderer} separado (tras {@code batch.end()} para no
+     * mezclar shaders en el mismo fotograma); en pausa no se dibuja.
+     *
+     * @param hero   héroe local
+     * @param map    mapa de la partida
+     * @param tile   tamaño de casilla en píxeles
+     * @param worldH alto del mapa en píxeles (para voltear Y)
+     * @param camX   desplazamiento X de la cámara en píxeles
+     * @param camY   desplazamiento Y de la cámara en píxeles
+     */
+    private void dibujarFlechaZona(Hero hero, WorldMap map, int tile,
+            float worldH, float camX, float camY) {
+        if (session.isPaused()) {
+            return;
+        }
+        Integer player = session.world().playerIndexOf(hero.id());
+        List<Vec2> zona = map.zoneCells(player == null ? 1 : player);
+        if (zona == null || zona.isEmpty()) {
+            return;
+        }
+        // centro de la zona propia (promedio de sus celdas, en casillas)
+        float sumX = 0f;
+        float sumY = 0f;
+        for (Vec2 cell : zona) {
+            sumX += cell.x() + 0.5f;
+            sumY += cell.y() + 0.5f;
+        }
+        float zoneWorldX = sumX / zona.size();
+        float zoneWorldY = sumY / zona.size();
+        // mundo → pantalla (la misma transformación que las entidades)
+        float zoneScreenX = zoneWorldX * tile - camX;
+        float zoneScreenY = worldH - zoneWorldY * tile - camY;
+        float heroScreenX = hero.position().x() * tile - camX;
+        float heroScreenY = worldH - hero.position().y() * tile - camY;
+        EdgeArrow.Placement p = EdgeArrow.forTarget(heroScreenX, heroScreenY,
+                zoneScreenX, zoneScreenY,
+                Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), 28f);
+        if (!p.visible()) {
+            return;
+        }
+        // triángulo (punta + dos alas) apuntando a p.angleDeg() en Y-up
+        double rad = Math.toRadians(p.angleDeg());
+        double dirX = Math.cos(rad);
+        double dirY = Math.sin(rad);
+        double perX = -dirY;
+        double perY = dirX;
+        float size = 12f;
+        float tipX = p.x() + (float) dirX * size;
+        float tipY = p.y() + (float) dirY * size;
+        float baseX = p.x() - (float) dirX * size * 0.6f;
+        float baseY = p.y() - (float) dirY * size * 0.6f;
+        float wing = size * 0.7f;
+        shape.setProjectionMatrix(batch.getProjectionMatrix());
+        shape.begin(ShapeRenderer.ShapeType.Filled);
+        Color arrowColor = Palette.WHITE;
+        shape.setColor(arrowColor.r, arrowColor.g, arrowColor.b, 0.9f);
+        shape.triangle(tipX, tipY,
+                baseX + (float) perX * wing, baseY + (float) perY * wing,
+                baseX - (float) perX * wing, baseY - (float) perY * wing);
+        shape.end();
     }
 
     /**
