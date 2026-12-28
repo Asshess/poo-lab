@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import java.io.IOException;
 import java.net.BindException;
+import java.nio.file.Path;
 import java.util.List;
 import ve.ucab.crystalheist.net.ConnectionTarget;
 
@@ -47,6 +48,12 @@ public final class MainView implements ApplicationListener {
     private SpriteBatch batch;
     private BitmapFont font;
     private Texture whiteSprite;
+    /**
+     * Motor de audio (F4): dura toda la ventana, lo reciben las vistas por
+     * {@code setAudio} y se libera en {@link #dispose()}. {@code null} si no
+     * hay dispositivo de audio (el juego sigue en silencio).
+     */
+    private GameAudio audio;
     private int menuCursor;
     private int pendingMode = -1;
     private String menuError;
@@ -60,8 +67,18 @@ public final class MainView implements ApplicationListener {
 
     @Override
     public void create() {
+        // Audio (F4): la mezcla se carga de audio.properties (defaults si
+        // falta); sin dispositivo de audio el juego sigue en silencio.
+        AudioMixer mixer = AudioMixer.load(Path.of(AudioMixer.FILE_NAME));
+        try {
+            this.audio = new GameAudio(mixer);
+        } catch (RuntimeException e) {
+            Gdx.app.log(MainView.class.getName(), "audio no disponible: " + e);
+            this.audio = null;
+        }
         if (config.isSolo()) {
             this.soloView = new GameView(config);
+            soloView.setAudio(audio);
             soloView.create();
         } else if (config.isHost()) {
             startHosting();
@@ -69,6 +86,9 @@ public final class MainView implements ApplicationListener {
             openOnline(config.connectionTarget(), config, null, List.of());
         } else {
             createMenuResources();
+            if (audio != null) {
+                audio.playMusic(GameAudio.MusicTrack.MENU);
+            }
         }
     }
 
@@ -135,6 +155,12 @@ public final class MainView implements ApplicationListener {
             hostedServer.close();
             hostedServer = null;
         }
+        // el audio es dueño de esta clase: se libera al final (las vistas ya
+        // soltaron su referencia)
+        if (audio != null) {
+            audio.dispose();
+            audio = null;
+        }
     }
 
     // ------------------------------------------------------------------
@@ -164,6 +190,7 @@ public final class MainView implements ApplicationListener {
             return;
         }
 
+        int cursorAnterior = menuCursor;
         if (Gdx.input.isKeyJustPressed(Input.Keys.A) || Gdx.input.isKeyJustPressed(Input.Keys.LEFT)
                 || Gdx.input.isKeyJustPressed(Input.Keys.D) || Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)
                 || Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
@@ -178,12 +205,18 @@ public final class MainView implements ApplicationListener {
         if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_3)) {
             menuCursor = 2;
         }
+        if (menuCursor != cursorAnterior && audio != null) {
+            audio.playUi(SfxMap.UiCue.HOVER);
+        }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             Gdx.app.exit();
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
                 || Gdx.input.isKeyJustPressed(Input.Keys.J)) {
             pendingMode = menuCursor;
+            if (audio != null) {
+                audio.playUi(SfxMap.UiCue.CLICK);
+            }
             return;
         }
 
@@ -266,6 +299,7 @@ public final class MainView implements ApplicationListener {
     private void startSolo() {
         disposeMenu();
         this.soloView = new GameView(config);
+        soloView.setAudio(audio);
         soloView.create();
     }
 
@@ -311,6 +345,7 @@ public final class MainView implements ApplicationListener {
             connectView = null;
         }
         this.onlineView = new OnlineView(target, onlineConfig, hosted, hostedIps);
+        onlineView.setAudio(audio);
         onlineView.create();
     }
 

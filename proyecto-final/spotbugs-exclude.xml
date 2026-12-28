@@ -163,4 +163,31 @@
     </Or>
   </Match>
 
+  <!-- EI_EXPOSE_REP2 en el constructor de GameAudio y en los setAudio de
+        GameView/OnlineView (campos mixer/audio).
+        Decisión: el GameAudio es el motor de audio VIVO y ÚNICO de la
+        ventana: MainView lo crea, lo comparte con las dos vistas (una sola
+        instancia para que la música no se duplique y el dispose ocurra una
+        sola vez) y el AudioMixer es su configuración inyectada (AGENTS.md:
+        «Sin Singleton. Pasa las dependencias por constructor»). No son
+        valores que se puedan copiar: son recursos de audio con estado
+        (loops, ducking, pistas sonando), igual que ClientSocket (Socket),
+        RoomMenuView (NetSession) y LaggySocket (delegate) arriba. El acceso
+        es single-threaded: solo el hilo de render reproduce y libera. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.GameAudio" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.GameView" />
+    <Method name="setAudio" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.OnlineView" />
+    <Method name="setAudio" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+
 </FindBugsFilter>

@@ -3,7 +3,6 @@ package ve.ucab.crystalheist.client;
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -11,11 +10,9 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import java.util.List;
-import ve.ucab.crystalheist.event.AbilityUsed;
-import ve.ucab.crystalheist.event.BlockDestroyed;
 import ve.ucab.crystalheist.event.GameEvent;
-import ve.ucab.crystalheist.event.HeroDamaged;
-import ve.ucab.crystalheist.event.WallRejected;
+import ve.ucab.crystalheist.guard.Guard;
+import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.item.Bonus;
@@ -53,10 +50,8 @@ public final class GameView implements ApplicationListener {
     private final LauncherConfig config;
     private final CameraController camera = new CameraController();
     private Texture whiteSprite;
-    private Sound shootSfx;
-    private Sound hitSfx;
-    private Sound blockBreakSfx;
-    private Sound abilitySfx;
+    /** Motor de audio dueño de {@link MainView} (F4); {@code null} = sin audio. */
+    private GameAudio audio;
     private SpriteBatch batch;
     private BitmapFont font;
 
@@ -73,6 +68,11 @@ public final class GameView implements ApplicationListener {
         this.config = config;
     }
 
+    /** Engancha el motor de audio dueño de {@link MainView} (F4). */
+    public void setAudio(GameAudio audio) {
+        this.audio = audio;
+    }
+
     @Override
     public void create() {
         // Todo lo que toque Gdx.* se crea aqui: el contexto (GL, audio, files)
@@ -84,10 +84,11 @@ public final class GameView implements ApplicationListener {
         pixmap.fill();
         this.whiteSprite = new Texture(pixmap);
         pixmap.dispose();
-        this.shootSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/shoot.wav"));
-        this.hitSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/hit.wav"));
-        this.blockBreakSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/block_break.wav"));
-        this.abilitySfx = Gdx.audio.newSound(Gdx.files.internal("sfx/ability.wav"));
+        if (audio != null) {
+            // Música de menú mientras se elige clase; la de partida arranca
+            // en startMatch() (fanfarria incluida).
+            audio.playMusic(GameAudio.MusicTrack.MENU);
+        }
     }
 
     @Override
@@ -107,6 +108,7 @@ public final class GameView implements ApplicationListener {
         }
         session.advance(dt, readInput());
         handleEvents();
+        updateAmbientAudio();
         renderWorld();
     }
 
@@ -123,10 +125,7 @@ public final class GameView implements ApplicationListener {
         batch.dispose();
         font.dispose();
         whiteSprite.dispose();
-        shootSfx.dispose();
-        hitSfx.dispose();
-        blockBreakSfx.dispose();
-        abilitySfx.dispose();
+        // el audio (audio) es dueño MainView: se libera allí, no aquí
     }
 
     // ---------------------------------------------------------------------
@@ -199,6 +198,10 @@ public final class GameView implements ApplicationListener {
         session = new LocalSession(clase, config.name(), map, seed);
         projectileCount = session.world().projectiles().size();
         selecting = false;
+        if (audio != null) {
+            audio.playMusic(GameAudio.MusicTrack.MATCH);
+            audio.playUi(SfxMap.UiCue.MATCH_START);
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -226,29 +229,49 @@ public final class GameView implements ApplicationListener {
                 Gdx.input.isKeyPressed(Input.Keys.ESCAPE));
     }
 
-    /** Convierte los eventos del mundo en sonido (doc 02 §6). */
+    /** Convierte los eventos del mundo en sonido (catálogo F4: {@link SfxMap}). */
     private void handleEvents() {
+        // carried se lee tras el tick: la recogida ya sumó (pitch S8 refleja
+        // el inventario nuevo)
+        int carried = session.hero().crystalCount();
         for (GameEvent event : session.drainEvents()) {
-            if (event instanceof HeroDamaged) {
-                hitSfx.play();
-            } else if (event instanceof BlockDestroyed) {
-                blockBreakSfx.play();
-            } else if (event instanceof AbilityUsed) {
-                abilitySfx.play();
-            } else if (event instanceof WallRejected) {
-                hitSfx.play();
-            } else if (event instanceof ve.ucab.crystalheist.event.CrystalPicked) {
-                // El SFX propio de cristales llega con el audio de F4.
-                abilitySfx.play();
+            if (audio != null) {
+                audio.playDomain(event, carried);
             }
         }
         // El disparo no emite evento: lo detecta el nacimiento de un
         // proyectil (la cadencia puede rechazar un J sostenido).
         int n = session.world().projectiles().size();
-        if (n > projectileCount) {
-            shootSfx.play();
+        if (n > projectileCount && audio != null) {
+            audio.playNamed("shoot");
         }
         projectileCount = n;
+    }
+
+    /**
+     * Sonidos ambiente por proximidad (F4): zumbido del Núcleo y persecución
+     * de guardias cercana. Solo display: el servidor no los conoce (los
+     * radio viven en {@link GameAudio}, como las de {@link FogOfWar}).
+     */
+    private void updateAmbientAudio() {
+        if (audio == null) {
+            return;
+        }
+        Hero hero = session.hero();
+        Vec2 core = session.map().core();
+        boolean nearCore = Math.hypot(hero.position().x() - core.x(),
+                hero.position().y() - core.y()) < GameAudio.CORE_HUM_RADIUS_TILES;
+        boolean chaseNear = false;
+        for (Guard g : session.world().guards()) {
+            if (g.stateType() == GuardStateType.CHASE
+                    && Math.hypot(g.position().x() - hero.position().x(),
+                            g.position().y() - hero.position().y())
+                            < GameAudio.CHASE_LOOP_RADIUS_TILES) {
+                chaseNear = true;
+                break;
+            }
+        }
+        audio.updateAmbient(nearCore, chaseNear);
     }
 
     private void renderWorld() {

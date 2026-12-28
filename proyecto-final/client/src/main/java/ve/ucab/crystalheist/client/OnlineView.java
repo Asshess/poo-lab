@@ -2,7 +2,6 @@ package ve.ucab.crystalheist.client;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -84,10 +83,15 @@ public final class OnlineView {
     private Texture whiteSprite;
     /** Menú de salas (F3 fase 7); se crea al entrar en ROOM_MENU y se destruye al salir. */
     private RoomMenuView roomMenu;
-    private Sound shootSfx;
-    private Sound hitSfx;
-    private Sound blockBreakSfx;
-    private Sound abilitySfx;
+    /** Motor de audio dueño de {@link MainView} (F4); {@code null} = sin audio. */
+    private GameAudio audio;
+    /**
+     * Último estado del que ya sonó la música/sting (F4): los cortes se
+     * disparan una sola vez por transición, no cada fotograma.
+     */
+    private NetSession.State lastAudioState;
+    /** Último segundo pintado de la cuenta final (tic-tac de F4, solo display). */
+    private int lastCountdownSeg = -1;
 
     // lobby
     private int classCursor = 0;
@@ -172,12 +176,13 @@ public final class OnlineView {
         pixmap.fill();
         this.whiteSprite = new Texture(pixmap);
         pixmap.dispose();
-        this.shootSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/shoot.wav"));
-        this.hitSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/hit.wav"));
-        this.blockBreakSfx = Gdx.audio.newSound(Gdx.files.internal("sfx/block_break.wav"));
-        this.abilitySfx = Gdx.audio.newSound(Gdx.files.internal("sfx/ability.wav"));
         this.session = NetSession.connect(target, config.name(), config.key(),
                 config.lagMillis());
+    }
+
+    /** Engancha el motor de audio dueño de {@link MainView} (F4). */
+    public void setAudio(GameAudio audio) {
+        this.audio = audio;
     }
 
     /** La ventana no es redimensionable (768×448); no hay que hacer nada. */
@@ -188,6 +193,8 @@ public final class OnlineView {
         float dt = Gdx.graphics.getDeltaTime();
         Gdx.gl.glClearColor(GameView.Palette.BG.r, GameView.Palette.BG.g, GameView.Palette.BG.b, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        // Música/sting por estado (F4): una sola vez por transición.
+        updateAudioState();
         // F3 fase 7: el menú de salas es un InputProcessor; al salir de
         // ROOM_MENU se destruye (devuelve el teclado) antes de que ninguna
         // otra pantalla sondee teclas.
@@ -233,10 +240,7 @@ public final class OnlineView {
         font.dispose();
         codeFont.dispose();
         whiteSprite.dispose();
-        shootSfx.dispose();
-        hitSfx.dispose();
-        blockBreakSfx.dispose();
-        abilitySfx.dispose();
+        // el audio es dueño MainView: se libera allí, no aquí
     }
 
     // ------------------------------------------------------------------
@@ -526,9 +530,15 @@ public final class OnlineView {
         if (Gdx.input.isKeyJustPressed(Input.Keys.J)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ENTER)) {
             session.send(new ChooseClass(CLASES[classCursor]));
+            if (audio != null) {
+                audio.playUi(SfxMap.UiCue.CLICK);
+            }
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.R) && me != null) {
             session.send(new ReadyToggle(!me.ready()));
+            if (audio != null) {
+                audio.playUi(SfxMap.UiCue.READY);
+            }
         }
         if (me != null && me.isHost()) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.M)) {
@@ -571,6 +581,10 @@ public final class OnlineView {
         countdownStartMillis = -1;
         suddenDeathStartMillis = -1;
         abilitySentMillis = -1;
+        lastCountdownSeg = -1;
+        if (audio != null) {
+            audio.setCountdownDucking(false);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -597,6 +611,7 @@ public final class OnlineView {
         SnapshotBuffer.Sample sample =
                 session.snapshotBuffer().sample(now, DRAW_DELAY_MILLIS);
         updateMatch(dt, sample);
+        updateAmbientAudio();
         drawMatch(sample);
     }
 
@@ -627,6 +642,12 @@ public final class OnlineView {
         countdownStartMillis = -1;
         suddenDeathStartMillis = -1;
         abilitySentMillis = -1;
+        // Audio de la cuenta anterior (F4): una revancha empieza sin
+        // ducking ni tic-tac pendiente.
+        lastCountdownSeg = -1;
+        if (audio != null) {
+            audio.setCountdownDucking(false);
+        }
     }
 
     /** La clase del lobby; si no hay, el servidor usará Tirador por defecto. */
@@ -691,57 +712,49 @@ public final class OnlineView {
         procesarEventos(sample);
     }
 
-    /** Convierte los eventos de red en sonido y mantiene la retícula local. */
+    /**
+     * Convierte los eventos de red en sonido (catálogo F4: {@link SfxMap})
+     * y mantiene la retícula local y los banners.
+     */
     private void procesarEventos(SnapshotBuffer.Sample sample) {
         for (GameEventMsg e : session.drainEvents()) {
+            if (audio != null) {
+                audio.playEvent(e, carriedLocal());
+            }
             switch (e.kind()) {
-                case HERO_DAMAGED -> hitSfx.play();
-                case ABILITY_USED -> abilitySfx.play();
-                case BLOCK_DESTROYED -> {
-                    blockBreakSfx.play();
-                    grid.setTile(e.col(), e.row(), FloorTile.INSTANCE);
-                }
-                case WALL_REJECTED -> hitSfx.play();
+                case BLOCK_DESTROYED -> grid.setTile(e.col(), e.row(), FloorTile.INSTANCE);
                 // El muro artificial se marca en la retícula local: dibujo y
                 // predicción lo ven (F3 fase 3; sin esto el muro del
                 // Saboteador sería invisible en modo online).
-                case WALL_PLACED -> {
-                    grid.setTile(e.col(), e.row(), ArtificialWall.INSTANCE);
-                    abilitySfx.play();
-                }
-                // El SFX propio de cristales llega con el audio de F4; la
-                // recogida reutiliza el chime de habilidad por ahora.
-                case CRYSTAL_PICKED -> abilitySfx.play();
-                // El Núcleo es ambiental: no suena cada nacimiento.
-                case CRYSTAL_SPAWNED -> { /* sin SFX */ }
-                // Bonus (F3 fase 4): el SFX propio llega con el audio de F4;
-                // la recogida reutiliza el chime de habilidad. El nacimiento
-                // lo marca el snapshot (bonuses[]), no suena.
-                case BONUS_PICKED -> abilitySfx.play();
-                case BONUS_SPAWNED -> { /* sin SFX */ }
-                // Cuenta final (F3 fase 5, RF-22): arranca/cancela el banner.
-                // El SFX propio llega con el audio de F4; por ahora reutiliza
-                // el chime de habilidad.
+                case WALL_PLACED -> grid.setTile(e.col(), e.row(), ArtificialWall.INSTANCE);
+                // Cuenta final (F3 fase 5, RF-22): arranca/cancela el banner
+                // y el ducking (F4: la música de partida baja al 40 % y sube
+                // la capa intensa, doc 06 §6.3).
                 case COUNTDOWN_STARTED -> {
                     countdownLeaderId = e.heroId();
                     countdownStartMillis = System.currentTimeMillis();
-                    abilitySfx.play();
+                    lastCountdownSeg = -1;
+                    if (audio != null) {
+                        audio.setCountdownDucking(true);
+                    }
                 }
                 case COUNTDOWN_CANCELLED -> {
                     countdownLeaderId = -1;
                     countdownStartMillis = -1;
-                    abilitySfx.play();
+                    if (audio != null) {
+                        audio.setCountdownDucking(false);
+                    }
                 }
-                // Muerte súbita (F3 fase 6; ambig. 3 de 01 §3): el límite
-                // global terminó en empate. El banner usa reloj local
-                // (solo display); la prórroga la lleva el servidor y el
-                // MatchEnd llega cuando termina. El SFX propio llega con el
-                // audio de F4; por ahora reutiliza el chime de habilidad.
+                // Muerte súbita (F3 fase 6; ambig. 3 de 01 §3): banner con
+                // reloj local (solo display); el ducking y la alarma comparten
+                // el tratamiento de la cuenta final (F4).
                 case SUDDEN_DEATH -> {
                     suddenDeathStartMillis = System.currentTimeMillis();
-                    abilitySfx.play();
+                    if (audio != null) {
+                        audio.setCountdownDucking(true);
+                    }
                 }
-                default -> { /* tipos futuros: el cliente no decide lógica */ }
+                default -> { /* resto de tipos: el sonido lo da SfxMap; el cliente no decide lógica */ }
             }
         }
         // El disparo no emite evento: lo detecta el nacimiento de un
@@ -754,12 +767,102 @@ public final class OnlineView {
                 shootSfxArmed = true;
             } else {
                 for (SnapshotBuffer.InterpolatedProjectile p : sample.projectiles()) {
-                    if (seenProjectiles.add(p.id())) {
-                        shootSfx.play();
+                    if (seenProjectiles.add(p.id()) && audio != null) {
+                        audio.playNamed("shoot");
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Música y sting por estado de sesión (F4): MENU en menús/lobby, MATCH
+     * con fanfarria al empezar, sting de victoria/derrota una sola vez al
+     * terminar. El ducking de la cuenta final lo gestionan los eventos
+     * ({@link #procesarEventos}).
+     */
+    private void updateAudioState() {
+        if (audio == null) {
+            return;
+        }
+        NetSession.State st = session.state();
+        if (st == lastAudioState) {
+            return;
+        }
+        lastAudioState = st;
+        switch (st) {
+            case MATCH -> {
+                audio.playMusic(GameAudio.MusicTrack.MATCH);
+                audio.playUi(SfxMap.UiCue.MATCH_START);
+            }
+            // 3-2-1 previo al pitido inicial: un tic para marcar el compás.
+            case COUNTDOWN -> audio.playUi(SfxMap.UiCue.TICK);
+            case GAME_OVER -> {
+                audio.setCountdownDucking(false);
+                audio.updateAmbient(false, false);
+                audio.playMusic(GameAudio.MusicTrack.NONE);
+                MatchEnd end = session.matchEnd();
+                if (end != null && end.winnerId() != MatchEnd.NO_WINNER) {
+                    audio.playUi(end.winnerId() == session.localId()
+                            ? SfxMap.UiCue.VICTORY
+                            : SfxMap.UiCue.DEFEAT);
+                }
+            }
+            default -> audio.playMusic(GameAudio.MusicTrack.MENU);
+        }
+    }
+
+    /** Cristales que carga el héroe local (pitch de la recogida, S8). */
+    private int carriedLocal() {
+        Snapshot latest = session.snapshotBuffer().latest();
+        if (latest == null) {
+            return 0;
+        }
+        for (Snapshot.SnapshotHero h : latest.heroes()) {
+            if (h.id() == session.localId()) {
+                return h.carried();
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Sonidos ambiente por proximidad (F4): zumbido del Núcleo y persecución
+     * de guardias cercana, calculados sobre el último snapshot (solo display;
+     * los radio viven en {@link GameAudio}).
+     */
+    private void updateAmbientAudio() {
+        if (audio == null || matchStart == null) {
+            return;
+        }
+        Snapshot latest = session.snapshotBuffer().latest();
+        if (latest == null) {
+            return;
+        }
+        float hx = -1f;
+        float hy = -1f;
+        for (Snapshot.SnapshotHero h : latest.heroes()) {
+            if (h.id() == session.localId()) {
+                hx = h.xTenths() / 10f;
+                hy = h.yTenths() / 10f;
+                break;
+            }
+        }
+        if (hx < 0) {
+            return;
+        }
+        boolean nearCore = Math.hypot(hx - matchStart.core().col(),
+                hy - matchStart.core().row()) < GameAudio.CORE_HUM_RADIUS_TILES;
+        boolean chaseNear = false;
+        for (Snapshot.SnapshotGuard g : latest.guards()) {
+            if (g.state() == GuardStateType.CHASE
+                    && Math.hypot(g.xTenths() / 10f - hx, g.yTenths() / 10f - hy)
+                            < GameAudio.CHASE_LOOP_RADIUS_TILES) {
+                chaseNear = true;
+                break;
+            }
+        }
+        audio.updateAmbient(nearCore, chaseNear);
     }
 
     private void drawMatch(SnapshotBuffer.Sample sample) {
@@ -1012,6 +1115,15 @@ public final class OnlineView {
             // El servidor aún no mandó el MatchEnd (latencia): no mentir con
             // «0» fijado, el banner espera al cierre real.
             return;
+        }
+        // Tic-tac de segundo (F4, solo display): suena una vez por segundo
+        // pintado, no cada fotograma.
+        int seg = (int) Math.ceil(restante);
+        if (seg != lastCountdownSeg) {
+            lastCountdownSeg = seg;
+            if (audio != null) {
+                audio.playUi(SfxMap.UiCue.TICK);
+            }
         }
         int w = Gdx.graphics.getWidth();
         font.setColor(GameView.Palette.GLOW);
