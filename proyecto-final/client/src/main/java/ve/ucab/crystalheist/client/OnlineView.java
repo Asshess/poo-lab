@@ -38,9 +38,13 @@ import ve.ucab.crystalheist.net.MoveIntent;
 import ve.ucab.crystalheist.net.ReadyToggle;
 import ve.ucab.crystalheist.net.RoomUpdate;
 import ve.ucab.crystalheist.net.RoomVisibility;
+import ve.ucab.crystalheist.net.SetMatchOptions;
 import ve.ucab.crystalheist.net.ShootIntent;
 import ve.ucab.crystalheist.net.Snapshot;
+import ve.ucab.crystalheist.rules.Features;
 import ve.ucab.crystalheist.rules.GameConfig;
+import ve.ucab.crystalheist.rules.MatchRules;
+import ve.ucab.crystalheist.rules.Mutator;
 
 /**
  * Modo online (F2 fase 3): conexión, lobby, countdown y partida.
@@ -66,6 +70,17 @@ public final class OnlineView {
     private static final HeroClass[] CLASES = HeroClass.values();
     private static final MapStyle[] ESTILOS = MapStyle.values();
     private static final GameMode[] MODOS = GameMode.values();
+    /** Mutadores elegibles en el lobby (F4 fase 5, V6; doc 16 §M3). */
+    private static final Mutator[] MUTADORES = Mutator.values();
+    /**
+     * Etiquetas del panel de interruptores (F4 fase 5, doc 16 §2 y §4): el
+     * índice de cada etiqueta es el bit de {@link Features#mask()} — el
+     * orden M1-M9 del doc es el orden de los flags.
+     */
+    private static final String[] SWITCHES_DEV = {
+            "M1 Ruido", "M2 Sobrecarga", "M3 Mutadores", "M4 Líder marcado",
+            "M5 Cristal mayor", "M6 Barriles", "M7 Guardias variedad",
+            "M8 Premios", "M9 Esquiva"};
 
     /** Retardo de dibujo de la interpolación (plan 04 §5: 100 ms). */
     private static final long DRAW_DELAY_MILLIS = SnapshotBuffer.DEFAULT_DRAW_DELAY_MILLIS;
@@ -123,10 +138,23 @@ public final class OnlineView {
     private int classCursor = 0;
     private int styleCursor = 0;
     private int modeCursor = 0;
+    /** Mutador elegido (F4 fase 5): se ancla al {@code RoomUpdate} del servidor. */
+    private int mutatorCursor = 0;
+    /** Panel de interruptores --dev abierto (F4 fase 5): solo anfitrión + servidor --dev. */
+    private boolean devPanelOpen;
+    /** Interruptor seleccionado del panel --dev (índice 0-8 = bits M1-M9). */
+    private int devSwitchCursor;
 
     // partida
     private CollisionGrid grid;
     private MatchStart matchStart;
+    /**
+     * Reglas de balance derivadas del mutador del {@code MatchStart} (F4
+     * fase 5, V6): la niebla y el cono de visión de display las leen en vez
+     * de {@link GameConfig} fijo (el servidor manda; aquí es solo display).
+     * Con {@link Mutator#NONE} equivale a {@code GameConfig}.
+     */
+    private MatchRules matchRules = MatchRules.of(Mutator.NONE);
     private HeroPrediction prediction;
     private int lastSentMask = -1;
     private int sequence = 0;
@@ -356,7 +384,7 @@ public final class OnlineView {
         RoomUpdate room = session.latestRoomUpdate();
         RoomUpdate.RoomPlayer me = meEn(room);
         sincronizarCursos(room, me);
-        procesarInputLobby(me);
+        procesarInputLobby(room, me);
 
         int w = Gdx.graphics.getWidth();
         int h = Gdx.graphics.getHeight();
@@ -369,12 +397,20 @@ public final class OnlineView {
         if (room != null) {
             font.setColor(GameView.Palette.WALL_TOP);
             String hostHint = (me != null && me.isHost())
-                    ? "   (M: mapa, N: modo)"
+                    ? room.features().mutators()
+                            ? "   (M: mapa, N: modo, V: mutador)"
+                            : "   (M: mapa, N: modo)"
                     : "   (los define el anfitrión)";
             font.draw(batch, "Mapa: " + room.mapStyle() + "   Modo: " + room.mode() + hostHint,
                     8, h - 70);
+            // Mutador (F4 fase 5, V6, doc 16 §M3): estado real del servidor;
+            // con M3 apagado la sala normaliza a NONE y se muestra así.
+            font.setColor(GameView.Palette.CRYSTAL);
+            String mutHint = (me != null && me.isHost() && room.features().mutators())
+                    ? "   (V: cambiar)" : "";
+            font.draw(batch, "Mutador: " + room.mutator() + mutHint, 8, h - 90);
             font.setColor(GameView.Palette.WALL_TOP);
-            font.draw(batch, "Semilla: " + room.seed(), 8, h - 90);
+            font.draw(batch, "Semilla: " + room.seed(), 8, h - 110);
             if (hosted != null) {
                 drawHostingInfo(h);
             }
@@ -428,14 +464,55 @@ public final class OnlineView {
                 font.draw(batch, p.ready() ? "LISTO" : "listo (R)", x + 12, y + cardH - 94);
             }
         }
+        // Panel de interruptores --dev (F4 fase 5, doc 16 §2): solo cuando
+        // el anfitrión lo abrió y el servidor arrancó con --dev.
+        if (devPanelOpen && me != null && me.isHost() && session.devMode() && room != null) {
+            dibujarPanelDev(room);
+        }
         // F4 fase 4 (07 §6): los controles del juego visibles en el lobby, en
         // una línea compacta y sutil (la lista completa está en Ajustes).
         font.setColor(GameView.Palette.WALL_TOP);
         font.draw(batch, ControlsHelp.oneLiner(), 8, 52);
         font.setColor(GameView.Palette.GLOW);
-        font.draw(batch, "A / D: clase    J o ENTER: elegir    R: listo    ESC: salir de la sala",
-                8, 30);
+        String ayuda = "A / D: clase   J o ENTER: elegir   R: listo";
+        if (me != null && me.isHost()) {
+            ayuda += "   V: mutador";
+            if (session.devMode()) {
+                ayuda += "   P: panel dev";
+            }
+        }
+        ayuda += "   ESC: salir";
+        font.draw(batch, ayuda, 8, 30);
         batch.end();
+    }
+
+    /**
+     * Panel de interruptores M1-M9 (F4 fase 5, doc 16 §2): solo el
+     * anfitrión y solo con el servidor en {@code --dev}. A/D mueve el
+     * selector, W/S/J/ENTER alterna el bit; el {@code RoomUpdate}
+     * siguiente refleja el estado real que decidió el servidor.
+     */
+    private void dibujarPanelDev(RoomUpdate room) {
+        float panelW = 380f;
+        float panelH = 240f;
+        float x = (Gdx.graphics.getWidth() - panelW) / 2f;
+        float y = 62f;
+        batch.setColor(0f, 0f, 0f, 0.85f);
+        batch.draw(whiteSprite, x - 4, y - 4, panelW + 8, panelH + 8);
+        batch.setColor(GameView.Palette.BG);
+        batch.draw(whiteSprite, x, y, panelW, panelH);
+        font.setColor(GameView.Palette.GLOW);
+        font.draw(batch, "PANEL DEV (servidor --dev)", x + 12, y + panelH - 18);
+        font.setColor(GameView.Palette.WHITE);
+        for (int i = 0; i < SWITCHES_DEV.length; i++) {
+            boolean encendido = (room.features().mask() & (1 << i)) != 0;
+            boolean cursor = i == devSwitchCursor;
+            font.setColor(cursor ? GameView.Palette.GLOW : GameView.Palette.WHITE);
+            font.draw(batch, (cursor ? "> " : "   ") + SWITCHES_DEV[i]
+                    + (encendido ? "   [ON]" : "   [off]"), x + 12, y + panelH - 42 - i * 18);
+        }
+        font.setColor(GameView.Palette.WALL_TOP);
+        font.draw(batch, "A / D: elegir   W S J ENTER: alternar   P: cerrar", x + 12, y + 14);
     }
 
     /**
@@ -446,21 +523,21 @@ public final class OnlineView {
     private void drawHostingInfo(int h) {
         font.setColor(GameView.Palette.GLOW);
         font.draw(batch, "Aloja LAN · puerto " + hosted.port() + " · "
-                + hosted.playersConnected() + "/3 jugadores", 8, h - 110);
+                + hosted.playersConnected() + "/3 jugadores", 8, h - 130);
         font.setColor(GameView.Palette.WALL_TOP);
         int line = 0;
         for (String ip : hostedIps) {
             if (line >= 3) {
                 break;
             }
-            font.draw(batch, "IP local: " + ip, 8, h - 128 - line * 18);
+            font.draw(batch, "IP local: " + ip, 8, h - 148 - line * 18);
             line++;
         }
         if (hostedIps.isEmpty()) {
-            font.draw(batch, "IP local: (sin red detectada; usa localhost)", 8, h - 128);
+            font.draw(batch, "IP local: (sin red detectada; usa localhost)", 8, h - 148);
         } else if (hostedIps.size() > 3) {
             font.draw(batch, "... y " + (hostedIps.size() - 3) + " interfaz(es) más",
-                    8, h - 128 - line * 18);
+                    8, h - 148 - line * 18);
         }
     }
 
@@ -525,11 +602,15 @@ public final class OnlineView {
         font.draw(batch, titulo, w / 2f - titulo.length() * 5f, h - 60);
         int y = h - 110;
         if (end != null) {
+            // S10 (F4 fase 5, doc 07 §2): stats ampliadas del contrato V6 —
+            // además de bajas y cristales, muertes, bloques rotos y daño a
+            // rivales.
             font.setColor(GameView.Palette.WHITE);
-            font.draw(batch, "Jugador            Bajas   Cristales", 40, y);
+            font.draw(batch, "Jugador            Bajas   Cristales  Muertes  Bloques  Daño", 40, y);
             for (MatchEnd.PlayerResult r : end.results()) {
-                String linea = String.format("%-18s  %4d   %6d",
-                        nombreDe(r.playerId()), r.kills(), r.crystals());
+                String linea = String.format("%-18s  %4d   %6d   %6d   %6d   %5d",
+                        nombreDe(r.playerId()), r.kills(), r.crystals(),
+                        r.deaths(), r.blocksBroken(), r.damageDealt());
                 font.draw(batch, linea, 40, y - 24);
                 y -= 24;
             }
@@ -591,10 +672,37 @@ public final class OnlineView {
         if (room != null) {
             styleCursor = indiceEstilo(room.mapStyle());
             modeCursor = indiceModo(room.mode());
+            mutatorCursor = indiceMutador(room.mutator());
         }
     }
 
-    private void procesarInputLobby(RoomUpdate.RoomPlayer me) {
+    private void procesarInputLobby(RoomUpdate room, RoomUpdate.RoomPlayer me) {
+        boolean soyHost = me != null && me.isHost();
+        // Panel de interruptores --dev (F4 fase 5, doc 16 §2): solo el
+        // anfitrión y solo si el servidor arrancó con --dev. Abierto, se
+        // come el resto del input del lobby (ESC sigue saliendo de la sala).
+        boolean panelAbierto = devPanelOpen && soyHost && session.devMode() && room != null;
+        if (panelAbierto) {
+            procesarPanelDev(room);
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            // ESC sale de la sala y vuelve al menú de salas (F3 fase 7);
+            // antes cerraba la aplicación. Salir del todo es ESC desde el
+            // menú.
+            session.leaveRoom();
+            return;
+        }
+        // P abre/cierra el panel --dev (anfitrión + servidor --dev).
+        if (soyHost && session.devMode() && room != null
+                && Gdx.input.isKeyJustPressed(Input.Keys.P)) {
+            devPanelOpen = !devPanelOpen;
+            if (audio != null) {
+                audio.playUi(SfxMap.UiCue.CLICK);
+            }
+        }
+        if (panelAbierto) {
+            return;
+        }
         if (Gdx.input.isKeyJustPressed(Input.Keys.A) || Gdx.input.isKeyJustPressed(Input.Keys.LEFT)) {
             classCursor = (classCursor + CLASES.length - 1) % CLASES.length;
         }
@@ -614,7 +722,7 @@ public final class OnlineView {
                 audio.playUi(SfxMap.UiCue.READY);
             }
         }
-        if (me != null && me.isHost()) {
+        if (soyHost) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.M)) {
                 styleCursor = (styleCursor + 1) % ESTILOS.length;
                 session.send(new ConfigureMatch(ESTILOS[styleCursor], MODOS[modeCursor]));
@@ -623,11 +731,50 @@ public final class OnlineView {
                 modeCursor = (modeCursor + 1) % MODOS.length;
                 session.send(new ConfigureMatch(ESTILOS[styleCursor], MODOS[modeCursor]));
             }
+            // Mutador (F4 fase 5, V6): solo con el flag M3 encendido —
+            // con él apagado el servidor normaliza a NONE y el lobby no
+            // mentiría mostrando un mutador que no se juega.
+            if (room != null && room.features().mutators()
+                    && Gdx.input.isKeyJustPressed(Input.Keys.V)) {
+                mutatorCursor = (mutatorCursor + 1) % MUTADORES.length;
+                session.send(new SetMatchOptions(room.features(), MUTADORES[mutatorCursor]));
+                if (audio != null) {
+                    audio.playUi(SfxMap.UiCue.CLICK);
+                }
+            }
         }
-        // ESC sale de la sala y vuelve al menú de salas (F3 fase 7); antes
-        // cerraba la aplicación. Salir del todo es ESC desde el menú.
-        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-            session.leaveRoom();
+    }
+
+    /**
+     * Input del panel de interruptores --dev (F4 fase 5): A/D (o flechas)
+     * mueve el selector, W/S/J/ENTER (o flechas arriba/abajo) alterna el
+     * interruptor —el servidor manda y el {@code RoomUpdate} siguiente
+     * refleja el estado real— y P cierra el panel.
+     */
+    private void procesarPanelDev(RoomUpdate room) {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.A) || Gdx.input.isKeyJustPressed(Input.Keys.LEFT)) {
+            devSwitchCursor = (devSwitchCursor + SWITCHES_DEV.length - 1) % SWITCHES_DEV.length;
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.D) || Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)) {
+            devSwitchCursor = (devSwitchCursor + 1) % SWITCHES_DEV.length;
+        }
+        boolean alternar = Gdx.input.isKeyJustPressed(Input.Keys.W)
+                || Gdx.input.isKeyJustPressed(Input.Keys.UP)
+                || Gdx.input.isKeyJustPressed(Input.Keys.S)
+                || Gdx.input.isKeyJustPressed(Input.Keys.DOWN)
+                || Gdx.input.isKeyJustPressed(Input.Keys.J)
+                || Gdx.input.isKeyJustPressed(Input.Keys.ENTER);
+        if (alternar) {
+            // El bit del interruptor es el índice (mismo orden M1-M9 que
+            // SWITCHES_DEV y que Features.mask()).
+            Features nuevas = Features.fromMask(room.features().mask() ^ (1 << devSwitchCursor));
+            session.send(new SetMatchOptions(nuevas, room.mutator()));
+            if (audio != null) {
+                audio.playUi(SfxMap.UiCue.CLICK);
+            }
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.P)) {
+            devPanelOpen = false;
         }
     }
 
@@ -703,6 +850,11 @@ public final class OnlineView {
     private void iniciarPartida(MatchStart m) {
         this.grid = CollisionGrid.fromMatchStart(m);
         this.matchStart = m;
+        // Reglas de balance del mutador (F4 fase 5, V6, doc 16 §M3): la
+        // niebla y el cono de visión de display las leen de aquí. El
+        // servidor ya aplicó el mutador al mundo; aquí es solo coherencia
+        // visual. Con Mutator.NONE equivale a GameConfig.
+        this.matchRules = MatchRules.of(m.mutator());
         // Caja de jugos nueva (F4 fase 2): semilla de reloj (el ruido de
         // sacudidas y partículas no necesita ser determinista entre partidas,
         // sí ser inyectado — regla de oro 4).
@@ -1164,7 +1316,9 @@ public final class OnlineView {
                 // halo de brillo del botín (RF-13): crece con los cristales.
                 // Con camuflaje (RF-20) no hay halo: el héroe queda oculto.
                 if (h.carried() > 0 && !h.camouflaged()) {
-                    float glow = GameConfig.glowRadius(h.carried()) * tile;
+                    // glowMul del mutador (F4 fase 5, doc 16 §M3 APAGON):
+                    // con él el botín brilla menos y la niebla lo oculta más.
+                    float glow = GameConfig.glowRadius(h.carried()) * matchRules.glowMul() * tile;
                     batch.setColor(GameView.Palette.GLOW.r, GameView.Palette.GLOW.g,
                             GameView.Palette.GLOW.b, 0.35f);
                     batch.draw(whiteSprite, hx - glow / 2f, hy - glow / 2f, glow, glow);
@@ -1195,7 +1349,7 @@ public final class OnlineView {
             int carried = local == null ? 0 : local.carried();
             boolean camouflaged = local != null && local.camouflaged();
             if (carried > 0 && !camouflaged) {
-                float glow = GameConfig.glowRadius(carried) * tile;
+                float glow = GameConfig.glowRadius(carried) * matchRules.glowMul() * tile;
                 batch.setColor(GameView.Palette.GLOW.r, GameView.Palette.GLOW.g,
                         GameView.Palette.GLOW.b, 0.35f);
                 batch.draw(whiteSprite, lx - glow / 2f, ly - glow / 2f, glow, glow);
@@ -1229,7 +1383,8 @@ public final class OnlineView {
                 if (h.id() == session.localId() || !h.alive() || h.camouflaged() || h.carried() <= 0) {
                     continue;
                 }
-                luces.add(new FogOfWar.Light(h.x(), h.y(), GameConfig.glowRadius(h.carried())));
+                luces.add(new FogOfWar.Light(h.x(), h.y(),
+                        GameConfig.glowRadius(h.carried()) * matchRules.glowMul()));
             }
             for (Snapshot.SnapshotCrystal c : sample.reference().crystals()) {
                 if (c.carrierId() >= 0) {
@@ -1555,14 +1710,15 @@ public final class OnlineView {
      * Dibuja los guardias y su cono de visión (F3 fase 3). El cono es una
      * guía puramente visual —la detección autoritativa la decide el servidor
      * ({@link ve.ucab.crystalheist.guard.VisionSensor}, RF-08)—: celdas
-     * rojo translúcido a ≤ {@link GameConfig#GUARD_VISION_RANGE} y dentro de
+     * rojo translúcido a ≤ alcance del mutador ({@link MatchRules#
+     * guardVisionRange()}, F4 fase 5: OIDO_FINE lo amplía) y dentro de
      * ±{@link GameConfig#GUARD_VISION_HALF_ANGLE_DEGREES} de la mirada, con
      * línea de vista por la retícula local (no atraviesa muros). Los guardias
      * muertos ({@code hp == 0}) se ocultan hasta su reaparición (05 §5).
      */
     private void drawGuardsAndCones(SnapshotBuffer.Sample sample, int tile, int cols, int rows,
             float worldH, float camX, float camY) {
-        float range = GameConfig.GUARD_VISION_RANGE;
+        float range = matchRules.guardVisionRange();
         float coneCos = (float) Math.cos(
                 Math.toRadians(GameConfig.GUARD_VISION_HALF_ANGLE_DEGREES));
         float guardSize = GameConfig.GUARD_SIZE * tile;
@@ -1972,6 +2128,15 @@ public final class OnlineView {
     private static int indiceModo(GameMode modo) {
         for (int i = 0; i < MODOS.length; i++) {
             if (MODOS[i] == modo) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private static int indiceMutador(Mutator mutador) {
+        for (int i = 0; i < MUTADORES.length; i++) {
+            if (MUTADORES[i] == mutador) {
                 return i;
             }
         }

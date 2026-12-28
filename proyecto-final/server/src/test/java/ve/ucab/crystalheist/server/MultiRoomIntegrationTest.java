@@ -29,8 +29,12 @@ import ve.ucab.crystalheist.net.RoomInfo;
 import ve.ucab.crystalheist.net.RoomJoined;
 import ve.ucab.crystalheist.net.RoomList;
 import ve.ucab.crystalheist.net.RoomState;
+import ve.ucab.crystalheist.net.RoomUpdate;
 import ve.ucab.crystalheist.net.RoomVisibility;
+import ve.ucab.crystalheist.net.SetMatchOptions;
 import ve.ucab.crystalheist.net.Snapshot;
+import ve.ucab.crystalheist.rules.Features;
+import ve.ucab.crystalheist.rules.Mutator;
 import ve.ucab.crystalheist.util.SystemClock;
 import org.junit.jupiter.api.Test;
 
@@ -56,7 +60,7 @@ class MultiRoomIntegrationTest {
     private static ServerConfig configMulti(int maxRooms, long emptyRoomCloseMillis) {
         return new ServerConfig(0, CLAVE, 16, 16, 60,
                 5_000, 10_000, emptyRoomCloseMillis, 64, 300, 300,
-                maxRooms, 5_000, 600_000);
+                maxRooms, 5_000, 600_000, false);
     }
 
     private static GameServer servidor(ServerConfig config) throws IOException {
@@ -121,6 +125,54 @@ class MultiRoomIntegrationTest {
             assertEquals(joCal.code(), publicas.get(1).code());
             assertEquals(1, publicas.get(1).players());
             assertTrue(publicas.get(1).joinable());
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
+     * F4 fase 5 (V6, doc 16 §2): {@code SET_MATCH_OPTIONS} — el anfitrión
+     * cambia mutador e interruptores en el lobby y el cambio llega a todos
+     * por {@code RoomUpdate}. Un no anfitrión recibe {@code
+     * NO_ERES_ANFITRION} y no mueve el estado; con M3 apagado la sala
+     * normaliza el mutador a {@code NONE} (el lobby no miente).
+     */
+    @Test
+    void setMatchOptionsSoloAnfitrionYPropagaPorRoomUpdate() throws Exception {
+        GameServer server = servidor(configMulti(4, 10_000));
+        try (FakeClient ana = FakeClient.connect(server.port());
+                FakeClient bob = FakeClient.connect(server.port())) {
+            ana.join(Protocol.VERSION, "Ana", CLAVE);
+            bob.join(Protocol.VERSION, "Bob", CLAVE);
+            ana.send(new QuickPlay());
+            RoomJoined joAna = (RoomJoined) ana.readUntil(MessageType.ROOM_JOINED);
+            bob.send(new JoinRoom(joAna.code()));
+            bob.readUntil(MessageType.ROOM_JOINED);
+            drenar(ana);
+            drenar(bob);
+
+            // El anfitrión cambia el mutador con M3 encendido (DEFAULT).
+            ana.send(new SetMatchOptions(Features.DEFAULT, Mutator.TURBO));
+            RoomUpdate updAna = (RoomUpdate) ana.readUntil(MessageType.ROOM_UPDATE);
+            RoomUpdate updBob = (RoomUpdate) bob.readUntil(MessageType.ROOM_UPDATE);
+            assertEquals(Mutator.TURBO, updAna.mutator(), "el cambio del anfitrión se difunde");
+            assertEquals(Features.DEFAULT, updAna.features(), "los interruptores viajan en el update");
+            assertEquals(Mutator.TURBO, updBob.mutator(), "el invitado ve el estado real");
+
+            // Un no anfitrión intenta: recibe NO_ERES_ANFITRION y no mueve nada.
+            drenar(bob);
+            bob.send(new SetMatchOptions(Features.NONE, Mutator.PLOMO));
+            ErrorMsg err = (ErrorMsg) bob.readUntil(MessageType.ERROR_MSG);
+            assertEquals(ErrorCode.NO_ERES_ANFITRION, err.code(),
+                    "el rechazo nombra que no es anfitrión");
+            drenar(ana);
+            assertNull(ana.readWithin(300), "el cambio rechazado no genera RoomUpdate");
+
+            // Con M3 apagado la sala normaliza el mutador a NONE.
+            ana.send(new SetMatchOptions(Features.NONE, Mutator.TURBO));
+            RoomUpdate norm = (RoomUpdate) ana.readUntil(MessageType.ROOM_UPDATE);
+            assertEquals(Mutator.NONE, norm.mutator(), "con M3 apagado el mutador se normaliza");
+            assertEquals(Features.NONE, norm.features());
         } finally {
             server.stop();
         }

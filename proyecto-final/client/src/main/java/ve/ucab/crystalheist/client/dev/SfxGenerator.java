@@ -64,8 +64,12 @@ public final class SfxGenerator {
         write(sfxDir, "crystal_pickup", SfxSynth.crystalPickup(SAMPLE_RATE));
         write(sfxDir, "crystal_drop", SfxSynth.crystalDrop(SAMPLE_RATE));
         write(sfxDir, "deposit", SfxSynth.deposit(SAMPLE_RATE));
-        // Bonus
+        // Bonus (genérico + las cuatro variantes del contrato V6)
         write(sfxDir, "bonus", SfxSynth.bonus(SAMPLE_RATE));
+        write(sfxDir, "bonus_health", SfxSynth.bonusHealth(SAMPLE_RATE));
+        write(sfxDir, "bonus_booster", SfxSynth.bonusBooster(SAMPLE_RATE));
+        write(sfxDir, "bonus_supercharger", SfxSynth.bonusSupercharger(SAMPLE_RATE));
+        write(sfxDir, "bonus_camouflage", SfxSynth.bonusCamouflage(SAMPLE_RATE));
         // Guardias
         write(sfxDir, "guard_alert", SfxSynth.guardAlert(SAMPLE_RATE));
         write(sfxDir, "guard_chase", SfxSynth.guardChase(SAMPLE_RATE));
@@ -74,6 +78,13 @@ public final class SfxGenerator {
         write(sfxDir, "block_break", SfxSynth.blockBreak(SAMPLE_RATE));
         write(sfxDir, "core_hum", SfxSynth.coreHum(SAMPLE_RATE));
         write(sfxDir, "final_alarm", SfxSynth.finalAlarm(SAMPLE_RATE));
+        // Eventos M1-M9 del contrato V6 (doc 16 §6)
+        write(sfxDir, "noise_ping", SfxSynth.noisePing(SAMPLE_RATE));
+        write(sfxDir, "surge_alarm", SfxSynth.surgeAlarm(SAMPLE_RATE));
+        write(sfxDir, "surge_burst", SfxSynth.surgeBurst(SAMPLE_RATE));
+        write(sfxDir, "leader_ping", SfxSynth.leaderPing(SAMPLE_RATE));
+        write(sfxDir, "dash_whoosh", SfxSynth.dashWhoosh(SAMPLE_RATE));
+        write(sfxDir, "awards", SfxSynth.awards(SAMPLE_RATE));
 
         // Música (doc 06 §6.3: menú, partida y capa de cuenta final)
         WavWriter.writeOrThrow(musicDir.resolve("menu_loop.wav"),

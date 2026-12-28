@@ -44,7 +44,9 @@ import ve.ucab.crystalheist.net.MatchStart;
 import ve.ucab.crystalheist.net.Message;
 import ve.ucab.crystalheist.net.MoveIntent;
 import ve.ucab.crystalheist.net.Snapshot;
+import ve.ucab.crystalheist.rules.Features;
 import ve.ucab.crystalheist.rules.GameConfig;
+import ve.ucab.crystalheist.rules.Mutator;
 
 /**
  * La partida en curso de una sala (doc 04 §3): el {@link World} y la
@@ -65,6 +67,9 @@ public final class MatchSession {
     private final World world;
     private final long seed;
     private final MapStyle style;
+    /** Interruptores M1-M9 y mutador elegidos en el lobby (V6, doc 16 §2). */
+    private final Features features;
+    private final Mutator mutator;
     private final List<MatchPlayer> players;
     private final Consumer<Message> broadcaster;
     private final int dormantTicks;
@@ -78,10 +83,12 @@ public final class MatchSession {
      */
     private boolean matchOver;
     /**
-     * Stats ({@code [kills, deposited]}) de los héroes retirados por
-     * dormidos (F3 fase 5): {@link #buildMatchEnd} las usa cuando el héroe
-     * ya no está en el mundo, para que la pantalla final refleje lo que el
-     * jugador hizo antes de irse en vez de 0/0.
+     * Stats ({@code [kills, deposited, deaths, blocksBroken, damageDealt]})
+     * de los héroes retirados por dormidos (F3 fase 5): {@link
+     * #buildMatchEnd} las usa cuando el héroe ya no está en el mundo, para
+     * que la pantalla final refleje lo que el jugador hizo antes de irse en
+     * vez de ceros. Desde el contrato V6 (F4 fase 5, S10) incluye también
+     * las stats ampliadas.
      */
     private final Map<Integer, int[]> retiredStats = new TreeMap<>();
 
@@ -89,15 +96,22 @@ public final class MatchSession {
      * @param world mundo de la partida (ya creado por la sala)
      * @param seed semilla que viaja en el {@code MatchStart}
      * @param style estilo elegido en el lobby (la fase 4 lo usa en el generador)
+     * @param features interruptores M1-M9 de la partida (V6; viajan en el
+     *                 {@code MatchStart})
+     * @param mutator mutador elegido en el lobby (V6; viaja en el {@code
+     *                 MatchStart})
      * @param players jugadores de la partida (id, nombre, clase, slot)
      * @param broadcaster envía un mensaje a los jugadores vivos de la sala
      * @param dormantTicks ticks de héroes dormidos antes de retirarlos
      */
-    public MatchSession(World world, long seed, MapStyle style, List<MatchPlayer> players,
+    public MatchSession(World world, long seed, MapStyle style, Features features,
+            Mutator mutator, List<MatchPlayer> players,
             Consumer<Message> broadcaster, int dormantTicks) {
         this.world = world;
         this.seed = seed;
         this.style = style;
+        this.features = features;
+        this.mutator = mutator;
         this.players = List.copyOf(players);
         this.broadcaster = broadcaster;
         this.dormantTicks = dormantTicks;
@@ -166,9 +180,11 @@ public final class MatchSession {
     /**
      * Construye el {@code MatchEnd} con las stats por jugador (RF-21): bajas
      * ({@code killCount}, acreditadas por el World al morir un rival) y
-     * cristales depositados ({@code depositedCount}). Un héroe retirado por
-     * dormido usa la instantánea de {@link #retiredStats} (lo que hizo antes
-     * de irse); uno nunca registrado en el mundo contribuye con 0/0.
+     * cristales depositados ({@code depositedCount}); desde el contrato V6
+     * (F4 fase 5, S10) también las muertes, los bloques rotos y el daño
+     * infligido. Un héroe retirado por dormido usa la instantánea de {@link
+     * #retiredStats} (lo que hizo antes de irse); uno nunca registrado en el
+     * mundo contribuye con ceros.
      *
      * @param winnerId id del ganador, o {@link MatchEnd#NO_WINNER}
      */
@@ -177,11 +193,17 @@ public final class MatchSession {
         for (MatchPlayer player : players) {
             int kills = 0;
             int crystals = 0;
+            int deaths = 0;
+            int blocks = 0;
+            int damage = 0;
             boolean encontrado = false;
             for (Hero hero : world.heroes()) {
                 if (hero.id() == player.playerId()) {
                     kills = hero.killCount();
                     crystals = hero.depositedCount();
+                    deaths = hero.deathCount();
+                    blocks = hero.blocksBrokenCount();
+                    damage = hero.damageDealtCount();
                     encontrado = true;
                     break;
                 }
@@ -191,9 +213,13 @@ public final class MatchSession {
                 if (archivadas != null) {
                     kills = archivadas[0];
                     crystals = archivadas[1];
+                    deaths = archivadas[2];
+                    blocks = archivadas[3];
+                    damage = archivadas[4];
                 }
             }
-            results.add(new MatchEnd.PlayerResult(player.playerId(), kills, crystals));
+            results.add(new MatchEnd.PlayerResult(player.playerId(), kills, crystals,
+                    deaths, blocks, damage));
         }
         return new MatchEnd(winnerId, results);
     }
@@ -363,7 +389,7 @@ public final class MatchSession {
         return new MatchStart(seed, style, width, height, grid,
                 new MatchStart.Cell(Math.toIntExact(Math.round(map.core().x())),
                         Math.toIntExact(Math.round(map.core().y()))),
-                spawns, zonas, hostId);
+                spawns, zonas, hostId, features, mutator);
     }
 
     /** Estado de red de un héroe: dormido si su jugador se fue, muerto si quedó sin HP. */
@@ -422,13 +448,15 @@ public final class MatchSession {
         if (event instanceof TrapExploded exploded) {
             return GameEventMsg.trapExploded(exploded.col(), exploded.row());
         }
-        if (event instanceof BonusSpawned) {
-            // Sin payload: posición y tipo del bonus viajan en el Snapshot
-            // (bonuses[]), mismo criterio que CrystalSpawned.
-            return GameEventMsg.bonusSpawned();
+        if (event instanceof BonusSpawned spawned) {
+            // La posición del bonus viaja en el Snapshot (bonuses[]), mismo
+            // criterio que CrystalSpawned; el tipo (V6) elige el efecto de
+            // aparición en el cliente.
+            return GameEventMsg.bonusSpawned(spawned.bonusType());
         }
         if (event instanceof BonusPicked picked) {
-            return GameEventMsg.bonusPicked(picked.heroId());
+            // V6: el tipo viaja en el evento para la variante de SFX.
+            return GameEventMsg.bonusPicked(picked.heroId(), picked.bonusType());
         }
         if (event instanceof CountdownStarted started) {
             return GameEventMsg.countdownStarted(started.leaderId());
@@ -505,7 +533,8 @@ public final class MatchSession {
     private void snapshotRetiredStats(int heroId) {
         for (Hero hero : world.heroes()) {
             if (hero.id() == heroId) {
-                retiredStats.put(heroId, new int[]{hero.killCount(), hero.depositedCount()});
+                retiredStats.put(heroId, new int[]{hero.killCount(), hero.depositedCount(),
+                        hero.deathCount(), hero.blocksBrokenCount(), hero.damageDealtCount()});
                 return;
             }
         }

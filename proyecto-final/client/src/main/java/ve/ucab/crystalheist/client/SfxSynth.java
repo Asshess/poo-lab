@@ -350,6 +350,99 @@ public final class SfxSynth {
         return fade(out, sampleRate);
     }
 
+    // ------------------------------------------------------------------
+    // F4 fase 5 (contrato V6, doc 16 §6): SFX de los eventos M1-M9 y las
+    // cuatro variantes de bonus. Mismos helpers que el resto del catálogo.
+    // ------------------------------------------------------------------
+
+    /** Ping de ruido (M1): campana breve de 1046 Hz con octava, 130 ms. */
+    public static short[] noisePing(int sampleRate) {
+        int n = (int) (sampleRate * 0.13f);
+        short[] out = new short[n];
+        for (int i = 0; i < n; i++) {
+            float t = (float) i / sampleRate;
+            float env = 1f - t / 0.13f;
+            float muestra = seno(2f * (float) Math.PI * 1046f * t)
+                    + 0.4f * seno(2f * (float) Math.PI * 2093f * t);
+            out[i] = toSample(muestra * env * env * 0.28f);
+        }
+        return fade(out, sampleRate);
+    }
+
+    /**
+     * Alarma de sobrecarga (M2): sirena más urgente que la final
+     * (800→1250→800 Hz), 700 ms.
+     */
+    public static short[] surgeAlarm(int sampleRate) {
+        short[] sube = sweepBarra(sampleRate, 0.35f, 800f, 1250f, 0.42f);
+        short[] baja = sweepBarra(sampleRate, 0.35f, 1250f, 800f, 0.42f);
+        return concat(sube, baja);
+    }
+
+    /** Ráfaga de sobrecarga (M2): arpegio ascendente de 4 notas, 240 ms. */
+    public static short[] surgeBurst(int sampleRate) {
+        return secuencia(sampleRate, 0.06f,
+                new float[] {523f, 659f, 784f, 1047f}, 0.55f, false);
+    }
+
+    /** Marca de líder (M4): dos pitidos brillantes de 2093 Hz, 140 ms. */
+    public static short[] leaderPing(int sampleRate) {
+        short[] a = tono(sampleRate, 0.05f, 2093f, 2093f, 0.5f, false);
+        short[] pausa = new short[(int) (sampleRate * 0.04f)];
+        short[] b = tono(sampleRate, 0.05f, 2093f, 2093f, 0.5f, false);
+        return concat(concat(a, pausa), b);
+    }
+
+    /** Esquiva (M9): whoosh de ruido con barrido 600→180 Hz, 180 ms. */
+    public static short[] dashWhoosh(int sampleRate) {
+        int n = (int) (sampleRate * 0.18f);
+        Random ruido = new Random(23);
+        short[] out = new short[n];
+        float fase = 0f;
+        for (int i = 0; i < n; i++) {
+            float t = (float) i / sampleRate;
+            float freq = 600f + (180f - 600f) * (t / 0.18f);
+            fase += 2f * (float) Math.PI * freq / sampleRate;
+            float env = 1f - t / 0.18f;
+            float muestra = (ruido.nextFloat() * 2f - 1f) * 0.5f
+                    + seno(fase) * 0.4f;
+            out[i] = toSample(muestra * env * 0.6f);
+        }
+        return fade(out, sampleRate);
+    }
+
+    /** Fanfarria de premios (M8): arpegio ascendente de 5 notas, 400 ms. */
+    public static short[] awards(int sampleRate) {
+        return secuencia(sampleRate, 0.08f,
+                new float[] {523f, 659f, 784f, 1047f, 1319f}, 0.6f, false);
+    }
+
+    /** Bonus de vida: dos notas cálidas ascendentes 523→784 Hz, 220 ms. */
+    public static short[] bonusHealth(int sampleRate) {
+        return secuencia(sampleRate, 0.11f, new float[] {523f, 784f}, 0.45f, false);
+    }
+
+    /** Bonus de propulsor: carrera ascendente rápida 660→880→1100 Hz. */
+    public static short[] bonusBooster(int sampleRate) {
+        return secuencia(sampleRate, 0.05f,
+                new float[] {660f, 880f, 1100f}, 0.45f, false);
+    }
+
+    /**
+     * Bonus de supercargador: golpe cuadrado grave→agudo 220→880 Hz más la
+     * nota sostenida, 260 ms.
+     */
+    public static short[] bonusSupercharger(int sampleRate) {
+        short[] golpe = sweepBarra(sampleRate, 0.13f, 220f, 880f, 0.5f);
+        short[] nota = tono(sampleRate, 0.13f, 880f, 880f, 0.4f, true);
+        return concat(golpe, nota);
+    }
+
+    /** Bonus de camuflaje: descenso suave y breve 880→440 Hz, 200 ms. */
+    public static short[] bonusCamouflage(int sampleRate) {
+        return tono(sampleRate, 0.2f, 880f, 440f, 0.3f, false);
+    }
+
     /** Tono (seno o barra) con barrido de {@code fromHz} a {@code toHz}. */
     private static short[] tono(int sampleRate, float seconds,
             float fromHz, float toHz, float amplitude, boolean square) {

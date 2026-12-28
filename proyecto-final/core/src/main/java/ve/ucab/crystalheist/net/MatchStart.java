@@ -3,6 +3,8 @@ package ve.ucab.crystalheist.net;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import ve.ucab.crystalheist.rules.Features;
+import ve.ucab.crystalheist.rules.Mutator;
 
 /**
  * Inicio de la partida: el servidor manda la cuadrícula completa del mapa
@@ -23,9 +25,16 @@ import java.util.Objects;
  * @param spawns celdas de aparición, por jugador (3)
  * @param zonas celdas de la Zona de Escape, por jugador (3 listas)
  * @param hostId id del anfitrión
+ * @param features interruptores M1-M9 con los que se juega la partida (F4
+ *            fase 5, contrato V6; el cliente los deriva del {@code
+ *            RoomUpdate} del lobby — el servidor decide)
+ * @param mutator mutador elegido en el lobby (F4 fase 5, contrato V6; el
+ *            cliente deriva de él las reglas de balance con {@code
+ *            MatchRules.of} para su capa de display)
  */
 public record MatchStart(long seed, MapStyle mapStyle, int cols, int rows, byte[] grid,
-                          Cell core, List<Cell> spawns, List<List<Cell>> zonas, int hostId)
+                         Cell core, List<Cell> spawns, List<List<Cell>> zonas, int hostId,
+                         Features features, Mutator mutator)
         implements Message {
 
     public MatchStart {
@@ -40,6 +49,12 @@ public record MatchStart(long seed, MapStyle mapStyle, int cols, int rows, byte[
         core = Objects.requireNonNull(core, "core");
         spawns = List.copyOf(spawns);
         zonas = zonas.stream().map(List::copyOf).toList();
+        if (features == null) {
+            throw new NullPointerException("features no puede ser null");
+        }
+        if (mutator == null) {
+            throw new NullPointerException("mutator no puede ser null");
+        }
     }
 
     /**
@@ -56,13 +71,14 @@ public record MatchStart(long seed, MapStyle mapStyle, int cols, int rows, byte[
         }
         return seed == o.seed && mapStyle == o.mapStyle && cols == o.cols && rows == o.rows
                 && Arrays.equals(grid, o.grid) && core.equals(o.core)
-                && spawns.equals(o.spawns) && zonas.equals(o.zonas) && hostId == o.hostId;
+                && spawns.equals(o.spawns) && zonas.equals(o.zonas) && hostId == o.hostId
+                && features.equals(o.features) && mutator == o.mutator;
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(seed, mapStyle, cols, rows,
-                Arrays.hashCode(grid), core, spawns, zonas, hostId);
+                Arrays.hashCode(grid), core, spawns, zonas, hostId, features, mutator);
     }
 
     @Override

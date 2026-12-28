@@ -360,6 +360,10 @@ public final class World {
      */
     private void die(Hero hero) {
         hero.beginDeath();
+        // S10 (F4 fase 5): la muerte se cuenta aquí, antes del respawn —
+        // el héroe puede morir varias veces y cada cuenta viaja en el
+        // MatchEnd (deathCount).
+        hero.addDeath();
         emitEvent(new HeroDied(hero.id()));
         creditKill(hero);
         Vec2 deathSpot = hero.position();
@@ -651,6 +655,11 @@ public final class World {
                 // dueño ya fue excluido arriba, así que la víctima es rival.
                 hero.takeDamage(GameConfig.TRAP_DAMAGE, trap.ownerHeroId());
                 emitEvent(new HeroDamaged(hero.id(), GameConfig.TRAP_DAMAGE));
+                // S10 (F4 fase 5): el golpe de la trampa cuenta para la
+                // pantalla final del dueño. Mismo criterio que el evento
+                // de arriba: se conta el golpe que alcanza, no la
+                // mitigación (escudo o invulnerabilidad).
+                creditDamage(trap.ownerHeroId(), GameConfig.TRAP_DAMAGE);
             }
         }
         for (Guard guard : guards) {
@@ -666,6 +675,23 @@ public final class World {
     /** @return las trampas activas (orden de colocación, solo lectura). */
     public List<Trap> traps() {
         return List.copyOf(traps);
+    }
+
+    /**
+     * Acredita daño infligido a un rival (F4 fase 5, S10): lo suma al
+     * héroe atacante para las stats del {@code MatchEnd}. Lo llama el
+     * proyectil que alcanza a una víctima y la trampa que explota cerca
+     * de un rival. El daño de guardias no pasa por aquí: no hay héroe
+     * atacante que lo acredite.
+     *
+     * @param attackerId id del héroe atacante (si no existe, no acredita)
+     * @param amount daño del golpe que alcanzó
+     */
+    public void creditDamage(int attackerId, int amount) {
+        Hero attacker = findHero(attackerId);
+        if (attacker != null) {
+            attacker.addDamageDealt(amount);
+        }
     }
 
     /**
@@ -840,15 +866,19 @@ public final class World {
      * Rompe todos los bloques destructibles dentro del rectángulo (los
      * convierte en piso y emite {@link BlockDestroyed}). Lo usa la
      * embestida del Tanque para atravesarlos al contacto (RF-06b).
+     *
+     * @param area rectángulo de barrido de la embestida
+     * @param breakerId id del Tanque que embiste (S10, F4 fase 5: los
+     *                  bloques rotos se le acreditan)
      */
-    public void breakDestructibleBlocksIn(Rect area) {
+    public void breakDestructibleBlocksIn(Rect area, int breakerId) {
         int minCol = (int) Math.floor(area.x());
         int maxCol = (int) Math.floor(area.x() + area.width());
         int minRow = (int) Math.floor(area.y());
         int maxRow = (int) Math.floor(area.y() + area.height());
         for (int row = minRow; row <= maxRow; row++) {
             for (int col = minCol; col <= maxCol; col++) {
-                destroyBlockAt(col, row);
+                destroyBlockAt(col, row, breakerId);
             }
         }
     }
@@ -862,14 +892,21 @@ public final class World {
      *
      * @param col columna de la casilla
      * @param row fila de la casilla
+     * @param breakerId id del héroe que rompió el bloque (S10, F4 fase 5:
+     *                  se le acredita en {@code blocksBroken}; un id que no
+     *                  exista —entorno, prueba— no acredita a nadie)
      * @return true si la casilla tenía un bloque y quedó rota
      */
-    public boolean destroyBlockAt(int col, int row) {
+    public boolean destroyBlockAt(int col, int row, int breakerId) {
         if (!map.inBounds(col, row) || !grid[row][col].isDestructible()) {
             return false;
         }
         grid[row][col] = FloorTile.INSTANCE;
         emitEvent(new BlockDestroyed(col, row));
+        Hero breaker = findHero(breakerId);
+        if (breaker != null) {
+            breaker.addBlockBroken();
+        }
         if (random.nextFloat() < GameConfig.BONUS_DROP_CHANCE) {
             dropBonusAt(col, row);
         }

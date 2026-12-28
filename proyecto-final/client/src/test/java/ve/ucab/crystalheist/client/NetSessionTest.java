@@ -34,6 +34,8 @@ import ve.ucab.crystalheist.net.RoomInfo;
 import ve.ucab.crystalheist.net.RoomState;
 import ve.ucab.crystalheist.net.RoomUpdate;
 import ve.ucab.crystalheist.net.RoomVisibility;
+import ve.ucab.crystalheist.rules.Features;
+import ve.ucab.crystalheist.rules.Mutator;
 import ve.ucab.crystalheist.net.Snapshot;
 import ve.ucab.crystalheist.net.QuickPlay;
 import ve.ucab.crystalheist.net.CreateRoom;
@@ -153,7 +155,7 @@ class NetSessionTest {
                 List.of(new RoomUpdate.RoomPlayer(id, nombre, id - 1,
                         HeroClass.SHOOTER, listo, true)),
                 MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 777L,
-                RoomVisibility.PUBLIC);
+                RoomVisibility.PUBLIC, Mutator.NONE, Features.DEFAULT);
     }
 
     @Test
@@ -172,7 +174,7 @@ class NetSessionTest {
     void helloAcceptedAsignaElLocalId() {
         FakeConnection canal = new FakeConnection();
         NetSession session = nueva(canal);
-        canal.enqueue(new HelloAccepted(2));
+        canal.enqueue(new HelloAccepted(2, false));
         await(() -> session.localId() == 2);
         assertEquals(2, session.localId());
         session.close();
@@ -203,7 +205,7 @@ class NetSessionTest {
                 List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0,
                         HeroClass.TANK, true, true)),
                 MapStyle.ABIERTO, GameMode.SUPERVIVENCIA, RoomState.COUNTDOWN, 888L,
-                RoomVisibility.PUBLIC));
+                RoomVisibility.PUBLIC, Mutator.NONE, Features.DEFAULT));
         await(() -> session.state() == NetSession.State.COUNTDOWN);
         assertEquals(NetSession.State.COUNTDOWN, session.state());
         session.close();
@@ -217,7 +219,7 @@ class NetSessionTest {
         canal.enqueue(salaAbierta(1, "Ana", true));
         MatchStart start = new MatchStart(12345L, MapStyle.LABERINTO, 4, 2,
                 new byte[] {0, 1, 2, 0, 0, 0, 1, 0},
-                new MatchStart.Cell(1, 0), List.of(), List.of(), 1);
+                new MatchStart.Cell(1, 0), List.of(), List.of(), 1, Features.DEFAULT, Mutator.NONE);
         await(() -> session.state() == NetSession.State.LOBBY);
         canal.enqueue(start);
         await(() -> session.state() == NetSession.State.MATCH);
@@ -293,7 +295,7 @@ class NetSessionTest {
         FakeConnection canal = new FakeConnection();
         NetSession session = nueva(canal);
         MatchEnd end = new MatchEnd(1, List.of(
-                new MatchEnd.PlayerResult(1, 0, 10)));
+                new MatchEnd.PlayerResult(1, 0, 10, 0, 0, 0)));
         canal.enqueue(end);
         await(() -> session.matchEnd() != null);
         assertEquals(1, session.matchEnd().winnerId());
@@ -308,7 +310,7 @@ class NetSessionTest {
         await(() -> session.state() == NetSession.State.LOBBY);
         canal.enqueue(new MatchStart(12345L, MapStyle.LABERINTO, 4, 2,
                 new byte[] {0, 1, 2, 0, 0, 0, 1, 0},
-                new MatchStart.Cell(1, 0), List.of(), List.of(), 1));
+                new MatchStart.Cell(1, 0), List.of(), List.of(), 1, Features.DEFAULT, Mutator.NONE));
         await(() -> session.state() == NetSession.State.MATCH);
         return session;
     }
@@ -322,8 +324,8 @@ class NetSessionTest {
         FakeConnection canal = new FakeConnection();
         NetSession session = sesionEnMatch(canal);
         canal.enqueue(new MatchEnd(1, List.of(
-                new MatchEnd.PlayerResult(1, 0, 10),
-                new MatchEnd.PlayerResult(2, 0, 4))));
+                new MatchEnd.PlayerResult(1, 0, 10, 0, 0, 0),
+                new MatchEnd.PlayerResult(2, 0, 4, 0, 0, 0))));
         await(() -> session.state() == NetSession.State.GAME_OVER);
         assertNotNull(session.matchEnd());
         // El servidor cierra el encuentro y reabre la sala: el update llega
@@ -333,7 +335,7 @@ class NetSessionTest {
                 List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0,
                         HeroClass.SHOOTER, false, true)),
                 MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 999L,
-                RoomVisibility.PUBLIC));
+                RoomVisibility.PUBLIC, Mutator.NONE, Features.DEFAULT));
         await(() -> {
             RoomUpdate u = session.latestRoomUpdate();
             return u != null && u.seed() == 999L;
@@ -387,7 +389,7 @@ class NetSessionTest {
     void cuandoElServidorCierraElCanalQuedaDesconectado() {
         FakeConnection canal = new FakeConnection();
         NetSession session = nueva(canal);
-        canal.enqueue(new HelloAccepted(1));
+        canal.enqueue(new HelloAccepted(1, false));
         await(() -> session.localId() == 1);
         canal.endOfStream();
         await(() -> session.state() == NetSession.State.DISCONNECTED);
@@ -399,7 +401,7 @@ class NetSessionTest {
     void unaExcepcionDeProtocoloDejaMensajePropio() {
         FakeConnection canal = new FakeConnection();
         NetSession session = nueva(canal);
-        canal.enqueue(new HelloAccepted(1));
+        canal.enqueue(new HelloAccepted(1, false));
         await(() -> session.localId() == 1);
         canal.failNextRead(new ProtocolException("framing inválido"));
         await(() -> session.state() == NetSession.State.DISCONNECTED);
@@ -420,7 +422,7 @@ class NetSessionTest {
         assertTrue(canal.written().stream().anyMatch(Leave.class::isInstance),
                 "se envía Leave al cerrar");
         assertEquals(NetSession.State.DISCONNECTED, session.state());
-        session.send(new HelloAccepted(1)); // no debe lanzar
+        session.send(new HelloAccepted(1, false)); // no debe lanzar
         assertTrue(session.isClosed());
     }
 
@@ -456,7 +458,7 @@ class NetSessionTest {
     void helloAcceptedLlevaAlMenuDeSalas() {
         FakeConnection canal = new FakeConnection();
         NetSession session = nueva(canal);
-        canal.enqueue(new HelloAccepted(2));
+        canal.enqueue(new HelloAccepted(2, false));
         await(() -> session.state() == NetSession.State.ROOM_MENU);
         assertEquals(NetSession.State.ROOM_MENU, session.state(),
                 "tras el HelloAccepted en multi-sala el cliente elige sala");
@@ -468,7 +470,7 @@ class NetSessionTest {
     void roomJoinedDesdeElMenuPasaALobby() {
         FakeConnection canal = new FakeConnection();
         NetSession session = nueva(canal);
-        canal.enqueue(new HelloAccepted(1));
+        canal.enqueue(new HelloAccepted(1, false));
         await(() -> session.state() == NetSession.State.ROOM_MENU);
         canal.enqueue(new RoomJoined("KQTR", 1, 0));
         await(() -> session.state() == NetSession.State.LOBBY);
@@ -511,7 +513,7 @@ class NetSessionTest {
                 List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0,
                         HeroClass.SHOOTER, false, true)),
                 MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 999L,
-                RoomVisibility.PUBLIC));
+                RoomVisibility.PUBLIC, Mutator.NONE, Features.DEFAULT));
         await(() -> {
             RoomUpdate u = session.latestRoomUpdate();
             return u != null && u.seed() == 999L;
@@ -537,7 +539,7 @@ class NetSessionTest {
     void lasPeticionesDeSalanEnvianSusMensajes() {
         FakeConnection canal = new FakeConnection();
         NetSession session = nueva(canal);
-        canal.enqueue(new HelloAccepted(1));
+        canal.enqueue(new HelloAccepted(1, false));
         await(() -> session.state() == NetSession.State.ROOM_MENU);
 
         session.requestQuickPlay();
@@ -560,7 +562,7 @@ class NetSessionTest {
     void roomListSeGuardaParaElMenu() {
         FakeConnection canal = new FakeConnection();
         NetSession session = nueva(canal);
-        canal.enqueue(new HelloAccepted(1));
+        canal.enqueue(new HelloAccepted(1, false));
         await(() -> session.state() == NetSession.State.ROOM_MENU);
         assertTrue(session.latestRoomList().isEmpty(), "sin pedir: lista vacía");
 

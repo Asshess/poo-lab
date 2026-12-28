@@ -20,6 +20,7 @@ import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.net.AbilityIntent;
 import ve.ucab.crystalheist.net.ChooseClass;
 import ve.ucab.crystalheist.net.ConfigureMatch;
+import ve.ucab.crystalheist.net.SetMatchOptions;
 import ve.ucab.crystalheist.net.CreateRoom;
 import ve.ucab.crystalheist.net.JoinRoom;
 import ve.ucab.crystalheist.net.Leave;
@@ -220,6 +221,10 @@ public final class RoomManager {
             target.submit(new RoomCommand.ReadyToggleMsg(id, ready.ready()));
         } else if (message instanceof ConfigureMatch configure) {
             target.submit(new RoomCommand.ConfigureMatchMsg(id, configure.mapStyle(), configure.mode()));
+        } else if (message instanceof SetMatchOptions options) {
+            // F4 fase 5 (V6, doc 16 §2): interruptores M1-M9 y mutador;
+            // la sala verifica que quien lo envía sea el anfitrión.
+            target.submit(new RoomCommand.SetMatchOptionsMsg(id, options.features(), options.mutator()));
         } else if (message instanceof MoveIntent move) {
             target.submit(new RoomCommand.MoveMsg(id, move.mask()));
         } else if (message instanceof ShootIntent shoot) {

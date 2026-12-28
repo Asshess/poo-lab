@@ -28,12 +28,21 @@ public record MatchEnd(int winnerId, List<PlayerResult> results) implements Mess
     }
 
     /**
-     * Resultado de un jugador al final de la partida.
+     * Resultado de un jugador al final de la partida. Desde el contrato V6
+     * (F4 fase 5) lleva las stats ampliadas de S10 (doc {@code 07} §2):
+     * muertes, bloques rotos y daño infligido a rivales, además de las
+     * bajas y los depósitos.
      *
      * @param playerId id del jugador
      * @param kills bajas contra rivales
      * @param crystals cristales depositados en su zona
+     * @param deaths muertes del jugador (veces que su héroe cayó)
+     * @param blocksBroken bloques destructibles que rompió (disparos y
+     *                     embestida del Tanque)
+     * @param damageDealt daño total infligido a otros jugadores (proyectiles
+     *                    y trampas; el daño de guardias no cuenta)
      */
-    public record PlayerResult(int playerId, int kills, int crystals) {
+    public record PlayerResult(int playerId, int kills, int crystals,
+                               int deaths, int blocksBroken, int damageDealt) {
     }
 }

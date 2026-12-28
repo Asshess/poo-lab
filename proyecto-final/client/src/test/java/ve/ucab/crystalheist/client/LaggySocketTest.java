@@ -103,12 +103,12 @@ class LaggySocketTest {
     @Test
     void sinPerdidaEntregaTodoEnOrdenYTerminaLimpio() throws Exception {
         EchoConnection eco = new EchoConnection();
-        eco.enqueue(new HelloAccepted(7));
+        eco.enqueue(new HelloAccepted(7, false));
         eco.enqueue(snapshot(1));
         eco.enqueue(snapshot(2));
         eco.close();
         try (LaggySocket canal = new LaggySocket(eco, 0, 0.0, new Random(1L))) {
-            assertEquals(new HelloAccepted(7), canal.read());
+            assertEquals(new HelloAccepted(7, false), canal.read());
             assertEquals(snapshot(1), canal.read());
             assertEquals(snapshot(2), canal.read());
             assertNull(canal.read(), "tras cerrar el canal real, EOF limpio");
@@ -126,12 +126,12 @@ class LaggySocketTest {
     void losSnapshotsSePierdenPeroLosMensajesDeControlPasan() throws Exception {
         EchoConnection eco = new EchoConnection();
         eco.enqueue(snapshot(1));
-        eco.enqueue(new HelloAccepted(3));
+        eco.enqueue(new HelloAccepted(3, false));
         eco.enqueue(snapshot(2));
         eco.enqueue(new Pong(9L));
         eco.close();
         try (LaggySocket canal = new LaggySocket(eco, 0, 1.0, new Random(1L))) {
-            assertEquals(new HelloAccepted(3), canal.read());
+            assertEquals(new HelloAccepted(3, false), canal.read());
             assertEquals(new Pong(9L), canal.read());
             assertNull(canal.read());
             assertEquals(2, canal.droppedSnapshots(), "los dos snapshots se descartaron");

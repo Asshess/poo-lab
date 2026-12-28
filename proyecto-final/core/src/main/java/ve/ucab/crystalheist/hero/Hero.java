@@ -57,6 +57,24 @@ public abstract class Hero extends Character {
      */
     private int killCount;
     /**
+     * Muertes del héroe (F4 fase 5, S10): las cuenta el {@link World} en
+     * {@code die}, antes del respawn. Viaja en las stats del {@code
+     * MatchEnd}.
+     */
+    private int deaths;
+    /**
+     * Bloques destructibles rotos por el héroe (F4 fase 5, S10): los
+     * acredita el {@link World} cuando un proyectil suyo o la embestida del
+     * Tanque rompen un bloque.
+     */
+    private int blocksBroken;
+    /**
+     * Daño total infligido a otros jugadores (F4 fase 5, S10): lo acredita
+     * el {@link World} cuando un proyectil o una trampa suya daña a un
+     * rival. El daño de guardias no cuenta.
+     */
+    private int damageDealt;
+    /**
      * Camuflaje activo (RF-20): un héroe camuflado no lo detectan los
      * guardias (05 §3) y su brillo vale cero. Lo pone y lo quita el bonus
      * CAMOUFLAGE vía {@code Camuflaje.apply/expire} (F3 fase 4); el reloj
@@ -195,6 +213,41 @@ public abstract class Hero extends Character {
     /** Suma una baja (lo llama el {@link World} al acreditar la muerte de un rival). */
     public void addKill() {
         this.killCount++;
+    }
+
+    /** @return muertes del héroe (stats del {@code MatchEnd}, S10). */
+    public int deathCount() {
+        return deaths;
+    }
+
+    /** Suma una muerte (lo llama el {@link World} en {@code die}). */
+    public void addDeath() {
+        this.deaths++;
+    }
+
+    /** @return bloques destructibles rotos por el héroe (S10). */
+    public int blocksBrokenCount() {
+        return blocksBroken;
+    }
+
+    /** Suma un bloque roto (lo llama el {@link World} al romperlo con autor identificado). */
+    public void addBlockBroken() {
+        this.blocksBroken++;
+    }
+
+    /** @return daño total infligido a otros jugadores (S10). */
+    public int damageDealtCount() {
+        return damageDealt;
+    }
+
+    /**
+     * Suma daño infligido a un rival (lo llama el {@link World} cuando un
+     * proyectil o una trampa del héroe daña a otro héroe).
+     *
+     * @param amount puntos de daño aplicados
+     */
+    public void addDamageDealt(int amount) {
+        this.damageDealt += amount;
     }
 
     /** @return true si el héroe murió y espera el respawn (fase 2, RF-17). */

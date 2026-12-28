@@ -112,7 +112,7 @@ class WorldBonusTest {
     void romperBloqueConSemillaFijaPuedeSoltarBonus() throws Exception {
         world = nuevoWorld(semillaParaDrop(true));
         world.drainEvents();
-        assertTrue(world.destroyBlockAt(7, 3), "la casilla (7,3) tenía un bloque");
+        assertTrue(world.destroyBlockAt(7, 3, 0), "la casilla (7,3) tenía un bloque");
         assertEquals(1, world.bonuses().size(), "con esta semilla el bloque suelta bonus");
         assertTrue(world.drainEvents().stream()
                 .anyMatch(e -> e instanceof BonusSpawned spawned
@@ -124,7 +124,7 @@ class WorldBonusTest {
     @Test
     void romperBloqueConSemillaFijaPuedeNoSoltarBonus() throws Exception {
         world = nuevoWorld(semillaParaDrop(false));
-        world.destroyBlockAt(7, 3);
+        world.destroyBlockAt(7, 3, 0);
         assertTrue(world.bonuses().isEmpty(),
                 "con esta semilla el bloque no suelta bonus (75 % de las veces)");
     }
@@ -133,7 +133,7 @@ class WorldBonusTest {
      *  cualquier casilla). */
     @Test
     void romperPisoNoSueltaBonus() {
-        assertFalse(world.destroyBlockAt(2, 2), "la casilla (2,2) es piso, no hay bloque");
+        assertFalse(world.destroyBlockAt(2, 2, 0), "la casilla (2,2) es piso, no hay bloque");
         assertTrue(world.bonuses().isEmpty());
     }
 

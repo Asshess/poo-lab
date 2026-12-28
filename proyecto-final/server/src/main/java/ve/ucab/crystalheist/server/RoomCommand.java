@@ -4,6 +4,8 @@ import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.model.Direction;
 import ve.ucab.crystalheist.net.GameMode;
 import ve.ucab.crystalheist.net.MapStyle;
+import ve.ucab.crystalheist.rules.Features;
+import ve.ucab.crystalheist.rules.Mutator;
 
 /**
  * Comandos de la sala (doc 04 §3, regla de hilos): los hilos de red no
@@ -33,6 +35,14 @@ public sealed interface RoomCommand {
 
     /** Opciones de la partida; solo el anfitrión (lo verifica la sala). */
     record ConfigureMatchMsg(int playerId, MapStyle mapStyle, GameMode mode) implements RoomCommand {
+    }
+
+    /**
+     * Opciones de F4: interruptores M1-M9 y mutador (V6, doc 16 §2); solo
+     * el anfitrión (lo verifica la sala). El estilo de mapa y el modo viajan
+     * en {@link ConfigureMatchMsg}.
+     */
+    record SetMatchOptionsMsg(int playerId, Features features, Mutator mutator) implements RoomCommand {
     }
 
     /** Intención de movimiento (bitmask de direcciones). */

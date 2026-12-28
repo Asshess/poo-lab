@@ -203,7 +203,10 @@ public final class ClientSession {
             close();
             return false;
         }
-        send(new HelloAccepted(id));
+        // F4 fase 5 (V6, doc 16 §2): el flag --dev viaja en el
+        // HelloAccepted para que el cliente sepa si mostrar el panel de
+        // interruptores al anfitrión en el lobby.
+        send(new HelloAccepted(id, config.devMode()));
         manager.helloAccepted(id, result.name());
         return true;
     }

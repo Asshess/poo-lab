@@ -65,7 +65,20 @@ public enum MessageType {
     REMATCH,
 
     /** Servidor → Cliente: respuesta a {@link MessageType#LIST_ROOMS}. */
-    ROOM_LIST;
+    ROOM_LIST,
+
+    // ---------------------------------------------------------------
+    // F4 (contrato V6): apéndice final. Los ordinales de los tipos de
+    // arriba no cambian nunca; añadir al final es lo único permitido.
+    // ---------------------------------------------------------------
+
+    /**
+     * Cliente → Servidor: opciones de la partida de F4 — interruptores
+     * M1-M9 y mutador—; solo el anfitrión (doc 16 §2, 15 §6). El estilo
+     * de mapa y el modo siguen viajando en {@link
+     * MessageType#CONFIGURE_MATCH}.
+     */
+    SET_MATCH_OPTIONS;
 
     /**
      * Devuelve el tipo que corresponde a un byte de red.

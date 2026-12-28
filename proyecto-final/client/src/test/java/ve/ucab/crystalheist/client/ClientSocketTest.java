@@ -78,9 +78,9 @@ class ClientSocketTest {
             client.write(new Ping(1234L));
             assertEquals(new Ping(1234L), MessageCodec.read(serverIn));
 
-            MessageCodec.write(new HelloAccepted(1), serverOut);
+            MessageCodec.write(new HelloAccepted(1, false), serverOut);
             serverOut.flush();
-            assertEquals(new HelloAccepted(1), client.read(),
+            assertEquals(new HelloAccepted(1, false), client.read(),
                     "lo que el servidor escribe, el cliente lo lee igual");
         }
     }

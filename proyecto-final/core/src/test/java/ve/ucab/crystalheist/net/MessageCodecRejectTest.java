@@ -141,6 +141,19 @@ class MessageCodecRejectTest {
                 "el mensaje debe indicar que el código es inválido: " + e.getMessage());
     }
 
+    // Caso que viola (F4 fase 5, V6): código de bonus fuera de 0..3 en un
+    // evento — mismo criterio de validación que el snapshot.
+
+    @Test
+    void bonusTypeFueraDeRangoEsProtocolException() {
+        byte[] wire = wire(GameEventMsg.bonusSpawned(ve.ucab.crystalheist.item.Bonus.CODE_HEALTH));
+        // El byte de bonusType es el último del payload del evento.
+        wire[wire.length - 1] = (byte) 9;
+        ProtocolException e = readExpectingFailure(wire);
+        assertTrue(e.getMessage().contains("bonus"),
+                "el mensaje debe nombrar el bonus inválido: " + e.getMessage());
+    }
+
     // Caso que cumple: un frame válido decodifica sin excepción.
 
     @Test

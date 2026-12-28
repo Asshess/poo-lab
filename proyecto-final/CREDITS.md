@@ -28,7 +28,17 @@ marcan como «propio».
 | `client/src/main/resources/sfx/crystal_pickup.wav` (recoger cristal) | propio (sintetizado por `SfxSynth`: barrido ascendente 880→1320 Hz, 120 ms; el pitch sube con los cristales cargados, S8) | propio | — |
 | `client/src/main/resources/sfx/crystal_drop.wav` (cristal derramado) | propio (sintetizado por `SfxSynth`: barrido descendente 900→300 Hz, 200 ms) | propio | — |
 | `client/src/main/resources/sfx/deposit.wav` (depósito en Zona de Escape) | propio (sintetizado por `SfxSynth`: golpe grave + campana ascendente 523→784 Hz, 240 ms) | propio | — |
-| `client/src/main/resources/sfx/bonus.wav` (bonus recogido) | propio (sintetizado por `SfxSynth`: arpegio brillante 784→1175 Hz, ~200 ms) | propio | — |
+| `client/src/main/resources/sfx/bonus.wav` (bonus recogido, genérico) | propio (sintetizado por `SfxSynth`: arpegio brillante 784→1175 Hz, ~200 ms) | propio | — |
+| `client/src/main/resources/sfx/bonus_health.wav` (bonus de vida, V6) | propio (sintetizado por `SfxSynth`: dos notas cálidas 523→784 Hz, 220 ms) | propio | — |
+| `client/src/main/resources/sfx/bonus_booster.wav` (bonus de propulsor, V6) | propio (sintetizado por `SfxSynth`: carrera ascendente 660→880→1100 Hz, ~150 ms) | propio | — |
+| `client/src/main/resources/sfx/bonus_supercharger.wav` (bonus de supercargador, V6) | propio (sintetizado por `SfxSynth`: golpe cuadrado 220→880 Hz + nota sostenida, 260 ms) | propio | — |
+| `client/src/main/resources/sfx/bonus_camouflage.wav` (bonus de camuflaje, V6) | propio (sintetizado por `SfxSynth`: descenso suave 880→440 Hz, 200 ms) | propio | — |
+| `client/src/main/resources/sfx/noise_ping.wav` (ruido emitido, M1 V6) | propio (sintetizado por `SfxSynth`: campana 1046 Hz con octava, 130 ms) | propio | — |
+| `client/src/main/resources/sfx/surge_alarm.wav` (aviso de sobrecarga, M2 V6) | propio (sintetizado por `SfxSynth`: sirena 800→1250→800 Hz, 700 ms) | propio | — |
+| `client/src/main/resources/sfx/surge_burst.wav` (ráfaga de sobrecarga, M2 V6) | propio (sintetizado por `SfxSynth`: arpegio ascendente 523→1047 Hz, 240 ms) | propio | — |
+| `client/src/main/resources/sfx/leader_ping.wav` (líder marcado, M4 V6) | propio (sintetizado por `SfxSynth`: dos pitidos 2093 Hz, 140 ms) | propio | — |
+| `client/src/main/resources/sfx/dash_whoosh.wav` (esquiva, M9 V6) | propio (sintetizado por `SfxSynth`: ruido con barrido 600→180 Hz, 180 ms) | propio | — |
+| `client/src/main/resources/sfx/awards.wav` (premios calculados, M8 V6) | propio (sintetizado por `SfxSynth`: arpegio ascendente de 5 notas, 400 ms) | propio | — |
 | `client/src/main/resources/sfx/guard_alert.wav` (guardia alerta) | propio (sintetizado por `SfxSynth`: dos pitidos agudos 1500 Hz, ~110 ms) | propio | — |
 | `client/src/main/resources/sfx/guard_chase.wav` (persecución de guardia, loop) | propio (sintetizado por `SfxSynth`: pulso grave 110 Hz a 4 Hz + ruido, 1.5 s, sin costura) | propio | — |
 | `client/src/main/resources/sfx/guard_lost.wav` (guardia pierde el objetivo) | propio (sintetizado por `SfxSynth`: dos notas descendentes 600→400 Hz, 200 ms) | propio | — |

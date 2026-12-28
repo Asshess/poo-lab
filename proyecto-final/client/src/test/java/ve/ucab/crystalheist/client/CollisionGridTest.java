@@ -37,7 +37,9 @@ class CollisionGridTest {
         // 4x2: fila 0 = piso, muro, bloque, muro artificial; fila 1 = piso, piso, muro, piso
         byte[] grid = {0, 1, 2, 3, 0, 0, 1, 0};
         MatchStart m = new MatchStart(12345L, MapStyle.LABERINTO, 4, 2, grid,
-                new MatchStart.Cell(1, 0), List.of(), List.of(), 1);
+                new MatchStart.Cell(1, 0), List.of(), List.of(), 1,
+                ve.ucab.crystalheist.rules.Features.DEFAULT,
+                ve.ucab.crystalheist.rules.Mutator.NONE);
         CollisionGrid c = CollisionGrid.fromMatchStart(m);
         assertEquals(4, c.cols());
         assertEquals(2, c.rows());

@@ -29,6 +29,7 @@ import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.event.WallPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
+import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.net.EventKind;
 import ve.ucab.crystalheist.net.GameEventMsg;
 
@@ -47,7 +48,10 @@ class SfxMapTest {
     @Test
     void todoEventoDeRedTieneCueSalvoElNacimientoDeBonus() {
         for (EventKind kind : EventKind.values()) {
-            GameEventMsg e = new GameEventMsg(kind, 1, 1, 5, null, 1, 1);
+            // Payload completo V6: bonusType 0 (válido), radius 3, seconds 2,
+            // source 1 — los eventos nuevos leen sus campos y la cue no
+            // puede depender de valores «no aplica».
+            GameEventMsg e = new GameEventMsg(kind, 1, 1, 5, null, 1, 1, 0, 3, 2, 1, null);
             SfxMap.SfxCue cue = SfxMap.eventCue(e, 3);
             if (kind == EventKind.BONUS_SPAWNED) {
                 assertNull(cue,
@@ -58,6 +62,20 @@ class SfxMapTest {
                         kind + " apunta a un nombre fuera del catálogo: " + cue.name());
             }
         }
+    }
+
+    /**
+     * F4 fase 5 (V6, decisión de F4 fase 1(c)): cada bonus suena con su
+     * variante; un código desconocido (o -1, «no aplica») cae al genérico.
+     */
+    @Test
+    void cadaBonusTieneSuVarianteDeSfx() {
+        assertEquals("bonus_health", SfxMap.bonusCue(Bonus.CODE_HEALTH).name());
+        assertEquals("bonus_booster", SfxMap.bonusCue(Bonus.CODE_BOOSTER).name());
+        assertEquals("bonus_supercharger", SfxMap.bonusCue(Bonus.CODE_SUPERCHARGER).name());
+        assertEquals("bonus_camouflage", SfxMap.bonusCue(Bonus.CODE_CAMOUFLAGE).name());
+        assertEquals("bonus", SfxMap.bonusCue(-1).name(), "«no aplica» cae al genérico");
+        assertEquals("bonus", SfxMap.bonusCue(99).name(), "código desconocido cae al genérico");
     }
 
     @Test
@@ -99,8 +117,8 @@ class SfxMapTest {
                 new Par(new TrapPlaced(1, 2, 3), GameEventMsg.trapPlaced(1, 2, 3)),
                 new Par(new TrapExploded(2, 3), GameEventMsg.trapExploded(2, 3)),
                 new Par(new WallPlaced(1, 2, 3), GameEventMsg.wallPlaced(1, 2, 3)),
-                new Par(new BonusSpawned(9, 1), GameEventMsg.bonusSpawned()),
-                new Par(new BonusPicked(1, 1), GameEventMsg.bonusPicked(1)),
+                new Par(new BonusSpawned(9, 1), GameEventMsg.bonusSpawned(1)),
+                new Par(new BonusPicked(1, 1), GameEventMsg.bonusPicked(1, 1)),
                 new Par(new CountdownStarted(1), GameEventMsg.countdownStarted(1)),
                 new Par(new CountdownCancelled(2), GameEventMsg.countdownCancelled(2)),
                 new Par(new SuddenDeathStarted(), GameEventMsg.suddenDeath()),
@@ -162,8 +180,10 @@ class SfxMapTest {
 
     @Test
     void elCatalogoEsElDocumentadoYTodosSusWavExisten() {
-        // 4 de F1 + 24 del catálogo F4 (doc 06 §6.2 + heartbeat de A11).
-        assertEquals(28, SfxMap.SFX_NAMES.size(),
+        // 4 de F1 + 24 del catálogo F4 (doc 06 §6.2 + heartbeat de A11)
+        // + 10 del contrato V6 (F4 fase 5: 4 variantes de bonus y 6 cues de
+        // eventos M1-M9).
+        assertEquals(38, SfxMap.SFX_NAMES.size(),
                 "el catálogo cambió: actualiza SfxGenerator y CREDITS.md");
         for (String name : SfxMap.SFX_NAMES) {
             assertNotNull(SfxMapTest.class.getResource("/sfx/" + name + ".wav"),

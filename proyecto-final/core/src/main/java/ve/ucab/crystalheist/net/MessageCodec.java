@@ -14,6 +14,8 @@ import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.model.Direction;
+import ve.ucab.crystalheist.rules.Features;
+import ve.ucab.crystalheist.rules.Mutator;
 
 /**
  * Codificación del protocolo binario (doc 04 §4): cada mensaje viaja como
@@ -98,7 +100,13 @@ public final class MessageCodec {
                 d.writeUTF(h.name());
                 d.writeUTF(h.serverPassword());
             }
-            case HelloAccepted h -> d.writeInt(h.yourId());
+            case HelloAccepted h -> {
+                d.writeInt(h.yourId());
+                // F4 fase 5 (V6): el servidor avisa si arrancó con --dev
+                // (doc 16 §2) para que el anfitrión vea el panel de
+                // interruptores en el lobby.
+                d.writeBoolean(h.devMode());
+            }
             case RoomJoined r -> {
                 d.writeUTF(r.code());
                 d.writeInt(r.hostId());
@@ -141,6 +149,11 @@ public final class MessageCodec {
                 // sin payload
             }
             case RoomList l -> writeRoomList(l, d);
+            // F4 fase 5 (V6, apéndice): opciones de la partida.
+            case SetMatchOptions s -> {
+                d.writeShort(s.features().mask());
+                d.writeByte(s.mutator().ordinal());
+            }
         }
         return bos.toByteArray();
     }
@@ -162,6 +175,9 @@ public final class MessageCodec {
         d.writeLong(m.seed());
         // F3 fase 7 (apéndice): visibilidad de la sala.
         d.writeByte(m.visibility().ordinal());
+        // F4 fase 5 (V6, apéndice): opciones elegidas en el lobby.
+        d.writeByte(m.mutator().ordinal());
+        d.writeShort(m.features().mask());
     }
 
     /** Escribe la lista de salas públicas (F3 fase 7): tamaño + cada fila. */
@@ -197,6 +213,9 @@ public final class MessageCodec {
             }
         }
         d.writeInt(m.hostId());
+        // F4 fase 5 (V6, apéndice): las opciones con las que se juega.
+        d.writeShort(m.features().mask());
+        d.writeByte(m.mutator().ordinal());
     }
 
     private static void writeCell(MatchStart.Cell c, DataOutputStream d) throws IOException {
@@ -311,13 +330,47 @@ public final class MessageCodec {
                 d.writeShort(e.row());
             }
             case BONUS_SPAWNED -> {
-                // sin payload: posición y tipo viajan en el Snapshot
+                // la posición viaja en el Snapshot; el tipo (V6) elige el
+                // efecto de aparición en el cliente
+                d.writeByte(e.bonusType());
             }
-            case BONUS_PICKED -> d.writeInt(e.heroId());
+            case BONUS_PICKED -> {
+                d.writeInt(e.heroId());
+                // V6: tipo del bonus para la variante de SFX (doc 16 §2).
+                d.writeByte(e.bonusType());
+            }
             case COUNTDOWN_STARTED -> d.writeInt(e.heroId());
             case COUNTDOWN_CANCELLED -> d.writeInt(e.heroId());
             case SUDDEN_DEATH -> {
                 // sin payload: estado global de la partida (F3 fase 6)
+            }
+            // F4 fase 5 (V6, doc 16 §6): eventos de las mecánicas M1-M9.
+            case NOISE_EMITTED -> {
+                d.writeInt(e.heroId());
+                d.writeShort(e.col());
+                d.writeShort(e.row());
+                d.writeShort(e.radius());
+                d.writeByte(e.source());
+            }
+            case SURGE_WARNING -> d.writeShort(e.seconds());
+            case SURGE_FIRED -> {
+                // sin payload: los cristales de la ráfaga viajan en el Snapshot
+            }
+            case LEADER_MARKED -> d.writeInt(e.heroId());
+            case LEADER_CLEARED -> {
+                // sin payload
+            }
+            case BARREL_EXPLODED -> {
+                d.writeShort(e.col());
+                d.writeShort(e.row());
+            }
+            case DASH_USED -> d.writeInt(e.heroId());
+            case AWARDS_COMPUTED -> {
+                d.writeByte(e.awards().size());
+                for (GameEventMsg.Award award : e.awards()) {
+                    d.writeInt(award.heroId());
+                    d.writeByte(award.titleCode());
+                }
             }
         }
     }
@@ -329,6 +382,10 @@ public final class MessageCodec {
             d.writeInt(r.playerId());
             d.writeInt(r.kills());
             d.writeInt(r.crystals());
+            // F4 fase 5 (V6, S10): stats ampliadas de la pantalla final.
+            d.writeInt(r.deaths());
+            d.writeInt(r.blocksBroken());
+            d.writeInt(r.damageDealt());
         }
     }
 
@@ -363,7 +420,7 @@ public final class MessageCodec {
                 case ABILITY_INTENT -> readAbilityIntent(d);
                 case PING -> new Ping(d.readLong());
                 case LEAVE -> new Leave();
-                case HELLO_ACCEPTED -> new HelloAccepted(d.readInt());
+                case HELLO_ACCEPTED -> new HelloAccepted(d.readInt(), d.readBoolean());
                 case ROOM_JOINED -> new RoomJoined(d.readUTF(), d.readInt(), d.readUnsignedByte());
                 case ROOM_UPDATE -> readRoomUpdate(d);
                 case MATCH_START -> readMatchStart(d);
@@ -381,6 +438,10 @@ public final class MessageCodec {
                 case LIST_ROOMS -> new ListRooms();
                 case REMATCH -> new Rematch();
                 case ROOM_LIST -> readRoomList(d);
+                // F4 fase 5 (V6, apéndice): opciones de la partida.
+                case SET_MATCH_OPTIONS -> new SetMatchOptions(
+                        Features.fromMask(d.readUnsignedShort()),
+                        enumAt(Mutator.class, d.readUnsignedByte(), "mutador"));
             };
         } catch (EOFException e) {
             throw new ProtocolException("payload truncado de " + type, e);
@@ -420,7 +481,11 @@ public final class MessageCodec {
         RoomState state = enumAt(RoomState.class, d.readUnsignedByte(), "estado de sala");
         long seed = d.readLong();
         RoomVisibility visibility = enumAt(RoomVisibility.class, d.readUnsignedByte(), "visibilidad");
-        return new RoomUpdate(code, players, mapStyle, mode, state, seed, visibility);
+        // F4 fase 5 (V6, apéndice): opciones elegidas en el lobby.
+        Mutator mutator = enumAt(Mutator.class, d.readUnsignedByte(), "mutador");
+        Features features = Features.fromMask(d.readUnsignedShort());
+        return new RoomUpdate(code, players, mapStyle, mode, state, seed, visibility,
+                mutator, features);
     }
 
     /** Lee la lista de salas públicas (F3 fase 7). */
@@ -464,7 +529,11 @@ public final class MessageCodec {
             zonas.add(zona);
         }
         int hostId = d.readInt();
-        return new MatchStart(seed, style, cols, rows, grid, core, spawns, zonas, hostId);
+        // F4 fase 5 (V6, apéndice): las opciones con las que se juega.
+        Features features = Features.fromMask(d.readUnsignedShort());
+        Mutator mutator = enumAt(Mutator.class, d.readUnsignedByte(), "mutador");
+        return new MatchStart(seed, style, cols, rows, grid, core, spawns, zonas, hostId,
+                features, mutator);
     }
 
     private static MatchStart.Cell readCell(DataInputStream d) throws IOException {
@@ -576,12 +645,43 @@ public final class MessageCodec {
                     d.readUnsignedShort(), d.readUnsignedShort());
             case TRAP_EXPLODED ->
                     GameEventMsg.trapExploded(d.readUnsignedShort(), d.readUnsignedShort());
-            case BONUS_SPAWNED -> GameEventMsg.bonusSpawned();
-            case BONUS_PICKED -> GameEventMsg.bonusPicked(d.readInt());
+            case BONUS_SPAWNED -> GameEventMsg.bonusSpawned(readBonusType(d));
+            case BONUS_PICKED -> GameEventMsg.bonusPicked(d.readInt(), readBonusType(d));
             case COUNTDOWN_STARTED -> GameEventMsg.countdownStarted(d.readInt());
             case COUNTDOWN_CANCELLED -> GameEventMsg.countdownCancelled(d.readInt());
             case SUDDEN_DEATH -> GameEventMsg.suddenDeath();
+            // F4 fase 5 (V6, doc 16 §6): eventos de las mecánicas M1-M9.
+            case NOISE_EMITTED -> GameEventMsg.noiseEmitted(d.readInt(),
+                    d.readUnsignedShort(), d.readUnsignedShort(),
+                    d.readShort(), d.readUnsignedByte());
+            case SURGE_WARNING -> GameEventMsg.surgeWarning(d.readShort());
+            case SURGE_FIRED -> GameEventMsg.surgeFired();
+            case LEADER_MARKED -> GameEventMsg.leaderMarked(d.readInt());
+            case LEADER_CLEARED -> GameEventMsg.leaderCleared();
+            case BARREL_EXPLODED -> GameEventMsg.barrelExploded(
+                    d.readUnsignedShort(), d.readUnsignedShort());
+            case DASH_USED -> GameEventMsg.dashUsed(d.readInt());
+            case AWARDS_COMPUTED -> {
+                int awardCount = d.readUnsignedByte();
+                List<GameEventMsg.Award> awards = new ArrayList<>(awardCount);
+                for (int i = 0; i < awardCount; i++) {
+                    awards.add(new GameEventMsg.Award(d.readInt(), d.readUnsignedByte()));
+                }
+                yield GameEventMsg.awardsComputed(awards);
+            }
         };
+    }
+
+    /**
+     * Lee el código de tipo de bonus de un evento V6, rechazando códigos
+     * fuera de {@code 0..CODE_CAMOUFLAGE} (mismo criterio que el snapshot).
+     */
+    private static int readBonusType(DataInputStream d) throws ProtocolException, IOException {
+        int typeCode = d.readUnsignedByte();
+        if (typeCode > Bonus.CODE_CAMOUFLAGE) {
+            throw new ProtocolException("código de bonus inválido: " + typeCode);
+        }
+        return typeCode;
     }
 
     private static MatchEnd readMatchEnd(DataInputStream d) throws IOException {
@@ -589,7 +689,8 @@ public final class MessageCodec {
         int count = d.readUnsignedByte();
         List<MatchEnd.PlayerResult> results = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            results.add(new MatchEnd.PlayerResult(d.readInt(), d.readInt(), d.readInt()));
+            results.add(new MatchEnd.PlayerResult(d.readInt(), d.readInt(), d.readInt(),
+                    d.readInt(), d.readInt(), d.readInt()));
         }
         return new MatchEnd(winnerId, results);
     }

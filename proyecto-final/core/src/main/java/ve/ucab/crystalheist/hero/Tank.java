@@ -38,7 +38,9 @@ public final class Tank extends Hero {
                 Vec2 target = position().plus(step);
                 float s = GameConfig.HERO_SIZE;
                 Rect probe = new Rect(target.x() - s / 2f, target.y() - s / 2f, s, s);
-                world.breakDestructibleBlocksIn(probe);
+                // S10 (F4 fase 5): los bloques que atraviesa la embestida
+                // se le acreditan al Tanque.
+                world.breakDestructibleBlocksIn(probe, id());
             }
         }
         super.update(dt, world);

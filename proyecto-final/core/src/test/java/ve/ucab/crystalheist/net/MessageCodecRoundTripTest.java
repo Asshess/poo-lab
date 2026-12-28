@@ -18,6 +18,8 @@ import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.map.WorldMap;
 import ve.ucab.crystalheist.model.Direction;
+import ve.ucab.crystalheist.rules.Features;
+import ve.ucab.crystalheist.rules.Mutator;
 
 /**
  * Test de ida y vuelta de cada mensaje del protocolo (doc 04 §9):
@@ -55,7 +57,10 @@ class MessageCodecRoundTripTest {
 
     @Test
     void helloAcceptedIdaYVuelta() throws Exception {
-        roundTrip(new HelloAccepted(3));
+        roundTrip(new HelloAccepted(3, false));
+        // F4 fase 5 (V6): el flag --dev viaja en el mensaje; ambos valores
+        // deben distinguirse en la ida y vuelta.
+        roundTrip(new HelloAccepted(3, true));
     }
 
     @Test
@@ -69,13 +74,18 @@ class MessageCodecRoundTripTest {
                 List.of(new RoomUpdate.RoomPlayer(1, "Ana", 0, HeroClass.TANK, true, true),
                         new RoomUpdate.RoomPlayer(2, "Luis", 1, null, false, false)),
                 MapStyle.LABERINTO, GameMode.EXTRACCION, RoomState.OPEN, 48213L,
-                RoomVisibility.PUBLIC);
+                RoomVisibility.PUBLIC, Mutator.NONE, Features.DEFAULT);
         roundTrip(original);
         // F3 fase 7: la visibilidad viaja al final del payload; con PRIVATE
         // el byte cambia y la ida y vuelta debe distinguirlo.
         roundTrip(new RoomUpdate("KQTR", List.of(),
                 MapStyle.CRUCES, GameMode.EXTRACCION, RoomState.IN_MATCH, 7L,
-                RoomVisibility.PRIVATE));
+                RoomVisibility.PRIVATE, Mutator.NONE, Features.NONE));
+        // F4 fase 5 (V6): mutador y features viajan tras la visibilidad, con
+        // valores distintivos para cazar cualquier desorden del codec.
+        roundTrip(new RoomUpdate("KQTR", List.of(),
+                MapStyle.ABIERTO, GameMode.SUPERVIVENCIA, RoomState.COUNTDOWN, 99L,
+                RoomVisibility.PUBLIC, Mutator.TURBO, Features.NONE));
     }
 
     // ------------------------------------------------------------------
@@ -146,8 +156,15 @@ class MessageCodecRoundTripTest {
                 List.of(List.of(new MatchStart.Cell(0, 0), new MatchStart.Cell(0, 1)),
                         List.of(),
                         List.of(new MatchStart.Cell(4, 2))),
-                1);
+                1, Features.DEFAULT, Mutator.TURBO);
         roundTrip(original);
+        // F4 fase 5 (V6): features y mutador viajan tras el hostId; con
+        // valores distintos del caso anterior, la ida y vuelta los conserva.
+        roundTrip(new MatchStart(1L, MapStyle.ABIERTO, 5, 3, grid,
+                new MatchStart.Cell(0, 0),
+                List.of(new MatchStart.Cell(0, 0), new MatchStart.Cell(1, 0), new MatchStart.Cell(2, 0)),
+                List.of(List.of(), List.of(), List.of()),
+                0, Features.NONE, Mutator.NONE));
     }
 
     /**
@@ -178,7 +195,7 @@ class MessageCodecRoundTripTest {
                                 new MatchStart.Cell(0, 10)),
                         List.of(new MatchStart.Cell(30, 8), new MatchStart.Cell(30, 9),
                                 new MatchStart.Cell(30, 10))),
-                1);
+                1, Features.DEFAULT, Mutator.NONE);
         MatchStart decoded = (MatchStart) roundTrip(original);
         assertArrayEquals(grid, decoded.grid(),
                 "la cuadrícula del MatchStart debe conservarse byte a byte");
@@ -252,20 +269,52 @@ class MessageCodecRoundTripTest {
         roundTrip(GameEventMsg.guardLostTarget(5));
         roundTrip(GameEventMsg.trapPlaced(3, 7, 8));
         roundTrip(GameEventMsg.trapExploded(7, 8));
-        // Fase 4: bonus (sin payload el nacimiento; el recogido lleva héroe).
-        roundTrip(GameEventMsg.bonusSpawned());
-        roundTrip(GameEventMsg.bonusPicked(4));
+        // Fase 4: bonus (nacimiento con tipo desde V6; el recogido lleva
+        // héroe y tipo para la variante de SFX).
+        roundTrip(GameEventMsg.bonusSpawned(Bonus.CODE_HEALTH));
+        roundTrip(GameEventMsg.bonusSpawned(Bonus.CODE_CAMOUFLAGE));
+        roundTrip(GameEventMsg.bonusPicked(4, Bonus.CODE_BOOSTER));
+        roundTrip(GameEventMsg.bonusPicked(2, Bonus.CODE_SUPERCHARGER));
         // Fase 5: cuenta regresiva final (lleva el héroe líder / ladrón).
         roundTrip(GameEventMsg.countdownStarted(1));
         roundTrip(GameEventMsg.countdownCancelled(3));
         // Fase 6: muerte súbita (sin payload, estado global).
         roundTrip(GameEventMsg.suddenDeath());
+        // F4 fase 5 (V6, doc 16 §6): los ocho eventos de las mecánicas
+        // M1-M9, cada uno con su payload completo.
+        roundTrip(GameEventMsg.noiseEmitted(2, 15, 8, 6, 1));
+        roundTrip(GameEventMsg.noiseEmitted(0, 3, 4, 12, 5));
+        roundTrip(GameEventMsg.surgeWarning(10));
+        roundTrip(GameEventMsg.surgeFired());
+        roundTrip(GameEventMsg.leaderMarked(2));
+        roundTrip(GameEventMsg.leaderCleared());
+        roundTrip(GameEventMsg.barrelExploded(9, 11));
+        roundTrip(GameEventMsg.dashUsed(3));
+        roundTrip(GameEventMsg.awardsComputed(List.of(
+                new GameEventMsg.Award(1, 0),
+                new GameEventMsg.Award(2, 3),
+                new GameEventMsg.Award(3, 5))));
+        roundTrip(GameEventMsg.awardsComputed(List.of()));
+    }
+
+    /**
+     * F4 fase 5 (V6): {@code SetMatchOptions} — el mensaje nuevo del
+     * apéndice ordinal 24 — sobrevive la ida y vuelta con una máscara de
+     * 9 bits y un mutador distintivos.
+     */
+    @Test
+    void setMatchOptionsIdaYVuelta() throws Exception {
+        roundTrip(new SetMatchOptions(Features.DEFAULT, Mutator.NONE));
+        roundTrip(new SetMatchOptions(Features.NONE, Mutator.TURBO));
+        roundTrip(new SetMatchOptions(Features.fromMask(0b1_0101_0101), Mutator.PLOMO));
     }
 
     @Test
     void matchEndIdaYVuelta() throws Exception {
+        // F4 fase 5 (V6, S10): PlayerResult lleva seis enteros distintos
+        // para cazar cualquier desorden del codec.
         roundTrip(new MatchEnd(MatchEnd.NO_WINNER,
-                List.of(new MatchEnd.PlayerResult(1, 2, 10))));
+                List.of(new MatchEnd.PlayerResult(1, 2, 10, 3, 7, 145))));
         roundTrip(new MatchEnd(0, List.of()));
     }
 

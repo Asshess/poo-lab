@@ -34,6 +34,8 @@ class GameLoopTest {
 
     private static MatchSession session(World world) {
         return new MatchSession(world, 12345L, MapStyle.LABERINTO,
+                ve.ucab.crystalheist.rules.Features.DEFAULT,
+                ve.ucab.crystalheist.rules.Mutator.NONE,
                 List.of(new MatchSession.MatchPlayer(1, "j1", HeroClass.SHOOTER, 0)),
                 message -> { }, 900);
     }
@@ -71,6 +73,8 @@ class GameLoopTest {
     void losTicksCorrenA30HzYSnapshotsA20Hz() {
         AtomicInteger snapshots = new AtomicInteger();
         MatchSession contadora = new MatchSession(worldConHeroes(1), 12345L, MapStyle.LABERINTO,
+                ve.ucab.crystalheist.rules.Features.DEFAULT,
+                ve.ucab.crystalheist.rules.Mutator.NONE,
                 List.of(), message -> {
                     if (message instanceof ve.ucab.crystalheist.net.Snapshot) {
                         snapshots.incrementAndGet();

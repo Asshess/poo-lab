@@ -23,6 +23,7 @@ import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.event.WallPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
+import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.net.GameEventMsg;
 
 /**
@@ -38,10 +39,12 @@ import ve.ucab.crystalheist.net.GameEventMsg;
  * eventos de red ({@link GameEventMsg}) y {@link #domainCue} para eventos
  * de dominio ({@link GameEvent}, modo solo).</p>
  *
- * <p>Los bonus suenan genéricos ({@code bonus}): el evento de red aún no
- * viaja con el tipo (llega con el protocolo V6, F4 fase 5); el nacimiento
- * es silencioso por diseño (lo marca el snapshot en el mapa y sonaría
- * spam).</p>
+ * <p>Desde el contrato V6 (F4 fase 5) los bonus suenan con su variante
+ * ({@link #bonusCue}): el evento de red viaja con el tipo y cada bonus
+ * tiene su carácter. El nacimiento sigue siendo silencioso por diseño (lo
+ * marca el snapshot en el mapa y sonaría spam). Los ocho eventos de las
+ * mecánicas M1-M9 (doc 16 §6) también tienen cue desde V6, aunque cada
+ * mecánica se active en su fase de F4.</p>
  */
 public final class SfxMap {
 
@@ -107,7 +110,12 @@ public final class SfxMap {
             "pierce_shot", "trap_place", "trap_explode",
             "crystal_spawn", "crystal_pickup", "crystal_drop", "deposit",
             "bonus", "guard_alert", "guard_lost", "guard_chase",
-            "core_hum", "final_alarm");
+            "core_hum", "final_alarm",
+            // F4 fase 5 (V6): variantes de bonus y eventos M1-M9.
+            "bonus_health", "bonus_booster", "bonus_supercharger",
+            "bonus_camouflage",
+            "noise_ping", "surge_alarm", "surge_burst", "leader_ping",
+            "dash_whoosh", "awards");
 
     private SfxMap() {
     }
@@ -144,11 +152,45 @@ public final class SfxMap {
             // El nacimiento de bonus lo marca el snapshot en el mapa: el
             // sonido sería spam (decisión de F3 fase 4, mantuida).
             case BONUS_SPAWNED -> null;
-            // Genérico hasta que el evento viaje con el tipo (V6, fase 5).
-            case BONUS_PICKED -> SfxCue.of("bonus");
+            // V6: el evento viaja con el tipo — variante por bonus.
+            case BONUS_PICKED -> bonusCue(e.bonusType());
             case COUNTDOWN_STARTED -> SfxCue.of("final_alarm");
             case COUNTDOWN_CANCELLED -> new SfxCue("guard_lost", 1.1f, 0.7f);
             case SUDDEN_DEATH -> new SfxCue("final_alarm", 0.9f, 1f);
+            // F4 fase 5 (V6, doc 16 §6): eventos de las mecánicas M1-M9.
+            // Cada mecánica se activa en su fase; el cue vive desde ya para
+            // que el mapeo sea completo (test de cobertura).
+            case NOISE_EMITTED -> new SfxCue("noise_ping", 1f, 0.6f);
+            case SURGE_WARNING -> SfxCue.of("surge_alarm");
+            case SURGE_FIRED -> SfxCue.of("surge_burst");
+            case LEADER_MARKED -> SfxCue.of("leader_ping");
+            // El marca se levanta: el mismo ping, más grave y suave.
+            case LEADER_CLEARED -> new SfxCue("leader_ping", 0.75f, 0.7f);
+            // El barril es mayor que la trampa: misma explosión, más grave.
+            case BARREL_EXPLODED -> new SfxCue("trap_explode", 0.85f, 1f);
+            case DASH_USED -> SfxCue.of("dash_whoosh");
+            case AWARDS_COMPUTED -> SfxCue.of("awards");
+        };
+    }
+
+    /**
+     * Variante de SFX por tipo de bonus (V6, decisión de F4 fase 1(c)): el
+     * evento de red llega con el tipo y cada bonus suena con su carácter —
+     * vida cálida, propulsor veloz, supercargador contundente, camuflaje
+     * esquivo. Un código desconocido (o -1, «no aplica») cae al bonus
+     * genérico.
+     *
+     * @param bonusType código de tipo ({@link Bonus#CODE_HEALTH}..{@link
+     *                  Bonus#CODE_CAMOUFLAGE}, o -1)
+     * @return la cue del tipo
+     */
+    public static SfxCue bonusCue(int bonusType) {
+        return switch (bonusType) {
+            case Bonus.CODE_HEALTH -> SfxCue.of("bonus_health");
+            case Bonus.CODE_BOOSTER -> SfxCue.of("bonus_booster");
+            case Bonus.CODE_SUPERCHARGER -> SfxCue.of("bonus_supercharger");
+            case Bonus.CODE_CAMOUFLAGE -> SfxCue.of("bonus_camouflage");
+            default -> SfxCue.of("bonus");
         };
     }
 
@@ -183,7 +225,8 @@ public final class SfxMap {
             case TrapExploded t -> SfxCue.of("trap_explode");
             case WallPlaced w -> new SfxCue("ability", 1f, 0.9f);
             case BonusSpawned b -> null;
-            case BonusPicked b -> SfxCue.of("bonus");
+            // V6: misma variante por tipo que en el mapeo de red (espejo).
+            case BonusPicked b -> bonusCue(b.bonusType());
             case CountdownStarted c -> SfxCue.of("final_alarm");
             case CountdownCancelled c -> new SfxCue("guard_lost", 1.1f, 0.7f);
             case SuddenDeathStarted s -> new SfxCue("final_alarm", 0.9f, 1f);

@@ -46,6 +46,11 @@ import ve.ucab.crystalheist.rules.GameConfig;
  *            cada comando de sala; una sala con partida en curso nunca se cierra
  *            por esta vía y la sala vacía ya cierra a los
  *            {@link #emptyRoomCloseMillis} (10 s) — este plazo no la pisa
+ * @param devMode modo desarrollo (F4 fase 5, doc 16 §2): el servidor
+ *            arrancó con {@code --dev} y lo anuncia en el {@code
+ *            HelloAccepted}, así el anfitrión ve el panel de interruptores
+ *            M1-M9 en el lobby. Sin él los jugadores solo ven mutador y
+ *            estilo de mapa
  */
 public record ServerConfig(
         int port,
@@ -61,7 +66,8 @@ public record ServerConfig(
         long countdownMillis,
         int maxRooms,
         long roomCreateCooldownMillis,
-        long inactiveRoomCloseMillis) {
+        long inactiveRoomCloseMillis,
+        boolean devMode) {
 
     /** Milisegundos por tick del game loop (30 Hz de {@link GameConfig}). */
     public static final double TICK_MILLIS = 1000.0 / GameConfig.TICK_RATE;
@@ -122,7 +128,28 @@ public record ServerConfig(
                 3_000,                 // cuenta regresiva 3-2-1 (decisión 9)
                 4,                     // salas simultáneas (doc 15 §3, F3 fase 7)
                 5_000,                 // 1 creación de sala cada 5 s por conexión (15 §7)
-                600_000);              // sala OPEN sin actividad: se cierra a los 10 min (15 §3)
+                600_000,               // sala OPEN sin actividad: se cierra a los 10 min (15 §3)
+                false);                // sin --dev: lobby sin panel de interruptores (16 §2)
+    }
+
+    /**
+     * Copia de esta configuración con el modo desarrollo encendido o
+     * apagado (F4 fase 5): {@code ServerMain} la usa con {@code --dev}
+     * para que el {@code HelloAccepted} anuncie el panel de interruptores
+     * del lobby (doc 16 §2).
+     *
+     * @param dev {@code true} para activar el modo desarrollo
+     * @return una copia idéntica salvo {@code devMode}
+     */
+    public ServerConfig withDevMode(boolean dev) {
+        return new ServerConfig(port(), password(),
+                maxTotalConnections(), maxConnectionsPerIp(),
+                maxMessagesPerSecond(), helloTimeoutMillis(),
+                idleTimeoutMillis(), emptyRoomCloseMillis(),
+                snapshotOutboxCapacity(), dormantTicks(),
+                countdownMillis(), maxRooms(),
+                roomCreateCooldownMillis(), inactiveRoomCloseMillis(),
+                dev);
     }
 
     /**
@@ -144,6 +171,7 @@ public record ServerConfig(
                 base.countdownMillis(),
                 1,                     // una sola sala (doc 15 §5)
                 base.roomCreateCooldownMillis(),
-                base.inactiveRoomCloseMillis());
+                base.inactiveRoomCloseMillis(),
+                base.devMode());
     }
 }

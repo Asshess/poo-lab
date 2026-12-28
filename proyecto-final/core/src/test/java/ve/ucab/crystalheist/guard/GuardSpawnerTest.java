@@ -117,7 +117,7 @@ class GuardSpawnerTest {
         for (int row = 0; row < map.height(); row++) {
             for (int col = 0; col < map.width(); col++) {
                 if (map.tileAt(col, row) instanceof DestructibleBlock
-                        && world.destroyBlockAt(col, row)) {
+                        && world.destroyBlockAt(col, row, 0)) {
                     rotos++;
                 }
             }

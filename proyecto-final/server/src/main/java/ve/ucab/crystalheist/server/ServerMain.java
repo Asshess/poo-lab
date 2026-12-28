@@ -10,7 +10,7 @@ import ve.ucab.crystalheist.util.SystemClock;
  * Punto de entrada del servidor headless (doc 10 §4):
  *
  * <pre>
- * java -jar server/target/server.jar [--port 5555] [--password CLAVE]
+ * java -jar server/target/server.jar [--port 5555] [--password CLAVE] [--dev]
  * </pre>
  *
  * <p>Arranca el {@link GameServer} con la configuración estándar del
@@ -37,16 +37,25 @@ public final class ServerMain {
 
         int port = 5555;
         String password = "";
-        for (int i = 0; i < args.length - 1; i++) {
-            if ("--port".equals(args[i])) {
+        // F4 fase 5 (doc 16 §2): --dev es una bandera suelta (sin valor);
+        // --port y --password siguen pidiendo argumento.
+        boolean dev = false;
+        for (int i = 0; i < args.length; i++) {
+            if ("--dev".equals(args[i])) {
+                dev = true;
+            } else if (i < args.length - 1 && "--port".equals(args[i])) {
                 port = Integer.parseInt(args[++i]);
-            } else if ("--password".equals(args[i])) {
+            } else if (i < args.length - 1 && "--password".equals(args[i])) {
                 password = args[++i];
             }
         }
 
-        GameServer server = new GameServer(ServerConfig.defaultConfig(port, password),
-                new SystemClock());
+        ServerConfig config = ServerConfig.defaultConfig(port, password);
+        if (dev) {
+            config = config.withDevMode(true);
+            LOG.info("Modo desarrollo (--dev): el lobby mostrará el panel de interruptores");
+        }
+        GameServer server = new GameServer(config, new SystemClock());
         Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "apagado"));
         server.start();
 

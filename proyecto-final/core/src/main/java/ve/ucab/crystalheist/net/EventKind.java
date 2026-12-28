@@ -60,7 +60,62 @@ public enum EventKind {
      *  activa. Sin payload (estado global; la duración la conoce
      *  {@code GameConfig} en los dos extremos); el cliente muestra el banner
      *  con reloj local, solo display. */
-    SUDDEN_DEATH;
+    SUDDEN_DEATH,
+
+    // ---------------------------------------------------------------
+    // F4 (contrato V6, doc 16 §6): eventos de las mecánicas M1-M9. Se
+    // declaran todos juntos con el bump de versión; cada uno lo emite el
+    // servidor desde la fase de F4 que implementa su mecánica.
+    // ---------------------------------------------------------------
+
+    /**
+     * Un ruido sonó en el mapa (M1, doc 16 §6): {@code heroId} es quien lo
+     * produjo (0 si es del entorno, p. ej. un bloque), {@code col}/{@code
+     * row} el punto y {@code radius} el radio en casillas; {@code source}
+     * codifica la fuente (1 disparo primario, 2 perforante, 3 embestida, 4
+     * trampa, 5 bloque; 0 en el resto). El cliente dibuja ondas concéntricas
+     * tenues. Lo emite la fase 6 de F4.
+     */
+    NOISE_EMITTED,
+    /**
+     * Aviso de sobrecarga inminente del Núcleo (M2, doc 16 §6):
+     * {@code seconds} son los segundos restantes del aviso. El cliente
+     * muestra el banner y la luz roja pulsante. Lo emite la fase 6 de F4.
+     */
+    SURGE_WARNING,
+    /**
+     * El Núcleo se sobrecargó (M2, doc 16 §6): ráfaga de cristales y
+     * guardias en búsqueda hacia el centro. Sin payload (los cristales
+     * viajan en el {@code Snapshot}). Lo emite la fase 6 de F4.
+     */
+    SURGE_FIRED,
+    /**
+     * Un héroe quedó marcado como líder (M4, doc 16 §6): {@code heroId} es
+     * el marcado; el cliente le dibuja la flecha/marca. Lo emite la fase 7
+     * de F4.
+     */
+    LEADER_MARKED,
+    /**
+     * El marca de líder se levantó (M4, doc 16 §6): el cliente lo limpia.
+     * Sin payload. Lo emite la fase 7 de F4.
+     */
+    LEADER_CLEARED,
+    /**
+     * Un barril explosivo detonó (M6, doc 16 §6): {@code col}/{@code row}
+     * la casilla. Lo emite la fase 9 de F4.
+     */
+    BARREL_EXPLODED,
+    /**
+     * Un héroe usó la esquiva (M9, doc 16 §6): {@code heroId} quien
+     * esquiva. Lo emite la fase 8 de F4.
+     */
+    DASH_USED,
+    /**
+     * El servidor calculó los premios de la partida (M8, doc 16 §6):
+     * {@code awards} lleva un {@link GameEventMsg.Award} por jugador. El
+     * cliente muestra la pantalla de premios. Lo emite la fase 8 de F4.
+     */
+    AWARDS_COMPUTED;
 
     /**
      * Devuelve el tipo que corresponde a un byte de red.

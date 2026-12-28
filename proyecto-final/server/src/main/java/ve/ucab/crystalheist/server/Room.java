@@ -21,6 +21,9 @@ import ve.ucab.crystalheist.net.RoomJoined;
 import ve.ucab.crystalheist.net.RoomState;
 import ve.ucab.crystalheist.net.RoomUpdate;
 import ve.ucab.crystalheist.net.RoomVisibility;
+import ve.ucab.crystalheist.rules.Features;
+import ve.ucab.crystalheist.rules.MatchRules;
+import ve.ucab.crystalheist.rules.Mutator;
 import ve.ucab.crystalheist.util.Clock;
 
 /**
@@ -87,6 +90,15 @@ public final class Room {
     /** volatile: el manager lo lee (red) para la lista de públicas (F3 fase 7). */
     private volatile MapStyle mapStyle = MapStyle.LABERINTO;
     private GameMode mode = GameMode.EXTRACCION;
+    /**
+     * Opciones de F4 (V6, doc 16 §2): interruptores M1-M9 y mutador que el
+     * anfitrión elige en el lobby ({@code SetMatchOptions}); solo los toca
+     * el hilo de la sala, como {@code mode}. Arrancan con {@link
+     * Features#DEFAULT} (propuesta de la compuerta arcade) y mutador
+     * {@link Mutator#NONE}; se conservan entre revanchas.
+     */
+    private Features features = Features.DEFAULT;
+    private Mutator mutator = Mutator.NONE;
     private long seed;
     private volatile RoomState state = RoomState.OPEN;
     /** F3 fase 7: puestos ocupados (lo lee el manager para quickPlay/list). */
@@ -364,6 +376,8 @@ public final class Room {
             handleReady(ready);
         } else if (command instanceof RoomCommand.ConfigureMatchMsg configure) {
             handleConfigure(configure);
+        } else if (command instanceof RoomCommand.SetMatchOptionsMsg options) {
+            handleSetMatchOptions(options);
         } else if (command instanceof RoomCommand.MoveMsg move) {
             if (state == RoomState.IN_MATCH) {
                 session.applyMove(move.playerId(), move.mask());
@@ -492,6 +506,27 @@ public final class Room {
         broadcastUpdate();
     }
 
+    /**
+     * Opciones de F4 (V6, doc 16 §2): interruptores M1-M9 y mutador; solo
+     * el anfitrión y solo en lobby abierto. Con el flag {@code mutators}
+     * apagado la partida se juega con {@link Mutator#NONE} —la sala lo
+     * normaliza aquí y el {@code RoomUpdate} difundido refleja el valor
+     * real, así el lobby nunca miente.
+     */
+    private void handleSetMatchOptions(RoomCommand.SetMatchOptionsMsg options) {
+        if (state == RoomState.IN_MATCH) {
+            manager.sendTo(options.playerId(), new ErrorMsg(ErrorCode.SALA_EN_PARTIDA));
+            return;
+        }
+        if (hostId() != options.playerId()) {
+            manager.sendTo(options.playerId(), new ErrorMsg(ErrorCode.NO_ERES_ANFITRION));
+            return;
+        }
+        features = options.features();
+        mutator = features.mutators() ? options.mutator() : Mutator.NONE;
+        broadcastUpdate();
+    }
+
     private void removeSeat(int playerId) {
         boolean wasWaiter = waiters.remove(Integer.valueOf(playerId));
         boolean wasSeat = seats.removeIf(s -> s.playerId == playerId);
@@ -521,7 +556,11 @@ public final class Room {
                     + ", estilo " + mapStyle + ")");
         }
         WorldMap map = generated.map();
-        World world = new World(map, new Random(seed));
+        // F4 fase 5a (doc 16 §M3): el mutador elegido en el lobby deriva
+        // las reglas de balance que consume el mundo (Strategy). Con
+        // Mutator.NONE los valores son idénticos a GameConfig.
+        MatchRules rules = MatchRules.of(mutator);
+        World world = new World(map, new Random(seed), rules);
         List<MatchSession.MatchPlayer> players = new ArrayList<>(seats.size());
         for (int i = 0; i < seats.size(); i++) {
             Seat seat = seats.get(i);
@@ -530,13 +569,13 @@ public final class Room {
             // el índice de jugador (i+1) casa con el spawn y la zona que
             // MatchStart manda para ese puesto (respawn y depósito, fase 2)
             world.addHero(HeroFactory.create(seat.playerId, seat.name, heroClass,
-                    map.spawnCenter(i + 1)), i + 1);
+                    map.spawnCenter(i + 1), rules), i + 1);
         }
         // RF-07…09: las partidas con sala spawnean los guardias del mapa
         // (casillas 'G'); el modo solo, que corre en el cliente
         // (LocalSession), no spawna guardias.
         world.spawnInitialGuards();
-        session = new MatchSession(world, seed, mapStyle, players,
+        session = new MatchSession(world, seed, mapStyle, features, mutator, players,
                 message -> {
                     for (Seat seat : seats) {
                         manager.sendTo(seat.playerId, message);
@@ -549,7 +588,8 @@ public final class Room {
         }
         state = RoomState.IN_MATCH;
         LOG.info(() -> "sala " + code + ": partida empezó con " + seats.size()
-                + " jugadores (semilla " + seed + ", estilo " + mapStyle + ")");
+                + " jugadores (semilla " + seed + ", estilo " + mapStyle
+                + ", mutador " + mutator + ")");
     }
 
     private void endMatch() {
@@ -635,7 +675,8 @@ public final class Room {
             players.add(new RoomUpdate.RoomPlayer(seat.playerId, seat.name, i,
                     seat.heroClass, seat.ready, seat.playerId == host));
         }
-        Message update = new RoomUpdate(code, players, mapStyle, mode, state, seed, visibility);
+        Message update = new RoomUpdate(code, players, mapStyle, mode, state, seed,
+                visibility, mutator, features);
         for (Seat seat : seats) {
             manager.sendTo(seat.playerId, update);
         }

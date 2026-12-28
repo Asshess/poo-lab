@@ -2,6 +2,8 @@ package ve.ucab.crystalheist.net;
 
 import java.util.List;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.rules.Features;
+import ve.ucab.crystalheist.rules.Mutator;
 
 /**
  * Estado completo del lobby (doc 15 §6): el servidor lo envía a todos los
@@ -17,10 +19,16 @@ import ve.ucab.crystalheist.hero.HeroClass;
  *             llevará el {@code MatchStart}; fase 4)
  * @param visibility pública o privada (F3 fase 7; el lobby la muestra y la
  *            lista de públicas solo incluye las {@link RoomVisibility#PUBLIC})
+ * @param mutator mutador elegido por el anfitrión (F4 fase 5, V6; el lobby
+ *            lo muestra — doc 16 §2)
+ * @param features interruptores M1-M9 de la partida (F4 fase 5, V6; con el
+ *            servidor en {@code --dev} el anfitrión los ve y cambia en el
+ *            panel del lobby)
  */
 public record RoomUpdate(String code, List<RoomPlayer> players, MapStyle mapStyle,
                          GameMode mode, RoomState state, long seed,
-                         RoomVisibility visibility) implements Message {
+                         RoomVisibility visibility, Mutator mutator,
+                         Features features) implements Message {
 
     public RoomUpdate {
         if (code == null) {
@@ -28,6 +36,12 @@ public record RoomUpdate(String code, List<RoomPlayer> players, MapStyle mapStyl
         }
         if (visibility == null) {
             throw new NullPointerException("visibility no puede ser null");
+        }
+        if (mutator == null) {
+            throw new NullPointerException("mutator no puede ser null");
+        }
+        if (features == null) {
+            throw new NullPointerException("features no puede ser null");
         }
         players = List.copyOf(players);
     }

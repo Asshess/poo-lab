@@ -24,9 +24,15 @@ public final class Protocol {
      * (los cristales y el inventario viajan en el snapshot); 5 en la fase 7 de
      * F3 al añadir los mensajes de salas múltiples ({@code QuickPlay},
      * {@code CreateRoom}, {@code JoinRoom}, {@code ListRooms}, {@code RoomList}
-     * y {@code Rematch}) y {@code visibility} a {@code RoomUpdate}.
+     * y {@code Rematch}) y {@code visibility} a {@code RoomUpdate}; 6 en la
+     * fase 5 de F4 (contrato V6 completo, doc {@code 16} §2 y §6): los ocho
+     * eventos de las mecánicas M1-M9, {@code SetMatchOptions}, {@code
+     * devMode} en {@code HelloAccepted}, las opciones (mutador e
+     * interruptores) en {@code RoomUpdate} y {@code MatchStart}, el tipo de
+     * bonus en {@code BONUS_PICKED}/{@code BONUS_SPAWNED} y las stats
+     * ampliadas (muertes, bloques rotos, daño) del {@code MatchEnd}.
      */
-    public static final int VERSION = 5;
+    public static final int VERSION = 6;
 
     /** Límite de tamaño por mensaje (64 KB, doc 04 §4). */
     public static final int MAX_MESSAGE_BYTES = 64 * 1024;

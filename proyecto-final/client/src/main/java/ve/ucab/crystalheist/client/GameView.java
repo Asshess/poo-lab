@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import ve.ucab.crystalheist.combat.Trap;
 import ve.ucab.crystalheist.event.BlockDestroyed;
 import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.GameEvent;
@@ -493,6 +494,20 @@ public final class GameView implements ApplicationListener {
             batch.setColor(bonusColor(bonus.typeCode()));
             batch.draw(whiteSprite, bx - bonusSize / 2f, by - bonusSize / 2f,
                     bonusSize, bonusSize);
+        }
+        // trampas activas (F3 fase 3, RF-14): en el modo solo no había
+        // referencia de red que leer, se dibujan del mundo (F4 fase 5: el
+        // modo solo las veía aparecer y explotar sin marca).
+        float trapSize = tile * 0.34f;
+        for (Trap trap : session.world().traps()) {
+            float tx = (trap.col() + 0.5f) * tile - camX;
+            float ty = worldH - (trap.row() + 0.5f) * tile - camY;
+            batch.setColor(Palette.BLACK);
+            batch.draw(whiteSprite, tx - trapSize / 2f - 2f, ty - trapSize / 2f - 2f,
+                    trapSize + 4f, trapSize + 4f);
+            batch.setColor(Palette.TRAP);
+            batch.draw(whiteSprite, tx - trapSize / 2f, ty - trapSize / 2f,
+                    trapSize, trapSize);
         }
         // halo de brillo del botín (RF-13): crece con los cristales cargados.
         // Con camuflaje (RF-20) no hay halo: el héroe queda oculto.

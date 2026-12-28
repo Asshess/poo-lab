@@ -41,7 +41,9 @@ import ve.ucab.crystalheist.net.RoomState;
 import ve.ucab.crystalheist.net.RoomUpdate;
 import ve.ucab.crystalheist.net.Snapshot;
 import ve.ucab.crystalheist.net.ShootIntent;
+import ve.ucab.crystalheist.rules.Features;
 import ve.ucab.crystalheist.rules.GameConfig;
+import ve.ucab.crystalheist.rules.Mutator;
 import ve.ucab.crystalheist.util.SystemClock;
 import org.junit.jupiter.api.Test;
 
@@ -75,7 +77,7 @@ class ServerIntegrationTest {
         // F2 (auto-join tras el Hello, re-apertura con el mismo código).
         return new ServerConfig(0, CLAVE, maxTotal, maxPorIp, 60,
                 5_000, 10_000, 10_000, 64, dormantTicks, countdownMillis,
-                1, 5_000, 600_000);
+                1, 5_000, 600_000, false);
     }
 
     private static GameServer servidor(ServerConfig config) throws IOException {
@@ -257,6 +259,13 @@ class ServerIntegrationTest {
             assertEquals(seed, start.seed(), "el MatchStart lleva la semilla del lobby");
             assertEquals(MapStyle.ABIERTO, start.mapStyle(),
                     "el MatchStart lleva el estilo elegido en el lobby");
+            // F4 fase 5 (V6, doc 16 §2): el MatchStart lleva las opciones con
+            // las que se juega — aquí los defaults de la sala (interruptores
+            // DEFAULT y mutador NONE), pues nadie envió SetMatchOptions.
+            assertEquals(Features.DEFAULT, start.features(),
+                    "el MatchStart lleva los interruptores de la sala");
+            assertEquals(Mutator.NONE, start.mutator(),
+                    "sin mutador elegido, la partida se juega con NONE");
 
             GeneratedMap expected = RuleBasedMapGenerator.standard()
                     .generate(seed, ve.ucab.crystalheist.map.MapStyle.ABIERTO);
@@ -728,7 +737,7 @@ class ServerIntegrationTest {
     @Test
     void elHelloQueNoLlegaEnElPlazoCierraLaConexion() throws Exception {
         ServerConfig cfg = new ServerConfig(0, CLAVE, 16, 16, 60,
-                250, 10_000, 10_000, 64, 60, 3_000, 1, 5_000, 600_000);
+                250, 10_000, 10_000, 64, 60, 3_000, 1, 5_000, 600_000, false);
         GameServer server = servidor(cfg);
         try {
             FakeClient mudo = FakeClient.connect(server.port());
@@ -748,7 +757,7 @@ class ServerIntegrationTest {
     @Test
     void elExcesoDeMensajesPorSegundoSeIgnoraYLaConexionSigueViva() throws Exception {
         ServerConfig cfg = new ServerConfig(0, CLAVE, 16, 16, 2,
-                5_000, 10_000, 10_000, 64, 60, 3_000, 1, 5_000, 600_000);
+                5_000, 10_000, 10_000, 64, 60, 3_000, 1, 5_000, 600_000, false);
         GameServer server = servidor(cfg);
         try {
             FakeClient ana = FakeClient.connect(server.port());
@@ -831,7 +840,7 @@ class ServerIntegrationTest {
         java.net.ServerSocket ocupado = new java.net.ServerSocket(0);
         int puerto = ocupado.getLocalPort();
         ServerConfig cfg = new ServerConfig(puerto, CLAVE, 16, 16, 60,
-                5_000, 10_000, 10_000, 64, 60, 3_000, 1, 5_000, 600_000);
+                5_000, 10_000, 10_000, 64, 60, 3_000, 1, 5_000, 600_000, false);
         GameServer server = new GameServer(cfg, new SystemClock(),
                 new FixedMapGenerator(), new Random(1L));
         try {

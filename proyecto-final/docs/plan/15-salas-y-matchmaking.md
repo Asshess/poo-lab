@@ -169,6 +169,8 @@ En modo LAN (ver `13`) el anfitrión arranca el **mismo** `GameServer` con `maxR
 
 > **Estado implementado (F3 fase 7, `Protocol.VERSION = 5`):** de la tabla de diseño se implementaron `QuickPlay`, `CreateRoom(visibility)`, `JoinRoom(code)`, `ListRooms` → `RoomList` y `Rematch`. Dos desviaciones deliberadas (decisión 25/12 en `docs/decisiones.md`): **no** se implementó `LeaveRoom` —se conserva `Leave` de F2 para salir de la sala— ni `SetRoomOptions` —se conserva `ConfigureMatch`; el `mutator` llega con F4 (doc 16)—. `RoomUpdate` += `visibility` (en F2 la sala única era pública y no lo llevaba). `RoomInfo` viaja como `(code, players, maxPlayers, mapStyle, state)`: `maxPlayers` viaja para que el cliente no asuma el tope, y `joinable()` es deducida (`state == OPEN && players < maxPlayers`). Los 6 tipos van apéndiceados al final de `MessageType` (ordinales de F2 intactos); la tabla canónica del subconjunto F2 está en `04` §4.
 
+> **Estado implementado (F4 fase 5, contrato V6, `Protocol.VERSION = 6`):** el `mutator` que este doc anunciaba para F4 llega como `SetMatchOptions(features, mutator)` (apéndice ordinal 24): solo el anfitrión y solo en lobby abierto; con el flag M3 (`mutators`) apagado la sala normaliza a `Mutator.NONE` antes de difundir. `HelloAccepted` += `devMode` (servidor arrancado con `--dev`: el anfitrión ve el panel de interruptores M1-M9 en el lobby; sin `--dev` solo se eligen mutador y estilo — doc 16 §2). `RoomUpdate` y `MatchStart` += `mutator` + `features` (máscara de 9 bits con `Features.mask()`/`fromMask()`; bits altos ignorados al leer). El estilo de mapa y el modo siguen en `ConfigureMatch`. Detalle completo del contrato en `04` §4.
+
 **Saludo (primer mensaje de toda conexión):**
 
 | Mensaje | Campos | Uso |

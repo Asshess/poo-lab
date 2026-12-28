@@ -1,5 +1,6 @@
 package ve.ucab.crystalheist.rules;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,5 +42,45 @@ class FeaturesTest {
         assertFalse(f.barrels(), "DEFAULT: M6 barriles apagados (prioridad 7)");
         assertFalse(f.dash(), "DEFAULT: M9 esquiva apagada (prioridad 8)");
         assertFalse(f.guardVariety(), "DEFAULT: M7 guardias con variedad apagados (prioridad 9)");
+    }
+
+    /**
+     * F4 fase 5 (V6): la máscara de 9 bits que viaja en el protocolo
+     * sobrevive el ida y vuelta {@code fromMask(mask())} — cada flag en su
+     * bit del orden M1-M9 del doc 16 §2.
+     */
+    @Test
+    void mascaraIdaYVuelta() {
+        for (Features f : new Features[]{
+                Features.NONE, Features.DEFAULT,
+                new Features(true, false, false, false, false, false, false, false, false),
+                new Features(false, true, false, false, false, false, false, false, false),
+                new Features(false, false, true, false, false, false, false, false, false),
+                new Features(false, false, false, true, false, false, false, false, false),
+                new Features(false, false, false, false, true, false, false, false, false),
+                new Features(false, false, false, false, false, true, false, false, false),
+                new Features(false, false, false, false, false, false, true, false, false),
+                new Features(false, false, false, false, false, false, false, true, false),
+                new Features(false, false, false, false, false, false, false, false, true),
+                new Features(true, true, true, true, true, true, true, true, true)}) {
+            assertEquals(f, Features.fromMask(f.mask()),
+                    "fromMask(mask()) debe devolver el mismo Features: " + f);
+        }
+        // El orden de los bits es el del doc: bit 0 = M1 ruido … bit 8 = M9
+        // esquiva. Un bit fuera de orden rompería el panel del cliente.
+        assertEquals(1, new Features(true, false, false, false, false, false, false, false, false).mask());
+        assertEquals(1 << 8, new Features(false, false, false, false, false, false, false, false, true).mask());
+    }
+
+    /**
+     * F4 fase 5 (V6): {@code fromMask} ignora los bits por encima de bit 8 —
+     * un emisor nuevo que añada flags no rompe a los receptores viejos.
+     */
+    @Test
+    void fromMaskIgnoraBitsAltos() {
+        assertEquals(Features.NONE,
+                Features.fromMask(Features.NONE.mask() | (1 << 9) | (1 << 15)));
+        assertEquals(Features.DEFAULT,
+                Features.fromMask(Features.DEFAULT.mask() | (1 << 9)));
     }
 }

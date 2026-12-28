@@ -121,6 +121,8 @@ public final class NetSession implements AutoCloseable {
     private volatile State state = State.CONNECTING;
     private volatile boolean closed;
     private volatile int localId = -1;
+    /** F4 fase 5 (V6, doc 16 §2): el servidor arrancó con {@code --dev}. */
+    private volatile boolean devMode;
     private volatile int slot = -1;
     private volatile String roomCode = "";
     private volatile RoomUpdate roomUpdate;
@@ -259,6 +261,7 @@ public final class NetSession implements AutoCloseable {
         switch (message) {
             case HelloAccepted h -> {
                 localId = h.yourId();
+                devMode = h.devMode();
                 // F3 fase 7: en un servidor multi-sala el cliente queda en el
                 // menú de salas y elige dónde entrar; en sala única (LAN) el
                 // RoomJoined llega en el mismo burst y LOBBY pisa a
@@ -492,6 +495,15 @@ public final class NetSession implements AutoCloseable {
     /** @return id asignado por el servidor (o −1 si aún no). */
     public int localId() {
         return localId;
+    }
+
+    /**
+     * @return {@code true} si el servidor arrancó con {@code --dev} (F4
+     *         fase 5, doc 16 §2): el anfitrión ve el panel de interruptores
+     *         M1-M9 en el lobby; sin él solo se ven mutador y estilo.
+     */
+    public boolean devMode() {
+        return devMode;
     }
 
     /** @return slot del jugador en la sala (0-2, o −1 si aún no). */

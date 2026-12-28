@@ -127,6 +127,10 @@ public final class Projectile extends Entity {
                 // dueño, así que la víctima siempre es un rival.
                 victim.takeDamage(damage, ownerId);
                 world.emitEvent(new HeroDamaged(victim.id(), damage));
+                // S10 (F4 fase 5): el golpe cuenta para las stats del
+                // MatchEnd del dueño (mismo criterio que la trampa: se
+                // conta el golpe que alcanza).
+                world.creditDamage(ownerId, damage);
                 px = qx;
                 py = qy;
                 alive = false;
@@ -178,8 +182,9 @@ public final class Projectile extends Entity {
             Tile after = tile.onHit(damage);
             if (after instanceof FloorTile) {
                 // Rotura centralizada en el World (RF-18): el drop de bonus
-                // vive en un solo sitio, no en cada camino de rotura.
-                world.destroyBlockAt(col, row);
+                // vive en un solo sitio, no en cada camino de rotura. El
+                // bloque se acredita al dueño del proyectil (S10, F4).
+                world.destroyBlockAt(col, row, ownerId);
             } else {
                 world.placeTile(col, row, after);
             }

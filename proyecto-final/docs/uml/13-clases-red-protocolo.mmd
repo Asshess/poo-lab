@@ -1,12 +1,15 @@
-%% UML v1 (F3 fase 8, 27/12) — Clases de red/protocolo (doc 02 §7,
+%% UML v13 (F4 fase 5, 28/12) — Clases de red/protocolo (doc 02 §7,
 %% responsabilidad F2; el diagrama de dominio 02 no incluye los mensajes).
 %% Protocolo binario con prefijo de longitud: [int longitud][byte tipo]
 %% [payload] sobre DataInputStream/DataOutputStream (prohibido
 %% ObjectOutputStream), máx. Protocol.MAX_MESSAGE_BYTES = 64 KB por mensaje.
-%% VERSION = 5 (F3 fase 7: mensajes de salas múltiples). MessageType tiene
-%% 24 valores: los 18 ordinales de F2 intactos + 6 apéndiceados al final en
-%% F3 (QUICK_PLAY..ROOM_LIST); los eventos de juego se apéndicean igual en
-%% EventKind (20 valores) sin mover ordinales — compatibilidad de codec.
+%% VERSION = 6 (F4 fase 5: contrato V6 — SetMatchOptions, devMode en
+%% HelloAccepted, mutator/features en RoomUpdate y MatchStart, GameEventMsg
+%% de 12 componentes con awards, PlayerResult con stats S10 y 8 EventKind
+%% nuevos para M1-M9). MessageType tiene 25 valores: los 18 ordinales de F2
+%% intactos + 6 apéndiceados en F3 (QUICK_PLAY..ROOM_LIST) + 1 en F4
+%% (SET_MATCH_OPTIONS); EventKind tiene 28 valores (20 + 8 de M1-M9), todos
+%% apéndiceados al final — compatibilidad de codec.
 %% Cada mensaje es un record inmutable que implementa Message; los mensajes
 %% sin payload son singletones (INSTANCE). Test de ida y vuelta por mensaje
 %% en MessageCodecRoundTripTest; rechazos en MessageCodecRejectTest.
@@ -15,7 +18,7 @@ classDiagram
 
     class Protocol {
         <<constants>>
-        +int VERSION$ = 5
+        +int VERSION$ = 6
         +int MAX_MESSAGE_BYTES$ = 65536
     }
 
@@ -25,7 +28,7 @@ classDiagram
     }
 
     class MessageType {
-        <<enumeration — 24 valores>>
+        <<enumeration — 25 valores>>
         HELLO
         CHOOSE_CLASS
         READY_TOGGLE
@@ -50,6 +53,7 @@ classDiagram
         LIST_ROOMS «F3 fase 7»
         REMATCH «F3 fase 7»
         ROOM_LIST «F3 fase 7»
+        SET_MATCH_OPTIONS «F4 fase 5 — apéndice 24»
         +fromCode(int) MessageType$
     }
 
@@ -76,6 +80,7 @@ classDiagram
     class HelloAccepted {
         <<record S→C>>
         +int yourId
+        +boolean devMode «F4 fase 5 — el servidor arrancó con bandera dev»
     }
     class RoomJoined {
         <<record S→C>>
@@ -92,6 +97,8 @@ classDiagram
         +RoomState state
         +long seed «F2 fase 4»
         +RoomVisibility visibility «F3 fase 7»
+        +Mutator mutator «F4 fase 5 — V6»
+        +Features features «F4 fase 5 — V6, máscara 9 bits»
     }
     class RoomPlayer {
         <<record anidado>>
@@ -145,6 +152,11 @@ classDiagram
         +MapStyle mapStyle
         +GameMode mode
     }
+    class SetMatchOptions {
+        <<record C→S — solo anfitrión — F4 fase 5>>
+        +Features features «interruptores M1-M9, máscara 9 bits»
+        +Mutator mutator «NONE si M3 apagado — la sala normaliza»
+    }
     class MoveIntent {
         <<record C→S>>
         +int mask «bits NORTH/EAST/SOUTH/WEST»
@@ -180,6 +192,8 @@ classDiagram
         +List~Cell~ spawns
         +List~List~Cell~~ zonas
         +int hostId «F3 fase 7: distingue salas»
+        +Features features «F4 fase 5 — V6»
+        +Mutator mutator «F4 fase 5 — V6»
     }
     class Cell {
         <<record anidado>>
@@ -220,10 +234,20 @@ classDiagram
         +AbilityType ability
         +int col
         +int row
-        +20 fábricas estáticas (heroDamaged, crystalPicked, …)
+        +int bonusType «F4 fase 5 — V6, -1 = no aplica»
+        +int radius «F4 M1 — radio del ruido en casillas»
+        +int seconds «F4 M2 — segundos del aviso»
+        +int source «F4 M1 — 1 disparo, 2 perforante, 3 embestida, 4 trampa, 5 bloque»
+        +List~Award~ awards «F4 M8 — null salvo AWARDS_COMPUTED»
+        +28 fábricas estáticas (heroDamaged, crystalPicked, noiseEmitted, …)
+    }
+    class Award {
+        <<record anidado — F4 M8>>
+        +int heroId
+        +int titleCode «0-5, orden de la tabla doc 16 §M8»
     }
     class EventKind {
-        <<enumeration — 20 valores>>
+        <<enumeration — 28 valores>>
         HERO_DAMAGED «F2»
         ABILITY_USED «F2»
         BLOCK_DESTROYED «F2»
@@ -233,18 +257,27 @@ classDiagram
         BONUS_SPAWNED, BONUS_PICKED «F3 fase 4»
         COUNTDOWN_STARTED, COUNTDOWN_CANCELLED «F3 fase 5»
         SUDDEN_DEATH «F3 fase 6»
+        NOISE_EMITTED «F4 M1»
+        SURGE_WARNING, SURGE_FIRED «F4 M2»
+        LEADER_MARKED, LEADER_CLEARED «F4 M4»
+        BARREL_EXPLODED «F4 M6»
+        DASH_USED «F4 M9»
+        AWARDS_COMPUTED «F4 M8»
         +fromCode(int) EventKind$
     }
     class MatchEnd {
         <<record S→C>>
         +int winnerId «NO_WINNER = -1»
-        +List~PlayerResult~ results «bajas y cristales por jugador»
+        +List~PlayerResult~ results «stats por jugador»
     }
     class PlayerResult {
         <<record anidado>>
         +int playerId
         +int kills
-        +int deposited
+        +int crystals
+        +int deaths «F4 fase 5 — S10»
+        +int blocksBroken «F4 fase 5 — S10»
+        +int damageDealt «F4 fase 5 — S10, daño a rivales»
     }
     class ErrorMsg {
         <<record S→C>>
@@ -290,6 +323,7 @@ classDiagram
     Message <|.. ChooseClass
     Message <|.. ReadyToggle
     Message <|.. ConfigureMatch
+    Message <|.. SetMatchOptions
     Message <|.. MoveIntent
     Message <|.. ShootIntent
     Message <|.. AbilityIntent
@@ -314,9 +348,12 @@ classDiagram
     Snapshot o-- SnapshotHero
     Snapshot ..> EventKind : (los eventos viajan aparte)
     GameEventMsg --> EventKind
+    GameEventMsg o-- Award
     MatchStart o-- Cell
     MatchEnd o-- PlayerResult
     ErrorMsg --> ErrorCode
+    SetMatchOptions --> MessageType : SET_MATCH_OPTIONS
 
-    note for MessageType "Los 6 de F3 van apéndiceados al final: los ordinales de F2 no se mueven (compatibilidad de codec). Lo mismo aplica a EventKind y a los GameEvent del dominio."
+    note for MessageType "Los apéndices van al final: los ordinales de F2 no se mueven (compatibilidad de codec). Lo mismo aplica a EventKind y a los GameEvent del dominio. En V6 (F4 fase 5) se apéndicea SET_MATCH_OPTIONS (ordinal 24)."
     note for Snapshot "SnapshotHero viaja en décimas de casilla (xTenths) para ahorrar bytes; el cliente interpola (SnapshotBuffer, retardo 100 ms)."
+    note for GameEventMsg "V6: los campos que no usa un tipo van a 0 / null / -1 (bonusType -1 = no aplica). Features y Mutator viajan como máscara de 9 bits (Features.mask/fromMask) y ordinal; los bits altos se ignoran al leer."

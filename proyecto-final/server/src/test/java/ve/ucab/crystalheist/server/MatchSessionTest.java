@@ -64,8 +64,10 @@ class MatchSessionTest {
         List<MatchSession.MatchPlayer> players = List.of(
                 new MatchSession.MatchPlayer(1, "A", HeroClass.SHOOTER, 0),
                 new MatchSession.MatchPlayer(2, "B", HeroClass.TANK, 1));
-        return new MatchSession(world, 12345L, MapStyle.LABERINTO, players,
-                message -> { }, dormantTicks);
+        return new MatchSession(world, 12345L, MapStyle.LABERINTO,
+                ve.ucab.crystalheist.rules.Features.DEFAULT,
+                ve.ucab.crystalheist.rules.Mutator.NONE,
+                players, message -> { }, dormantTicks);
     }
 
     @Test
@@ -132,13 +134,13 @@ class MatchSessionTest {
         assertEquals(GameEventMsg.trapExploded(7, 8),
                 MatchSession.toMessage(new TrapExploded(7, 8)));
         // Bonus (F3 fase 4): sin estos casos el hilo de la sala revienta con
-        // IllegalArgumentException en cada tick que emite uno. BonusSpawned
-        // viaja sin payload (posición y tipo van en el Snapshot, mismo
-        // criterio que CrystalSpawned); BonusPicked lleva el héroe que
-        // recogió (el efecto viaja en el estado del héroe del Snapshot).
-        assertEquals(GameEventMsg.bonusSpawned(),
+        // IllegalArgumentException en cada tick que emite uno. Desde el
+        // contrato V6 (F4 fase 5) el tipo del bonus viaja en el evento
+        // (bonusType) para la variante de SFX del cliente; la posición
+        // sigue yendo en el Snapshot. BonusPicked lleva el héroe y el tipo.
+        assertEquals(GameEventMsg.bonusSpawned(Bonus.CODE_CAMOUFLAGE),
                 MatchSession.toMessage(new BonusSpawned(3, Bonus.CODE_CAMOUFLAGE)));
-        assertEquals(GameEventMsg.bonusPicked(7),
+        assertEquals(GameEventMsg.bonusPicked(7, Bonus.CODE_HEALTH),
                 MatchSession.toMessage(new BonusPicked(7, Bonus.CODE_HEALTH)));
         // Cuenta final (F3 fase 5): sin estos casos el hilo de la sala
         // revienta con IllegalArgumentException al arrancar o cancelarse la
@@ -371,6 +373,8 @@ class MatchSessionTest {
         World world = worldConDosHeroes();
         List<ve.ucab.crystalheist.net.Message> difundidos = new java.util.ArrayList<>();
         MatchSession session = new MatchSession(world, 12345L, MapStyle.LABERINTO,
+                ve.ucab.crystalheist.rules.Features.DEFAULT,
+                ve.ucab.crystalheist.rules.Mutator.NONE,
                 List.of(new MatchSession.MatchPlayer(1, "A", HeroClass.SHOOTER, 0),
                         new MatchSession.MatchPlayer(2, "B", HeroClass.TANK, 1)),
                 difundidos::add, 5);
@@ -403,6 +407,11 @@ class MatchSessionTest {
                 .filter(r -> r.playerId() == 2).findFirst().orElseThrow();
         assertEquals(0, beto.kills(), "Beto no mató a nadie");
         assertEquals(0, beto.crystals(), "Beto no depositó");
+        // S10 (F4 fase 5, contrato V6): la muerte de Beto se cuenta; el
+        // golpe letal directo de Ana no acredita daño de proyectil.
+        assertEquals(1, beto.deaths(), "la muerte de Beto viaja en deaths");
+        assertEquals(0, beto.blocksBroken(), "Beto no rompió bloques");
+        assertEquals(0, ana.damageDealt(), "el golpe letal directo no acredita daño de proyectil");
     }
 
     @Test
@@ -410,6 +419,8 @@ class MatchSessionTest {
         World world = worldConDosHeroes();
         List<ve.ucab.crystalheist.net.Message> difundidos = new java.util.ArrayList<>();
         MatchSession session = new MatchSession(world, 12345L, MapStyle.LABERINTO,
+                ve.ucab.crystalheist.rules.Features.DEFAULT,
+                ve.ucab.crystalheist.rules.Mutator.NONE,
                 List.of(new MatchSession.MatchPlayer(1, "A", HeroClass.SHOOTER, 0),
                         new MatchSession.MatchPlayer(2, "B", HeroClass.TANK, 1)),
                 difundidos::add, 900);
