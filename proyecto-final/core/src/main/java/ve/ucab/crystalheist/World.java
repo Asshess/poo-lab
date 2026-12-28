@@ -42,6 +42,8 @@ import ve.ucab.crystalheist.model.Rect;
 import ve.ucab.crystalheist.model.Vec2;
 import ve.ucab.crystalheist.rules.ExtractionVictory;
 import ve.ucab.crystalheist.rules.GameConfig;
+import ve.ucab.crystalheist.rules.MatchRules;
+import ve.ucab.crystalheist.rules.Mutator;
 
 /**
  * El mundo de la partida: agregado que contiene la retícula de tiles (copia
@@ -70,6 +72,14 @@ public final class World {
     /** Trampas explosivas activas del Saboteador (RF-06c, ambig. 4). */
     private final List<Trap> traps = new ArrayList<>();
     private final Random random;
+    /**
+     * Reglas de balance de la partida (F4 fase 5, doc 16 §M3): el objeto
+     * Strategy que reemplaza la lectura directa de {@link GameConfig} para los
+     * valores que cambia el mutador. Lo inyecta el constructor (la sala del
+     * servidor y la sesión solo lo crean con {@link MatchRules#of(Mutator)});
+     * con {@link Mutator#NONE} reproduce {@code GameConfig} exacto.
+     */
+    private final MatchRules rules;
     private final List<GameEvent> pendingEvents = new ArrayList<>();
     private final List<Projectile> projectiles = new ArrayList<>();
     private final List<Crystal> crystals = new ArrayList<>();
@@ -131,19 +141,51 @@ public final class World {
     private boolean guardsEnabled;
 
     /**
+     * Crea el mundo con las reglas por defecto ({@link Mutator#NONE}: balance
+     * idéntico a {@link GameConfig}). Lo usan el modo solo y los tests del
+     * dominio, que no eligen mutador.
+     *
      * @param map mapa cargado (el {@code World} copia su retícula y la hace
      *            suya: los bloques rotos y los muros del Saboteador viven en
      *            la copia)
      * @param random generador con semilla inyectada (determinismo)
      */
     public World(WorldMap map, Random random) {
+        this(map, random, MatchRules.of(Mutator.NONE));
+    }
+
+    /**
+     * @param map mapa cargado (el {@code World} copia su retícula y la hace
+     *            suya: los bloques rotos y los muros del Saboteador viven en
+     *            la copia)
+     * @param random generador con semilla inyectada (determinismo)
+     * @param rules reglas de balance de la partida (Strategy, doc 16 §M3): de
+     *            dónde leen el balance el {@code World} y sus subsistemas
+     *            ({@code EnergyCore}, {@code ExtractionVictory}, guardias,
+     *            héroes) en vez de {@link GameConfig} directo
+     * @throws NullPointerException si {@code rules} es null
+     */
+    public World(WorldMap map, Random random, MatchRules rules) {
+        if (rules == null) {
+            throw new NullPointerException("rules no puede ser null");
+        }
         this.map = map;
         // map.grid() ya devuelve una copia privada (ver WorldMap): esta es la
         // retícula mutable que el World puede alterar (bloques rotos, muros).
         this.grid = map.grid();
         this.heroes = new ArrayList<>();
         this.random = random;
+        this.rules = rules;
         this.energyCore = map.core() == null ? null : new EnergyCore(map.core());
+    }
+
+    /**
+     * @return las reglas de balance de la partida (Strategy, doc 16 §M3): los
+     *         subsistemas leen de aquí los valores que cambia el mutador en
+     *         vez de {@link GameConfig} directo.
+     */
+    public MatchRules rules() {
+        return rules;
     }
 
     /** @return el mapa de origen (metadatos: Núcleo, spawns, zonas). */

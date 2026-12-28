@@ -20,12 +20,12 @@ import ve.ucab.crystalheist.model.Vec2;
  * 10, la cuenta se cancela ({@link CountdownCancelled})—; si la cuenta
  * llega a 0, gana ese jugador.
  *
- * <p>Con el límite global {@link GameConfig#MATCH_SECONDS} segundos gana
- * quien tenga más depositados; el empate en la cabeza entra en muerte
- * súbita de {@link GameConfig#SUDDEN_DEATH_SECONDS} segundos (ambigüedad 3
- * de {@code 01} §3), anunciada con {@link SuddenDeathStarted}: el primer
- * depósito de la prórroga gana; si nadie deposita, la partida termina sin
- * ganador (empate).</p>
+ * <p>Con el límite global de la partida (las {@code MatchRules}: con el
+ * mutador {@link Mutator#FRENESI} la partida dura 6 min) gana quien tenga más
+ * depositados; el empate en la cabeza entra en muerte súbita de {@link
+ * GameConfig#SUDDEN_DEATH_SECONDS} segundos (ambigüedad 3 de {@code 01} §3),
+ * anunciada con {@link SuddenDeathStarted}: el primer depósito de la prórroga
+ * gana; si nadie deposita, la partida termina sin ganador (empate).</p>
  *
  * <p>Es una clase con estado (no la interfaz {@code VictoryCondition} del
  * UML de {@code 02}): la cuenta, el robo y la prórroga son temporizadores
@@ -93,7 +93,7 @@ public final class ExtractionVictory {
             startCountdown(world, trigger);
             return;
         }
-        if (world.now() >= GameConfig.MATCH_SECONDS) {
+        if (world.now() >= world.rules().matchSeconds()) {
             checkTimeLimit(world);
         }
     }

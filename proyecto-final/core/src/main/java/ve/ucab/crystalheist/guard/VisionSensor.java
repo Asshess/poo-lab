@@ -8,11 +8,13 @@ import ve.ucab.crystalheist.rules.GameConfig;
 
 /**
  * Detección de héroes por los guardias (RF-08, 05 §3): dos fuentes —
- * <b>cono de visión</b> (90°, {@value GameConfig#GUARD_VISION_RANGE} casillas
- * con línea de vista libre) y <b>brillo/destello</b> del botín
- * ({@code dist ≤ detectRadius} del héroe con ≤
- * {@value GameConfig#GUARD_GLOW_WALL_LIMIT} muros entre medias; el brillo no
- * necesita cono). Un héroe se detecta si cumple <b>cualquiera</b> de las dos.
+ * <b>cono de visión</b> (90°, alcance de {@link World#rules()} —base {@value
+ * GameConfig#GUARD_VISION_RANGE} casillas, el mutador {@link
+ * ve.ucab.crystalheist.rules.Mutator#OIDO_FINE} lo reduce a la mitad— con
+ * línea de vista libre) y <b>brillo/destello</b> del botín ({@code dist ≤
+ * detectRadius} del héroe con ≤ {@value GameConfig#GUARD_GLOW_WALL_LIMIT}
+ * muros entre medias; el brillo no necesita cono). Un héroe se detecta si
+ * cumple <b>cualquiera</b> de las dos.
  *
  * <p>No se detecta a un héroe camuflado (RF-20), muerto o invulnerable
  * (invulnerabilidad de spawn, RF-17, o los 0.5 s posteriores a un golpe de
@@ -53,7 +55,7 @@ public final class VisionSensor {
         if (d <= DIST_EPS) {
             return true; // encima del guardia: detectado sí o sí
         }
-        boolean inCone = d <= GameConfig.GUARD_VISION_RANGE
+        boolean inCone = d <= world.rules().guardVisionRange()
                 && withinCone(guard.facing(), hero.position().minus(guard.position()))
                 && world.hasLineOfSight(guard.position(), hero.position());
         boolean glows = d <= hero.detectRadius()

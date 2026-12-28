@@ -5,11 +5,13 @@ import ve.ucab.crystalheist.model.Vec2;
 import ve.ucab.crystalheist.rules.GameConfig;
 
 /**
- * El Núcleo de Energía (RF-10): generador periódico de cristales. Cada
- * {@link GameConfig#CRYSTAL_SPAWN_SECONDS} segundos de <b>reloj de mundo</b>
- * (regla de oro 5: temporizador con reloj inyectado) libera un cristal cerca
- * de su casilla, hasta {@link GameConfig#MAX_LOOSE_CRYSTALS} cristales
- * sueltos en el mapa a la vez.
+ * El Núcleo de Energía (RF-10): generador periódico de cristales. Cada periodo
+ * de <b>reloj de mundo</b> (regla de oro 5: temporizador con reloj inyectado)
+ * libera un cristal cerca de su casilla, hasta el tope de cristales sueltos en
+ * el mapa a la vez. El periodo y el tope los da {@link World#rules()} (las
+ * reglas de balance de la partida, doc 16 §M3): con el mutador
+ * {@link ve.ucab.crystalheist.rules.Mutator#FRENESI} los cristales salen más
+ * rápido y hay más sueltos.
  *
  * <p>La dispersión de la posición usa el {@link java.util.Random} inyectado
  * del mundo (determinismo con semilla, regla de oro 4): la misma semilla
@@ -36,10 +38,10 @@ public final class EnergyCore {
 
     /**
      * Avanza el temporizador del Núcleo. Al vencer el periodo libera un
-     * cristal si hay sitio (menos de {@link GameConfig#MAX_LOOSE_CRYSTALS}
-     * sueltos). Con el tope lleno el temporizador se queda "listo" (no crece
-     * sin límite): el cristal pendiente sale en el primer tick con hueco.
-     * Lo llama {@link World#tick} (paso 7 del orden fijo, doc 02 §8).
+     * cristal si hay sitio (menos del tope de sueltos de {@link World#rules()}).
+     * Con el tope lleno el temporizador se queda "listo" (no crece sin
+     * límite): el cristal pendiente sale en el primer tick con hueco. Lo llama
+     * {@link World#tick} (paso 7 del orden fijo, doc 02 §8).
      *
      * @param dt    duración del tick en segundos
      * @param world el mundo (registra el cristal, emite el evento y aporta
@@ -47,11 +49,12 @@ public final class EnergyCore {
      */
     public void tick(float dt, World world) {
         elapsedSeconds += dt;
-        if (elapsedSeconds < GameConfig.CRYSTAL_SPAWN_SECONDS) {
+        float spawnSeconds = world.rules().crystalSpawnSeconds();
+        if (elapsedSeconds < spawnSeconds) {
             return;
         }
-        if (world.looseCrystalCount() >= GameConfig.MAX_LOOSE_CRYSTALS) {
-            elapsedSeconds = GameConfig.CRYSTAL_SPAWN_SECONDS;
+        if (world.looseCrystalCount() >= world.rules().maxLooseCrystals()) {
+            elapsedSeconds = spawnSeconds;
             return;
         }
         elapsedSeconds = 0f;

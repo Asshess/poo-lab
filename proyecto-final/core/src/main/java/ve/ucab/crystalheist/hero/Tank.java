@@ -5,6 +5,7 @@ import ve.ucab.crystalheist.ability.TankShield;
 import ve.ucab.crystalheist.model.Rect;
 import ve.ucab.crystalheist.model.Vec2;
 import ve.ucab.crystalheist.rules.GameConfig;
+import ve.ucab.crystalheist.rules.MatchRules;
 
 /**
  * Tanque (RF-06b): lento y resistente; su habilidad es el escudo temporal
@@ -20,12 +21,19 @@ public final class Tank extends Hero {
         super(id, name, HeroClass.TANK, position, new TankShield());
     }
 
+    public Tank(int id, String name, Vec2 position, MatchRules rules) {
+        super(id, name, HeroClass.TANK, position, new TankShield(), rules);
+    }
+
     @Override
     public void update(float dt, World world) {
         if (isCharging()) {
             Vec2 direction = moveIntent();
             if (direction.length() > 0f) {
-                float speed = baseSpeed() * speedMultiplier();
+                // La sonda de la embestida usa la misma velocidad efectiva que
+                // el movimiento (speedMultiplier + el speedMul del mutador),
+                // así el alcance de rotura coherente con lo rápido que va.
+                float speed = baseSpeed() * speedMultiplier() * world.rules().speedMul();
                 Vec2 step = direction.normalized().times(speed * dt);
                 Vec2 target = position().plus(step);
                 float s = GameConfig.HERO_SIZE;

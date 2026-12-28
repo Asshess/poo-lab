@@ -1,4 +1,4 @@
-%% UML v11 (F4 fase 4, 28/12) — Clases del dominio (core) + mapas procedurales
+%% UML v12 (F4 fase 5a, 28/12) — Clases del dominio (core) + mapas procedurales
 %% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
 %% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
 %% + cliente de red (menú Solo/Online-LAN/Alojar, ConnectionTarget, ConnectForm,
@@ -14,6 +14,10 @@
 %%   SettingsView + ControlsHelp, mezcla AudioMixer, descubrimiento UDP LAN
 %%   ServerOffer/LanDiscovery/LanResponder) y cierre de sala inactiva en el
 %%   servidor (Room.lastActivityMillis + ServerConfig.inactiveRoomCloseMillis).
+%%   F4 fase 5a agrega el patrón Strategy de balance (doc 16 §M3): Features
+%%   (interruptores M1-M9), Mutator (enum con modificadores), MatchRules
+%%   (valores finales GameConfig × mutador, inyectado en World/HeroFactory) y
+%%   MatchOptions (features + mutador + estilo, lo decide el servidor).
 %%   Los mensajes de red/protocolo tienen diagrama propio:
 %%   13-clases-red-protocolo.mmd; los estados, 03 (partida), 09 (guardia) y
 %%   12 (héroe).
@@ -410,6 +414,7 @@ classDiagram
         -HeroClass heroClass
         -String name
         -SpecialAbility ability
+        -MatchRules rules «F4 5a: multiplicadores del mutador (Strategy)»
         -Cooldown attackCooldown
         -Cooldown abilityCooldown
         -Inventory~Crystal~ inventory «F3 fase 1»
@@ -438,12 +443,12 @@ classDiagram
         +isDead() boolean «F3 fase 2»
         +respawnSecondsLeft() float
         +beginDeath() / finishDeath() «F3 fase 2: los orquesta World»
-        +glowRadius() float «F3 fase 1: crece con los cristales»
+        +glowRadius() float «F3 fase 1: crece con los cristales; F4 5a: × glowMul»
         +detectRadius() float
         +isCamouflaged() / setCamouflaged(b) «F3 fase 4: RF-20»
         +isBoosterActive() / setBoosterActive(b) «F3 fase 4»
         +isSupercharged() / setSupercharged(b) «F3 fase 4»
-        +weightCoefficient() float «F3 fase 4: el booster usa 0.075»
+        +weightCoefficient() float «F3 fase 4: el booster usa 0.075; F4 5a: × weightMul»
         +speedMultiplier() float
         +isCharging() boolean
         +setCharge(seconds)
@@ -458,15 +463,18 @@ classDiagram
 
     class Shooter {
         +Shooter(id, name, position)
+        +Shooter(id, name, position, rules) «F4 5a»
     }
 
     class Tank {
         +Tank(id, name, position)
-        +update(dt, world)
+        +Tank(id, name, position, rules) «F4 5a»
+        +update(dt, world) «F4 5a: la sonda de embestida usa world.rules().speedMul()»
     }
 
     class Saboteur {
         +Saboteur(id, name, position)
+        +Saboteur(id, name, position, rules) «F4 5a»
     }
 
     class HeroClass {
@@ -483,7 +491,8 @@ classDiagram
 
     class HeroFactory {
         <<fábrica (patrón Factory)>>
-        +create(id, name, heroClass, position)$ Hero
+        +create(id, name, heroClass, position)$ Hero «reglas NONE»
+        +create(id, name, heroClass, position, rules)$ Hero «F4 5a: con MatchRules»
     }
 
     class SpecialAbility {
@@ -706,7 +715,7 @@ classDiagram
         -Vec2 center
         +EnergyCore(center)
         +center() Vec2
-        +tick(dt, world) «CrystalSpawned cada CRYSTAL_SPAWN_SECONDS con ready latch y dispersión determinista»
+        +tick(dt, world) «CrystalSpawned cada world.rules().crystalSpawnSeconds() con ready latch y dispersión determinista (F4 5a: el periodo y el tope los da MatchRules)»
     }
 
     class Trap {
@@ -730,6 +739,62 @@ classDiagram
         +countdownSecondsLeft() float
         +isInSuddenDeath() boolean
         +suddenDeathSecondsLeft() float
+    }
+
+    class Features {
+        <<record: interruptores M1-M9 (doc 16 §2) — F4 fase 5a>>
+        +boolean noise «M1»
+        +boolean surge «M2»
+        +boolean mutators «M3»
+        +boolean leaderMark «M4»
+        +boolean bigCrystal «M5»
+        +boolean barrels «M6»
+        +boolean guardVariety «M7»
+        +boolean awards «M8»
+        +boolean dash «M9»
+        +Features NONE$ «todo apagado = PDF exacto»
+        +Features DEFAULT$ «prioridades 1-5 encendidas»
+    }
+
+    class Mutator {
+        <<enumeration: mutadores M3 (doc 16 §M3) — F4 fase 5a>>
+        NONE
+        APAGON «glowMul 0.6»
+        FRENESI «spawn ×0.5, sueltos ×1.5, duración ×0.75»
+        PLOMO «weightMul 1.5»
+        OIDO_FINE «visión ×0.5, ruido ×2»
+        TURBO «speedMul 1.2, cooldownMul 0.8»
+        +speedMul() float
+        +weightMul() float
+        +cooldownMul() float
+        +crystalSpawnMul() float
+        +maxLooseMul() float
+        +matchSecondsMul() float
+        +visionMul() float
+        +glowMul() float
+        +noiseMul() float
+        +randomPick(rng)$ Mutator «Aleatorio: NONE 40 % (rng inyectado)»
+    }
+
+    class MatchRules {
+        <<record: valores finales de balance (Strategy, doc 16 §M3) — F4 fase 5a>>
+        +float speedMul
+        +float weightMul
+        +float cooldownMul
+        +float crystalSpawnSeconds
+        +int maxLooseCrystals
+        +int matchSeconds
+        +float guardVisionRange
+        +float glowMul
+        +float noiseMul
+        +of(mutator)$ MatchRules «GameConfig × mutador; NONE ≡ GameConfig»
+    }
+
+    class MatchOptions {
+        <<record: opciones que decide el servidor (doc 16 §2) — F4 fase 5a>>
+        +Features features
+        +Mutator mutator
+        +MapStyle style
     }
 
     class Guard {
@@ -809,9 +874,11 @@ classDiagram
 
     class World {
         <<el corazón del servidor (doc 02 §8) — tick con orden fijo>>
-        +World(map, random)
+        +World(map, random) «reglas NONE (delega)»
+        +World(map, random, rules) «F4 5a: inyecta MatchRules»
         +map() WorldMap
         +random() Random
+        +rules() MatchRules «F4 5a: los subsistemas leen el balance de aquí»
         +tickCount() long
         +now() float
         +addHero(hero, playerIndex) «F3 fase 2: índice 1..3 = spawn/respawn/zona»
@@ -1765,9 +1832,10 @@ classDiagram
     World --> WorldMap : mapa de origen
     World --> Random : semilla inyectada
     World ..> GameEvent : emite
-    World ..> GameConfig : HERO_SIZE, MAX_ARTIFICIAL_WALLS
+    World ..> GameConfig : HERO_SIZE, MAX_ARTIFICIAL_WALLS, trampas, guardias (lo que ningún mutador toca)
     World ..> ArtificialWall : muros del Saboteur
     World ..> Cooldown : now() como reloj
+    World --> MatchRules : F4 5a — reglas de balance inyectadas (Strategy)
 
     %% --- Relaciones F3 (fases 1-6: cristales, guardias, bonus, trampas, victoria) ---
     Guard --|> Character : F3 fase 3
@@ -1981,6 +2049,20 @@ classDiagram
     OnlineView ..> RoomInfo : tarjetas de la lista
     SnapshotBuffer_Sample o-- SnapshotBuffer_InterpolatedGuard : guardias (F3 fase 3)
     SnapshotBuffer_InterpolatedGuard --> GuardStateType : signos «!»/«?»
+
+    %% Relaciones F4 fase 5a — patrón Strategy de balance (doc 16 §M3):
+    %% MatchRules nace de GameConfig × Mutator y se inyecta en World/Hero;
+    %% EnergyCore, ExtractionVictory y VisionSensor leen world.rules().
+    MatchRules ..> GameConfig : base de los valores absolutos
+    MatchRules ..> Mutator : of(Mutator) aplica los multiplicadores
+    MatchOptions --> Features : interruptores M1-M9
+    MatchOptions --> Mutator : mutador elegido
+    MatchOptions --> MapStyle : estilo de mapa
+    Hero --> MatchRules : cadencia, cooldowns, brillo, peso y velocidad
+    HeroFactory ..> MatchRules : create(..., rules)
+    EnergyCore ..> World : rules().crystalSpawnSeconds() / maxLooseCrystals()
+    ExtractionVictory ..> World : rules().matchSeconds()
+    VisionSensor ..> World : rules().guardVisionRange()
 
     %% --- Capa servidor (F2: salas, game loop, sesiones de red) ---
 

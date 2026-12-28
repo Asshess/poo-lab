@@ -11,6 +11,8 @@ import ve.ucab.crystalheist.model.Character;
 import ve.ucab.crystalheist.model.Rect;
 import ve.ucab.crystalheist.model.Vec2;
 import ve.ucab.crystalheist.rules.GameConfig;
+import ve.ucab.crystalheist.rules.MatchRules;
+import ve.ucab.crystalheist.rules.Mutator;
 
 /**
  * Héroe controlado por un jugador (RF-04…RF-06): comparte HP, movimiento y
@@ -28,6 +30,13 @@ public abstract class Hero extends Character {
     private final HeroClass heroClass;
     private final String name;
     private final SpecialAbility ability;
+    /**
+     * Reglas de balance de la partida (F4 fase 5, doc 16 §M3): de aquí el
+     * héroe aplica los multiplicadores del mutador (cadencia y cooldowns,
+     * brillo, peso y velocidad). Se inyecta por constructor; con {@link
+     * Mutator#NONE} valen 1 y el héroe queda idéntico al de {@link GameConfig}.
+     */
+    private final MatchRules rules;
     private final Cooldown attackCooldown;
     private final Cooldown abilityCooldown;
     private final Inventory<Crystal> inventory = new Inventory<>();
@@ -70,12 +79,28 @@ public abstract class Hero extends Character {
 
     protected Hero(int id, String name, HeroClass heroClass, Vec2 position,
             SpecialAbility ability) {
+        this(id, name, heroClass, position, ability, MatchRules.of(Mutator.NONE));
+    }
+
+    /**
+     * @param rules reglas de balance de la partida (Strategy, doc 16 §M3): de
+     *              aquí se multiplican la cadencia, los cooldowns, el brillo,
+     *              el peso y la velocidad del mutador elegido. Lo pasan {@link
+     *              HeroFactory} y la sala; con {@link Mutator#NONE} todo vale 1.
+     */
+    protected Hero(int id, String name, HeroClass heroClass, Vec2 position,
+            SpecialAbility ability, MatchRules rules) {
         super(id, position, heroClass.maxHp(), heroClass.baseSpeed());
         this.heroClass = heroClass;
         this.name = name;
         this.ability = ability;
-        this.attackCooldown = new Cooldown(1f / heroClass.fireRate());
-        this.abilityCooldown = new Cooldown(heroClass.abilityCooldownSeconds());
+        this.rules = rules;
+        // El mutador TURBO acorta la cadencia y los cooldowns (cooldownMul
+        // < 1); con NONE vale 1 y quedan idénticos a GameConfig.
+        this.attackCooldown =
+                new Cooldown((1f / heroClass.fireRate()) * rules.cooldownMul());
+        this.abilityCooldown =
+                new Cooldown(heroClass.abilityCooldownSeconds() * rules.cooldownMul());
     }
 
     /** @return la clase del héroe (Tirador, Tanque o Saboteador). */
@@ -203,13 +228,14 @@ public abstract class Hero extends Character {
     }
 
     /**
-     * Radio de brillo del héroe (RF-13): {@code 1.5 + 0.35 * n} casillas;
-     * crece con el botín y lo delata. Los guardias lo usarán para detectar
-     * (fase 3) y el cliente lo dibuja como halo. Con camuflaje activo
+     * Radio de brillo del héroe (RF-13): {@code 1.5 + 0.35 * n} casillas,
+     * multiplicado por el brillo del mutador ({@link Mutator#APAGON} lo baja
+     * al 60 %); crece con el botín y lo delata. Los guardias lo usarán para
+     * detectar (fase 3) y el cliente lo dibuja como halo. Con camuflaje activo
      * (RF-20) vale cero: el héroe queda oculto.
      */
     public float glowRadius() {
-        return camouflaged ? 0f : GameConfig.glowRadius(crystalCount());
+        return camouflaged ? 0f : GameConfig.glowRadius(crystalCount()) * rules.glowMul();
     }
 
     /**
@@ -275,11 +301,13 @@ public abstract class Hero extends Character {
     /**
      * Coeficiente de peso vigente: {@link GameConfig#WEIGHT_COEFFICIENT}
      * (0,15) o {@link GameConfig#BOOSTER_WEIGHT_COEFFICIENT} (0,075) con
-     * Propulsor activo (01 §4.3).
+     * Propulsor activo (01 §4.3), multiplicado por el peso del mutador
+     * ({@link Mutator#PLOMO} lo sube un 50 %).
      */
     public float weightCoefficient() {
-        return isBoosterActive() ? GameConfig.BOOSTER_WEIGHT_COEFFICIENT
+        float base = isBoosterActive() ? GameConfig.BOOSTER_WEIGHT_COEFFICIENT
                 : GameConfig.WEIGHT_COEFFICIENT;
+        return base * rules.weightMul();
     }
 
     /**
@@ -391,9 +419,9 @@ public abstract class Hero extends Character {
         // RF-12: el botín pesa — la velocidad base se divide por
         // (1 + coef * cristales), fórmula de 01 §4.3 en GameConfig; con
         // Propulsor activo el coeficiente baja a 0,075 y el +25 % lo aporta
-        // speedMultiplier().
+        // speedMultiplier(). El mutador TURBO suma su speedMul() final.
         float speed = GameConfig.effectiveSpeed(baseSpeed(), crystalCount(),
-                weightCoefficient()) * speedMultiplier();
+                weightCoefficient()) * speedMultiplier() * rules.speedMul();
         Vec2 step = direction.normalized().times(speed * dt);
         setPosition(world.resolveMovement(position(), step));
         setVelocity(direction.normalized().times(speed));
