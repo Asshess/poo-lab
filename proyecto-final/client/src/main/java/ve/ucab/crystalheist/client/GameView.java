@@ -9,8 +9,15 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import ve.ucab.crystalheist.event.BlockDestroyed;
+import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.GameEvent;
+import ve.ucab.crystalheist.event.HeroDamaged;
+import ve.ucab.crystalheist.event.HeroDied;
+import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.guard.Guard;
 import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.Hero;
@@ -54,12 +61,27 @@ public final class GameView implements ApplicationListener {
     private GameAudio audio;
     private SpriteBatch batch;
     private BitmapFont font;
+    /** Fuente grande del número de la cuenta final dramática (S7, F4 fase 2). */
+    private BitmapFont bigFont;
+    /**
+     * Caja de jugos de la partida (F4 fase 2): destello, sacudida,
+     * partículas, números flotantes, barra con retraso, viñeta y rebotes.
+     * Solo display; se crea en {@link #startMatch} con semilla de reloj.
+     */
+    private MatchEffects effects;
 
     private LocalSession session;
     private boolean selecting = true;
     private int classCursor = 0;
     private boolean confirmWasDown;
-    private int projectileCount = -1;
+    /**
+     * Ids de proyectiles ya detectados (F4 fase 2): el nacimiento de uno
+     * suena el disparo y siembra el fogonazo. El {@code World} compacta la
+     * lista cada tick (removeIf), así que el conteo no basta: se usa el id.
+     */
+    private final Set<Integer> seenProjectiles = new HashSet<>();
+    /** Último segundo pintado de la cuenta final en solo (tic-tac, S7). */
+    private int lastCountdownSeg = -1;
 
     /**
      * @param config arranque del cliente (el nombre aparece sobre el héroe)
@@ -79,6 +101,9 @@ public final class GameView implements ApplicationListener {
         // solo existe desde create() (lecion del spike F0).
         this.batch = new SpriteBatch();
         this.font = new BitmapFont();
+        // Número grande de la cuenta final dramática (S7, F4 fase 2).
+        this.bigFont = new BitmapFont();
+        this.bigFont.getData().setScale(2.6f);
         Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
         pixmap.setColor(Color.WHITE);
         pixmap.fill();
@@ -108,6 +133,7 @@ public final class GameView implements ApplicationListener {
         }
         session.advance(dt, readInput());
         handleEvents();
+        updateEffects(dt);
         updateAmbientAudio();
         renderWorld();
     }
@@ -124,6 +150,7 @@ public final class GameView implements ApplicationListener {
     public void dispose() {
         batch.dispose();
         font.dispose();
+        bigFont.dispose();
         whiteSprite.dispose();
         // el audio (audio) es dueño MainView: se libera allí, no aquí
     }
@@ -196,7 +223,12 @@ public final class GameView implements ApplicationListener {
         }
         long seed = 12345L; // semilla fija de F1 (determinismo, regla de oro 4)
         session = new LocalSession(clase, config.name(), map, seed);
-        projectileCount = session.world().projectiles().size();
+        // Caja de jugos nueva (F4 fase 2): semilla de reloj (el ruido de
+        // sacudidas y partículas no necesita ser determinista entre partidas,
+        // sí ser inyectado — regla de oro 4).
+        effects = new MatchEffects(System.nanoTime());
+        seenProjectiles.clear();
+        lastCountdownSeg = -1;
         selecting = false;
         if (audio != null) {
             audio.playMusic(GameAudio.MusicTrack.MATCH);
@@ -229,7 +261,7 @@ public final class GameView implements ApplicationListener {
                 Gdx.input.isKeyPressed(Input.Keys.ESCAPE));
     }
 
-    /** Convierte los eventos del mundo en sonido (catálogo F4: {@link SfxMap}). */
+    /** Convierte los eventos del mundo en sonido y efectos visuales (F4). */
     private void handleEvents() {
         // carried se lee tras el tick: la recogida ya sumó (pitch S8 refleja
         // el inventario nuevo)
@@ -238,14 +270,87 @@ public final class GameView implements ApplicationListener {
             if (audio != null) {
                 audio.playDomain(event, carried);
             }
+            if (effects != null) {
+                efectoDeEvento(event);
+            }
         }
-        // El disparo no emite evento: lo detecta el nacimiento de un
-        // proyectil (la cadencia puede rechazar un J sostenido).
-        int n = session.world().projectiles().size();
-        if (n > projectileCount && audio != null) {
-            audio.playNamed("shoot");
+        // El disparo no emite evento: se detecta por el nacimiento de un
+        // proyectil id nuevo (la cadencia puede rechazar un J sostenido y la
+        // lista se compacta cada tick): sonido + fogonazo (S3).
+        for (Projectile p : session.world().projectiles()) {
+            if (p.isAlive() && seenProjectiles.add(p.id())) {
+                if (audio != null) {
+                    audio.playNamed("shoot");
+                }
+                if (effects != null) {
+                    Vec2 dir = p.velocity().normalized();
+                    effects.onShot(p.position().x(), p.position().y(), dir.x(), dir.y());
+                }
+            }
         }
-        projectileCount = n;
+    }
+
+    /**
+     * Mapea los eventos de dominio a efectos visuales (F4 fase 2; solo
+     * display: el daño, la muerte y la recogida los decidió el {@code World}).
+     * En modo solo hay un héroe ({@link LocalSession#LOCAL_HERO_ID}), así
+     * que todo evento de héroe es local.
+     *
+     * @param event evento del mundo ya sonado por {@link SfxMap}
+     */
+    private void efectoDeEvento(GameEvent event) {
+        Hero hero = session.hero();
+        float hx = hero.position().x();
+        float hy = hero.position().y();
+        boolean local = hero.id() == LocalSession.LOCAL_HERO_ID;
+        switch (event) {
+            case HeroDamaged d -> effects.onHeroDamaged(hx, hy, d.damage(), local);
+            case HeroDied d -> effects.onHeroDied(hx, hy, local);
+            case BlockDestroyed b -> effects.onBlockDestroyed(b.col(), b.row());
+            case TrapExploded t -> effects.onTrapExploded(t.col(), t.row());
+            case CrystalPicked c -> {
+                if (c.heroId() == LocalSession.LOCAL_HERO_ID) {
+                    effects.onCrystalPicked(hx, hy);
+                }
+            }
+            default -> { /* el resto los cubre el sonido de SfxMap */ }
+        }
+    }
+
+    /**
+     * Envece la caja de jugos y la alimenta (F4 fase 2): objetivo de la
+     * barra con retraso (S6), tic-tac de la cuenta final (S7) y latido de
+     * vida crítica (A11). Solo display. El rebote de guardia (S9) no se
+     * alimenta aquí: el modo solo no spawna guardias (decisión de F3 fase
+     * 3 — mapa de práctica); lo lleva {@link OnlineView}.
+     *
+     * @param dt segundos desde el último fotograma
+     */
+    private void updateEffects(float dt) {
+        if (effects == null) {
+            return;
+        }
+        effects.update(dt);
+        Hero hero = session.hero();
+        float frac = hero.maxHp() > 0 ? hero.hp() / (float) hero.maxHp() : 0f;
+        effects.setHpTarget(hero.isDead() ? 0f : frac);
+        // Tic-tac de la cuenta final (S7): una vez por segundo pintado, igual
+        // que el banner de OnlineView. En solo el líder siempre es el héroe.
+        var victory = session.world().victory();
+        if (victory.isCountdownActive() && victory.countdownSecondsLeft() > 0f) {
+            int seg = (int) Math.ceil(victory.countdownSecondsLeft());
+            if (seg != lastCountdownSeg) {
+                lastCountdownSeg = seg;
+                if (audio != null) {
+                    audio.playUi(SfxMap.UiCue.TICK);
+                }
+            }
+        } else {
+            lastCountdownSeg = -1;
+        }
+        if (audio != null) {
+            audio.updateHeartbeat(!hero.isDead() && frac < Vignette.HP_THRESHOLD);
+        }
     }
 
     /**
@@ -284,8 +389,10 @@ public final class GameView implements ApplicationListener {
         float heroScreenY = worldH - hero.position().y() * tile;
         camera.follow(heroScreenX, heroScreenY, worldW, worldH,
                 Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
-        float camX = camera.x();
-        float camY = camera.y();
+        // Sacudida de cámara (S2, F4 fase 2): offset decreciente por trauma²;
+        // solo display, la simulación no lo conoce.
+        float camX = camera.x() + effects.shakeOffsetX();
+        float camY = camera.y() + effects.shakeOffsetY();
         int coreCol = (int) map.core().x();
         int coreRow = (int) map.core().y();
         List<Vec2> guardSpawns = map.guardSpawns();
@@ -399,6 +506,9 @@ public final class GameView implements ApplicationListener {
             batch.draw(whiteSprite, heroScreenX - camX - heroSize / 2f - 4f,
                     heroScreenY - camY - heroSize / 2f - 4f, heroSize + 8f, heroSize + 8f);
         }
+        // destello blanco de daño (S1, F4 fase 2): encima del héroe, 80 ms
+        effects.drawFlash(batch, whiteSprite, heroScreenX - camX, heroScreenY - camY,
+                heroSize);
         font.setColor(Palette.WHITE);
         font.draw(batch, hero.name(), heroScreenX - camX - 10, heroScreenY - camY + heroSize / 2f + 12);
         // indicadores de efectos (F3 fase 6, diferidos de la fase 4): en el
@@ -411,6 +521,15 @@ public final class GameView implements ApplicationListener {
         // del mundo y antes del HUD (espacio de pantalla, no se oscurece)
         dibujarNiebla(hero.position().x(), hero.position().y(), tile,
                 map.width(), map.height(), worldH, camX, camY);
+        // partículas y números flotantes (S3 + A8, F4 fase 2): tras la niebla
+        // para que se lean; espacio de mundo (siguen a la cámara con sacudida)
+        effects.drawWorld(batch, whiteSprite, font, tile, camX, camY, worldH);
+        // viñeta roja de vida crítica (A11, F4 fase 2): espacio de pantalla,
+        // no se oscurece con la niebla; muerta, no hay latido que marcar
+        if (!hero.isDead()) {
+            effects.drawVignette(batch, whiteSprite, hero.hp() / (float) hero.maxHp(),
+                    Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        }
 
         // HUD (espacio de pantalla, sin cámara)
         float hudY = Gdx.graphics.getHeight() - 16;
@@ -421,6 +540,10 @@ public final class GameView implements ApplicationListener {
         float barW = 160f;
         batch.setColor(Palette.BLACK);
         batch.draw(whiteSprite, 8, hudY - 12, barW, 8);
+        // copia roja con retraso (S6, F4 fase 2): se queda atrás cuando baja
+        // la vida y la alcanza después; debajo de la barra principal
+        batch.setColor(Palette.GUARD);
+        batch.draw(whiteSprite, 8, hudY - 12, barW * effects.hpTrailFraction(), 8);
         batch.setColor(hp > maxHp / 3f ? Palette.FLOOR_A : Palette.GUARD);
         batch.draw(whiteSprite, 8, hudY - 12, barW * hp / (float) maxHp, 8);
         var cd = hero.abilityCooldown();
@@ -449,10 +572,46 @@ public final class GameView implements ApplicationListener {
             font.draw(batch, "Respawn en " + seconds + " s", 8, hudY - 68);
         }
 
+        // Cuenta final dramática (S7, F4 fase 2): borde rojo pulsante +
+        // número grande + tic-tac (en updateEffects). En solo el líder de la
+        // cuenta siempre es el héroe local (un solo jugador); la cuenta y la
+        // súbita las lleva ExtractionVictory (el servidor manda en online).
+        var victory = session.world().victory();
+        int w = Gdx.graphics.getWidth();
+        int h = Gdx.graphics.getHeight();
+        if (victory.isCountdownActive() && victory.countdownSecondsLeft() > 0f) {
+            effects.drawCountdownBorder(batch, whiteSprite, w, h);
+            dibujarCuentaGrande((int) Math.ceil(victory.countdownSecondsLeft()),
+                    "¡" + hero.name() + " debe conservar!", w, h);
+        } else if (victory.isInSuddenDeath() && victory.suddenDeathSecondsLeft() > 0f) {
+            effects.drawCountdownBorder(batch, whiteSprite, w, h);
+            dibujarCuentaGrande((int) Math.ceil(victory.suddenDeathSecondsLeft()),
+                    "¡MUERTE SÚBITA!", w, h);
+        }
+
         if (session.isPaused()) {
             renderPauseOverlay();
         }
         batch.end();
+    }
+
+    /**
+     * Número grande y etiqueta de la cuenta final (S7, F4 fase 2): el número
+     * con {@code bigFont} (2.6×) centrado y la etiqueta debajo. Solo display:
+     * el restante lo lleva {@code ExtractionVictory} (o el reloj local del
+     * banner en {@link OnlineView}).
+     *
+     * @param segundos segundos restantes (entero hacia arriba)
+     * @param etiqueta texto de contexto («¡NOMBRE debe conservar!»)
+     * @param w ancho de ventana en px
+     * @param h alto de ventana en px
+     */
+    private void dibujarCuentaGrande(int segundos, String etiqueta, float w, float h) {
+        String numero = String.valueOf(segundos);
+        bigFont.setColor(Palette.GUARD);
+        bigFont.draw(batch, numero, w / 2f - numero.length() * 11f, h / 2f + 16f);
+        font.setColor(Palette.GUARD);
+        font.draw(batch, etiqueta, w / 2f - etiqueta.length() * 4f, h / 2f - 8f);
     }
 
     /**

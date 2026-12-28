@@ -53,6 +53,8 @@ public final class SfxGenerator {
         write(sfxDir, "death", SfxSynth.death(SAMPLE_RATE));
         write(sfxDir, "respawn", SfxSynth.respawn(SAMPLE_RATE));
         write(sfxDir, "shield_on", SfxSynth.shieldOn(SAMPLE_RATE));
+        // Vida crítica (A11, loop de latido)
+        write(sfxDir, "heartbeat", SfxSynth.heartbeat(SAMPLE_RATE));
         write(sfxDir, "pierce_shot", SfxSynth.pierceShot(SAMPLE_RATE));
         write(sfxDir, "trap_place", SfxSynth.trapPlace(SAMPLE_RATE));
         write(sfxDir, "trap_explode", SfxSynth.trapExplode(SAMPLE_RATE));

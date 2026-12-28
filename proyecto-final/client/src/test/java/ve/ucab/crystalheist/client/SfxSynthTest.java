@@ -136,8 +136,9 @@ class SfxSynthTest {
 
     @Test
     void losLoopsDeAmbienteCasEnLasFronteras() {
-        // guard_chase y core_hum se reproducen en loop: inicial y final deben
-        // casar (≈ 0 frente al pico) para que el corte no suene como clic.
+        // guard_chase, core_hum y heartbeat se reproducen en loop: inicial y
+        // final deben casar (≈ 0 frente al pico) para que el corte no suene
+        // como clic.
         short[] chase = SfxSynth.guardChase(RATE);
         assertEquals((int) (RATE * 1.5f), chase.length, "guardChase debe durar 1.5 s");
         assertTrue(peak(chase) > 200, "guardChase no puede ser silencioso");
@@ -149,6 +150,14 @@ class SfxSynthTest {
         assertTrue(peak(hum) > 200, "coreHum no puede ser silencioso");
         assertTrue(Math.abs(hum[0]) <= 512 && Math.abs(hum[hum.length - 1]) <= 512,
                 "coreHum debe casar en las fronteras del loop");
+
+        // heartbeat (A11, F4 fase 2): doble pulso de 65 Hz en 0.8 s; los
+        // pulsos decaen antes del corte y el fundido cierra la frontera.
+        short[] beat = SfxSynth.heartbeat(RATE);
+        assertEquals((int) (RATE * 0.8f), beat.length, "heartbeat debe durar 0.8 s");
+        assertTrue(peak(beat) > 500, "heartbeat no puede ser silencioso");
+        assertTrue(Math.abs(beat[0]) <= 512 && Math.abs(beat[beat.length - 1]) <= 512,
+                "heartbeat debe casar en las fronteras del loop");
     }
 
     @Test
@@ -157,8 +166,9 @@ class SfxSynthTest {
                 "la misma tasa debe producir la misma señal");
         assertArrayEquals(SfxSynth.guardChase(RATE), SfxSynth.guardChase(RATE));
         assertArrayEquals(SfxSynth.coreHum(RATE), SfxSynth.coreHum(RATE));
+        assertArrayEquals(SfxSynth.heartbeat(RATE), SfxSynth.heartbeat(RATE));
         for (short[] sfx : new short[][] {SfxSynth.death(RATE), SfxSynth.trapExplode(RATE),
-                SfxSynth.finalAlarm(RATE), SfxSynth.bonus(RATE)}) {
+                SfxSynth.finalAlarm(RATE), SfxSynth.bonus(RATE), SfxSynth.heartbeat(RATE)}) {
             for (short sample : sfx) {
                 assertTrue(sample >= -32768 && sample <= 32767,
                         "muestra fuera de rango 16-bit: " + sample);

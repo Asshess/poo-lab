@@ -162,8 +162,8 @@ class SfxMapTest {
 
     @Test
     void elCatalogoEsElDocumentadoYTodosSusWavExisten() {
-        // 4 de F1 + 23 del catálogo F4 (doc 06 §6.2).
-        assertEquals(27, SfxMap.SFX_NAMES.size(),
+        // 4 de F1 + 24 del catálogo F4 (doc 06 §6.2 + heartbeat de A11).
+        assertEquals(28, SfxMap.SFX_NAMES.size(),
                 "el catálogo cambió: actualiza SfxGenerator y CREDITS.md");
         for (String name : SfxMap.SFX_NAMES) {
             assertNotNull(SfxMapTest.class.getResource("/sfx/" + name + ".wav"),

@@ -68,6 +68,8 @@ public final class GameAudio {
      */
     private Long humHandle;
     private Long chaseHandle;
+    /** Loop del latido de vida crítica (A11, F4 fase 2). */
+    private Long heartbeatHandle;
 
     /**
      * Carga todos los SFX ({@link SfxMap#SFX_NAMES}) y las tres pistas.
@@ -179,6 +181,16 @@ public final class GameAudio {
                 v -> chaseHandle = v);
     }
 
+    /**
+     * Latido de vida crítica (F4 fase 2, A11): loop grave mientras la vida
+     * del héroe local esté por debajo del umbral ({@link Vignette#HP_THRESHOLD},
+     * lo calcula la vista cada fotograma). Mismo patrón que los ambientes.
+     */
+    public void updateHeartbeat(boolean lowHp) {
+        updateLoop(sounds.get("heartbeat"), lowHp, heartbeatHandle, 0.9f,
+                v -> heartbeatHandle = v);
+    }
+
     private void updateLoop(Sound sound, boolean want, Long active, float factor,
             java.util.function.Consumer<Long> setter) {
         float vol = mixer.effectiveSfx() * factor;
@@ -203,6 +215,11 @@ public final class GameAudio {
             chase.stop(chaseHandle);
         }
         chaseHandle = null;
+        Sound heartbeat = sounds.get("heartbeat");
+        if (heartbeat != null && heartbeatHandle != null) {
+            heartbeat.stop(heartbeatHandle);
+        }
+        heartbeatHandle = null;
         for (Music m : musics.values()) {
             m.stop();
             m.dispose();

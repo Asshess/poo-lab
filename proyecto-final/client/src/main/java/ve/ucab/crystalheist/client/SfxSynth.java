@@ -319,6 +319,37 @@ public final class SfxSynth {
         return concat(sube, baja);
     }
 
+    /**
+     * Latido de vida crítica (F4 fase 2, A11; loop): doble pulso grave
+     * «lub-dub» de 65 Hz en un ciclo de 0.8 s (~75 pulsos/min). Sin
+     * costura: cada pulso arranca en fase 0 con ataque de 2 ms y decae a
+     * ~0 mucho antes del corte (el último termina en 0.37 s de 0.8 s), y
+     * el fundido final deja la frontera en 0.
+     */
+    public static short[] heartbeat(int sampleRate) {
+        float ciclo = 0.8f;
+        float durPulso = 0.11f;
+        int n = (int) (sampleRate * ciclo);
+        short[] out = new short[n];
+        // {inicio del pulso, amplitud}: el «dub» más suave que el «lub»
+        float[][] pulsos = {{0f, 0.75f}, {0.26f, 0.55f}};
+        for (int i = 0; i < n; i++) {
+            float t = (float) i / sampleRate;
+            float muestra = 0f;
+            for (float[] pulso : pulsos) {
+                float local = t - pulso[0];
+                if (local < 0f || local > durPulso) {
+                    continue;
+                }
+                float env = 1f - local / durPulso;
+                muestra += pulso[1] * env * env
+                        * seno(2f * (float) Math.PI * 65f * local);
+            }
+            out[i] = toSample(muestra * 0.5f);
+        }
+        return fade(out, sampleRate);
+    }
+
     /** Tono (seno o barra) con barrido de {@code fromHz} a {@code toHz}. */
     private static short[] tono(int sampleRate, float seconds,
             float fromHz, float toHz, float amplitude, boolean square) {

@@ -1449,6 +1449,87 @@ classDiagram
         +of(booster, supercharger, camouflage) int[] «orden fijo»
     }
 
+    class MatchEffects {
+        <<Fachada display F4 fase 2: ganchos semánticos (onHeroDamaged…) + dibujo pegamento; la simulación no la conoce. Semillas inyectadas como long y derivadas con splitmix64 (mix64) — determinismo sin Math.random()>>
+        -ScreenShake shake
+        -Particles particles
+        -FloatingTexts floating
+        -DamageFlash flash
+        -HpBarTrail hpTrail
+        -Map guardBounces «guardId → AlertBounce (S9)»
+        +MatchEffects(long seed)
+        +onHeroDamaged(x, y, damage, local) «número + chispas; destello y sacudida si local»
+        +onHeroDied(x, y, local)
+        +onShot(x, y, dirX, dirY) «fogonazo (S3)»
+        +onTrapExploded(col, row) / onBlockDestroyed(col, row)
+        +onCrystalPicked(x, y) «cristal +1 (A8)»
+        +setHpTarget(fraction) «copia roja retrasada (S6)»
+        +update(dt)
+        +shakeOffsetX() / shakeOffsetY() float «se suman a la cámara (S2)»
+        +drawWorld(batch, whiteSprite, font, tile, camX, camY, worldH) «tras la niebla»
+        +drawFlash(batch, whiteSprite, cx, cy, size)
+        +drawVignette(batch, whiteSprite, hpFraction, w, h) «A11»
+        +drawCountdownBorder(batch, whiteSprite, w, h) «S7»
+        +bounceOf(guardId) AlertBounce
+    }
+
+    class ScreenShake {
+        <<PURA (sin libGDX) — F4 fase 2 S2: sacudida por trauma², ruido de un Random inyectado>>
+        +float MAX_OFFSET_PX$ = 9
+        +ScreenShake(long seed)
+        +addTrauma(amount)
+        +update(dt)
+        +offsetX() / offsetY() float «±MAX_OFFSET×trauma²»
+    }
+
+    class Particles {
+        <<PURA (sin libGDX) — F4 fase 2 S3: partículas con gravedad por tipo (shot/impact/block/explosion)>>
+        +int KIND_SHOT$ / KIND_IMPACT$ / KIND_BLOCK$ / KIND_EXPLOSION$
+        +Particles(int capacity, long seed)
+        +burstShot/burstImpact/burstBlock/burstExplosion(...)
+        +update(dt)
+        +alive(i) / px(i) / py(i) / sizeTiles(i) / alpha(i) / kind(i)
+    }
+
+    class FloatingTexts {
+        <<PURA (sin libGDX) — F4 fase 2 A8: «-N»/«cristal +1» que suben y se desvanecen>>
+        +float RISE_TILES_PER_SEC$ = 0.9
+        +float LIFETIME_SECONDS$ = 0.9
+        +spawn(text, x, y, kind)
+        +update(dt)
+        +alpha(i) float
+    }
+
+    class DamageFlash {
+        <<PURA (sin libGDX) — F4 fase 2 S1: sprite en blanco 80 ms (pico α 0.9); re-disparar reinicia>>
+        +float FLASH_SECONDS$ = 0.08
+        +float PEAK_ALPHA$ = 0.9
+        +trigger() / update(dt) / reset()
+        +alpha() float
+    }
+
+    class HpBarTrail {
+        <<PURA (sin libGDX) — F4 fase 2 S6: copia roja retrasada de la barra de vida (espera y luego desciende)>>
+        +setTarget(fraction)
+        +update(dt)
+        +fraction() float
+    }
+
+    class Vignette {
+        <<PURA (sin libGDX) — F4 fase 2 A11: viñeta roja de vida crítica + pulso; el borde S7 reutiliza el pulso. Constantes de presentación del cliente>>
+        +float HP_THRESHOLD$ = 0.25
+        +float MAX_ALPHA$ = 0.42
+        +float PULSE_PERIOD_SECONDS$ = 0.85
+        +alphaAt(hpFraction) float «0 sobre el umbral, rampa a MAX_ALPHA»
+        +pulseAlpha(seconds, period) float «seno [0,1]»
+    }
+
+    class AlertBounce {
+        <<PURA (sin libGDX) — F4 fase 2 S9: rebote del signo «!»/«?» del guardia al cambiar a Chase/Search>>
+        +trigger() / update(dt)
+        +offset() float
+    }
+
     SystemClock --|> Clock
 
     FloorTile --|> Tile
@@ -1672,6 +1753,20 @@ classDiagram
     RoomMenuView ..> NetSession : request* / leaveRoom
     OnlineView ..> FogOfWar : alphaAt por casilla (dibujarNiebla)
     OnlineView ..> HeroEffects : of(...) puntos sobre la cabeza
+
+    %% Relaciones F4 fase 2 de la capa cliente (efectos display: caja de jugos).
+    %% Solo display: la simulación no los conoce (mismo patrón que FogOfWar).
+    GameView --> MatchEffects : ganchos + dibujo (modo solo)
+    OnlineView --> MatchEffects : ganchos + dibujo (modo online)
+    MatchEffects o-- ScreenShake : sacudida (S2)
+    MatchEffects o-- Particles : partículas (S3)
+    MatchEffects o-- FloatingTexts : números flotantes (A8)
+    MatchEffects o-- DamageFlash : destello blanco (S1)
+    MatchEffects o-- HpBarTrail : copia roja retrasada (S6)
+    MatchEffects o-- AlertBounce : rebote del signo por guardia (S9)
+    MatchEffects ..> Vignette : alphaAt/pulseAlpha (A11 y borde S7)
+    OnlineView ..> Vignette : HP_THRESHOLD (latido de vida crítica)
+
     OnlineView ..> RoomList : latestRoomList() (lista pública)
     OnlineView ..> RoomInfo : tarjetas de la lista
     SnapshotBuffer_Sample o-- SnapshotBuffer_InterpolatedGuard : guardias (F3 fase 3)

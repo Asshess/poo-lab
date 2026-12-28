@@ -103,7 +103,7 @@ public final class SfxMap {
     public static final List<String> SFX_NAMES = List.of(
             "shoot", "hit", "block_break", "ability",
             "ui_hover", "ui_click", "ready", "count_tick", "match_start",
-            "victory", "defeat", "death", "respawn", "shield_on",
+            "victory", "defeat", "death", "respawn", "shield_on", "heartbeat",
             "pierce_shot", "trap_place", "trap_explode",
             "crystal_spawn", "crystal_pickup", "crystal_drop", "deposit",
             "bonus", "guard_alert", "guard_lost", "guard_chase",

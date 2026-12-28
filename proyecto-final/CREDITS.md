@@ -20,6 +20,7 @@ marcan como «propio».
 | `client/src/main/resources/sfx/death.wav` (muerte del héroe) | propio (sintetizado por `SfxSynth`: barrido grave 300→80 Hz + ruido, 300 ms) | propio | — |
 | `client/src/main/resources/sfx/respawn.wav` (respawn) | propio (sintetizado por `SfxSynth`: brillo ascendente 400→1200 Hz + octava, 250 ms) | propio | — |
 | `client/src/main/resources/sfx/shield_on.wav` (escudo del Tanque) | propio (sintetizado por `SfxSynth`: dos notas ascendentes 330→495 Hz, 240 ms) | propio | — |
+| `client/src/main/resources/sfx/heartbeat.wav` (latido de vida crítica, loop A11) | propio (sintetizado por `SfxSynth`: doble pulso grave 65 Hz «lub-dub», ciclo 0.8 s sin costura) | propio | — |
 | `client/src/main/resources/sfx/pierce_shot.wav` (disparo perforante) | propio (sintetizado por `SfxSynth`: barrido agudo 1320→440 Hz, 80 ms) | propio | — |
 | `client/src/main/resources/sfx/trap_place.wav` (colocar trampa) | propio (sintetizado por `SfxSynth`: golpe grave 180 Hz + clic, 120 ms) | propio | — |
 | `client/src/main/resources/sfx/trap_explode.wav` (explosión de trampa) | propio (sintetizado por `SfxSynth`: ruido en decaimiento + barrido 150→40 Hz, 400 ms) | propio | — |

@@ -80,11 +80,19 @@ public final class OnlineView {
     private BitmapFont font;
     /** Fuente grande del código de sala en el lobby (F3 fase 7, ~2.3×). */
     private BitmapFont codeFont;
+    /** Fuente grande del número de la cuenta final dramática (S7, F4 fase 2). */
+    private BitmapFont bigFont;
     private Texture whiteSprite;
     /** Menú de salas (F3 fase 7); se crea al entrar en ROOM_MENU y se destruye al salir. */
     private RoomMenuView roomMenu;
     /** Motor de audio dueño de {@link MainView} (F4); {@code null} = sin audio. */
     private GameAudio audio;
+    /**
+     * Caja de jugos de la partida (F4 fase 2): destello, sacudida,
+     * partículas, números flotantes, barra con retraso, viñeta y rebotes.
+     * Solo display; se crea en {@link #iniciarPartida} con semilla de reloj.
+     */
+    private MatchEffects effects;
     /**
      * Último estado del que ya sonó la música/sting (F4): los cortes se
      * disparan una sola vez por transición, no cada fotograma.
@@ -171,6 +179,9 @@ public final class OnlineView {
         // escalada para no afectar al texto normal.
         this.codeFont = new BitmapFont();
         this.codeFont.getData().setScale(2.3f);
+        // Número grande de la cuenta final dramática (S7, F4 fase 2).
+        this.bigFont = new BitmapFont();
+        this.bigFont.getData().setScale(2.6f);
         Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
         pixmap.setColor(Color.WHITE);
         pixmap.fill();
@@ -239,6 +250,7 @@ public final class OnlineView {
         batch.dispose();
         font.dispose();
         codeFont.dispose();
+        bigFont.dispose();
         whiteSprite.dispose();
         // el audio es dueño MainView: se libera allí, no aquí
     }
@@ -571,6 +583,7 @@ public final class OnlineView {
         grid = null;
         matchStart = null;
         prediction = null;
+        effects = null;
         lastSentMask = -1;
         sequence = 0;
         facing = Direction.EAST;
@@ -619,6 +632,10 @@ public final class OnlineView {
     private void iniciarPartida(MatchStart m) {
         this.grid = CollisionGrid.fromMatchStart(m);
         this.matchStart = m;
+        // Caja de jugos nueva (F4 fase 2): semilla de reloj (el ruido de
+        // sacudidas y partículas no necesita ser determinista entre partidas,
+        // sí ser inyectado — regla de oro 4).
+        this.effects = new MatchEffects(System.nanoTime());
         HeroClass clase = claseElegida();
         this.prediction = new HeroPrediction(session.localId(), clase);
         int spawnIndex = session.localId() - 1;
@@ -709,17 +726,28 @@ public final class OnlineView {
                 }
             }
         }
+        // Estados de guardia (F4 fase 2, S9): la transición a Persecución o
+        // Búsqueda rebota su signo. Solo display: la detección la decide el
+        // servidor (el estado ya viaja interpolado en la muestra).
+        if (sample != null && effects != null) {
+            for (SnapshotBuffer.InterpolatedGuard g : sample.guards()) {
+                effects.onGuardState(g.id(), g.state());
+            }
+        }
         procesarEventos(sample);
     }
 
     /**
-     * Convierte los eventos de red en sonido (catálogo F4: {@link SfxMap})
-     * y mantiene la retícula local y los banners.
+     * Convierte los eventos de red en sonido (catálogo F4: {@link SfxMap}),
+     * efectos visuales (F4 fase 2) y mantiene la retícula local y los banners.
      */
     private void procesarEventos(SnapshotBuffer.Sample sample) {
         for (GameEventMsg e : session.drainEvents()) {
             if (audio != null) {
                 audio.playEvent(e, carriedLocal());
+            }
+            if (effects != null) {
+                efectoDeEvento(e, sample);
             }
             switch (e.kind()) {
                 case BLOCK_DESTROYED -> grid.setTile(e.col(), e.row(), FloorTile.INSTANCE);
@@ -767,12 +795,82 @@ public final class OnlineView {
                 shootSfxArmed = true;
             } else {
                 for (SnapshotBuffer.InterpolatedProjectile p : sample.projectiles()) {
-                    if (seenProjectiles.add(p.id()) && audio != null) {
-                        audio.playNamed("shoot");
+                    if (seenProjectiles.add(p.id())) {
+                        if (audio != null) {
+                            audio.playNamed("shoot");
+                        }
+                        // Fogonazo del disparo (S3, F4 fase 2) en la posición
+                        // y dirección interpoladas del proyectil recién visto.
+                        if (effects != null) {
+                            effects.onShot(p.x(), p.y(),
+                                    p.direction().dx(), p.direction().dy());
+                        }
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Mapea los eventos de red a efectos visuales (F4 fase 2; solo display:
+     * daño, muerte y recogida los decidió el servidor). El número flotante
+     * de daño sale sobre la víctima (sea el héroe local o un rival); el
+     * destello y la sacudida solo si la víctima es el héroe local.
+     *
+     * @param e evento del servidor
+     * @param sample muestra interpolada del fotograma (posiciones de los
+     *               héroes remotos; puede ser {@code null} al inicio)
+     */
+    private void efectoDeEvento(GameEventMsg e, SnapshotBuffer.Sample sample) {
+        boolean local = e.heroId() == session.localId();
+        switch (e.kind()) {
+            case HERO_DAMAGED -> {
+                float[] pos = heroPos(e.heroId(), sample);
+                if (pos != null) {
+                    effects.onHeroDamaged(pos[0], pos[1], e.damage(), local);
+                }
+            }
+            case HERO_DIED -> {
+                float[] pos = heroPos(e.heroId(), sample);
+                if (pos != null) {
+                    effects.onHeroDied(pos[0], pos[1], local);
+                }
+            }
+            case TRAP_EXPLODED -> effects.onTrapExploded(e.col(), e.row());
+            case BLOCK_DESTROYED -> effects.onBlockDestroyed(e.col(), e.row());
+            case CRYSTAL_PICKED -> {
+                if (local) {
+                    float[] pos = heroPos(session.localId(), sample);
+                    if (pos != null) {
+                        effects.onCrystalPicked(pos[0], pos[1]);
+                    }
+                }
+            }
+            default -> { /* el resto los cubre el sonido de SfxMap */ }
+        }
+    }
+
+    /**
+     * Posición (casillas) del héroe con id dado: la predicción para el héroe
+     * local (sin el retardo de dibujo) o la muestra interpolada para los
+     * remotos; {@code null} si no está en ninguna (aún sin snapshot).
+     *
+     * @param heroId id del héroe
+     * @param sample muestra interpolada del fotograma
+     * @return {@code [x, y]} en casillas del modelo, o {@code null}
+     */
+    private float[] heroPos(int heroId, SnapshotBuffer.Sample sample) {
+        if (heroId == session.localId() && prediction != null && prediction.hasPosition()) {
+            return new float[] {prediction.x(), prediction.y()};
+        }
+        if (sample != null) {
+            for (SnapshotBuffer.InterpolatedHero h : sample.heroes()) {
+                if (h.id() == heroId) {
+                    return new float[] {h.x(), h.y()};
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -841,8 +939,10 @@ public final class OnlineView {
         }
         float hx = -1f;
         float hy = -1f;
+        Snapshot.SnapshotHero localHero = null;
         for (Snapshot.SnapshotHero h : latest.heroes()) {
             if (h.id() == session.localId()) {
+                localHero = h;
                 hx = h.xTenths() / 10f;
                 hy = h.yTenths() / 10f;
                 break;
@@ -863,6 +963,13 @@ public final class OnlineView {
             }
         }
         audio.updateAmbient(nearCore, chaseNear);
+        // Latido de vida crítica (A11, F4 fase 2): el HP lo manda el snapshot
+        // (autoridad del servidor); vivo y por debajo del umbral.
+        int maxHp = prediction.heroClass() == null ? 100 : prediction.heroClass().maxHp();
+        float frac = maxHp > 0
+                ? Math.max(0, Math.min(maxHp, localHero.hp())) / (float) maxHp : 0f;
+        audio.updateHeartbeat(localHero.state() != HeroState.DEAD
+                && frac < Vignette.HP_THRESHOLD);
     }
 
     private void drawMatch(SnapshotBuffer.Sample sample) {
@@ -875,8 +982,10 @@ public final class OnlineView {
         float heroScreenY = worldH - prediction.y() * tile;
         camera.follow(heroScreenX, heroScreenY, worldW, worldH,
                 Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
-        float camX = camera.x();
-        float camY = camera.y();
+        // Sacudida de cámara (S2, F4 fase 2): offset decreciente por trauma²;
+        // solo display, la simulación no lo conoce.
+        float camX = camera.x() + effects.shakeOffsetX();
+        float camY = camera.y() + effects.shakeOffsetY();
         int coreCol = matchStart.core().col();
         int coreRow = matchStart.core().row();
 
@@ -1018,12 +1127,24 @@ public final class OnlineView {
                     HeroEffects.of(camouflaged,
                             local != null && local.boosterTicks() > 0,
                             local != null && local.superchargeTicks() > 0));
+            // destello blanco de daño (S1, F4 fase 2): encima del héroe local
+            effects.drawFlash(batch, whiteSprite, lx, ly, heroSize);
         }
         // Niebla de guerra (F3 fase 6, decisión 10): oscurecimiento simple
         // de las casillas lejanas al héroe local. Se dibuja después de todas
         // las entidades del mundo y antes del HUD (el HUD y los banners son
         // espacio de pantalla y no se oscurecen).
         dibujarNiebla(prediction.x(), prediction.y(), tile, cols, rows, worldH, camX, camY);
+        // partículas y números flotantes (S3 + A8, F4 fase 2): tras la niebla
+        // para que se lean; espacio de mundo (siguen a la cámara con sacudida)
+        effects.drawWorld(batch, whiteSprite, font, tile, camX, camY, worldH);
+        // viñeta roja de vida crítica (A11, F4 fase 2): espacio de pantalla;
+        // muerto, no hay latido que marcar
+        Snapshot.SnapshotHero localH = localHero();
+        if (localH == null || localH.state() != HeroState.DEAD) {
+            effects.drawVignette(batch, whiteSprite, localHpFraction(),
+                    Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        }
         hud();
         dibujarBannerCuentaFinal();
         dibujarBannerMuerteSubita();
@@ -1126,10 +1247,17 @@ public final class OnlineView {
             }
         }
         int w = Gdx.graphics.getWidth();
+        int h = Gdx.graphics.getHeight();
+        // Cuenta final dramática (S7, F4 fase 2): borde rojo pulsante +
+        // número grande centrado (el tic-tac ya suena por segundo arriba).
+        effects.drawCountdownBorder(batch, whiteSprite, w, h);
+        String numero = String.valueOf(seg);
+        bigFont.setColor(GameView.Palette.GUARD);
+        bigFont.draw(batch, numero, w / 2f - numero.length() * 11f, h / 2f + 16f);
         font.setColor(GameView.Palette.GLOW);
         String texto = "¡" + nombreDe(countdownLeaderId) + " debe conservar!  "
-                + (int) Math.ceil(restante) + "…";
-        font.draw(batch, texto, w / 2f - texto.length() * 4f, Gdx.graphics.getHeight() - 26);
+                + seg + "…";
+        font.draw(batch, texto, w / 2f - texto.length() * 4f, h - 26);
     }
 
     /**
@@ -1154,9 +1282,16 @@ public final class OnlineView {
             return;
         }
         int w = Gdx.graphics.getWidth();
+        int h = Gdx.graphics.getHeight();
+        // Borde pulsante y número grande (S7, F4 fase 2): la súbita comparte
+        // el tratamiento dramático de la cuenta final.
+        effects.drawCountdownBorder(batch, whiteSprite, w, h);
+        String numero = String.valueOf((int) Math.ceil(restante));
+        bigFont.setColor(GameView.Palette.GUARD);
+        bigFont.draw(batch, numero, w / 2f - numero.length() * 11f, h / 2f + 16f);
         font.setColor(GameView.Palette.GLOW);
         String texto = "¡MUERTE SÚBITA!  " + (int) Math.ceil(restante) + "…";
-        font.draw(batch, texto, w / 2f - texto.length() * 4f, Gdx.graphics.getHeight() - 26);
+        font.draw(batch, texto, w / 2f - texto.length() * 4f, h - 26);
     }
 
     /**
@@ -1218,26 +1353,29 @@ public final class OnlineView {
             batch.setColor(GameView.Palette.GUARD);
             batch.draw(whiteSprite, gx - guardSize / 2f, gy - guardSize / 2f,
                     guardSize, guardSize);
-            // Signo de alerta (F3 fase 6, S9 de 07 en su versión simple):
-            // «!» en Persecución, «?» en Búsqueda. La versión animada con
-            // rebote (Tier C de 02 §6) queda para F4; el estado ya viaja en
-            // el snapshot (decisión de fase 3) y la detección la decide el
+            // Signo de alerta (S9 de 07, F4 fase 2 con rebote): «!» en
+            // Persecución, «?» en Búsqueda, sobre la cabeza del guardia. El
+            // rebote salta en la transición de estado (MatchEffects); el
+            // estado ya viaja en el snapshot y la detección la decide el
             // servidor. font.draw usa el color de la fuente, no el del batch.
             char alerta = symbolFor(g.state());
             if (alerta != '\0') {
+                AlertBounce rebote = effects.bounceOf(g.id());
+                float hop = rebote == null ? 0f : rebote.offsetY();
                 font.setColor(alerta == '!' ? GameView.Palette.GUARD : GameView.Palette.TRAP);
-                font.draw(batch, String.valueOf(alerta), gx - 3f, gy - guardSize / 2f - 4f);
+                font.draw(batch, String.valueOf(alerta), gx - 3f,
+                        gy + guardSize / 2f + 10f - hop);
             }
         }
     }
 
     /**
-     * Signo de alerta sobre la cabeza de un guardia (F3 fase 6, S9 de
-     * {@code 07} en su versión simple): «!» en Persecución (el guardia te
-     * detectó y viene), «?» en Búsqueda (va a tu última posición conocida) y
-     * nada en Patrulla. Solo refleja el estado que ya viaja en el snapshot
-     * ({@code SnapshotGuard.state}); la detección autoritativa la decide el
-     * servidor (RF-09).
+     * Signo de alerta sobre la cabeza de un guardia (S9 de {@code 07}; F4
+     * fase 2 le añade el rebote de {@link AlertBounce} en la transición):
+     * «!» en Persecución (el guardia te detectó y viene), «?» en Búsqueda
+     * (va a tu última posición conocida) y nada en Patrulla. Solo refleja el
+     * estado que ya viaja en el snapshot ({@code SnapshotGuard.state}); la
+     * detección autoritativa la decide el servidor (RF-09).
      *
      * @param state estado del guardia en el snapshot
      * @return «!», «?» o {@code '\0'} si no hay alerta que mostrar
@@ -1355,6 +1493,19 @@ public final class OnlineView {
     }
 
     /**
+     * Fracción de vida del héroe local (la predicción, reconciliada con el
+     * snapshot): la usan la viñeta de vida crítica (A11) y el objetivo de la
+     * barra con retraso (S6). Mismo criterio que el HUD.
+     *
+     * @return fracción en {@code [0, 1]}
+     */
+    private float localHpFraction() {
+        int maxHp = prediction.heroClass() == null ? 100 : prediction.heroClass().maxHp();
+        int hp = Math.max(0, Math.min(maxHp, prediction.hp()));
+        return maxHp > 0 ? hp / (float) maxHp : 0f;
+    }
+
+    /**
      * HUD: nombre/clase, barra de vida (predicción), cooldown de habilidad
      * (estimación display-only desde el último {@code AbilityIntent} enviado
      * —F3 fase 6—; el servidor manda), cristales, depositados, respawn y
@@ -1374,6 +1525,10 @@ public final class OnlineView {
         float barW = 160f;
         batch.setColor(GameView.Palette.BLACK);
         batch.draw(whiteSprite, 8, hudY - 12, barW, 8);
+        // copia roja con retraso (S6, F4 fase 2): se queda atrás cuando baja
+        // la vida y la alcanza después; debajo de la barra principal
+        batch.setColor(GameView.Palette.GUARD);
+        batch.draw(whiteSprite, 8, hudY - 12, barW * effects.hpTrailFraction(), 8);
         batch.setColor(hp > maxHp / 3f ? GameView.Palette.FLOOR_A : GameView.Palette.GUARD);
         batch.draw(whiteSprite, 8, hudY - 12, barW * hp / (float) maxHp, 8);
         // Cooldown de habilidad (F3 fase 6): en el modo online el snapshot no
