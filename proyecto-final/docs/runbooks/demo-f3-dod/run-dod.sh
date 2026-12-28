@@ -19,7 +19,10 @@
 #   2. Guardias en el mundo: latido HB con guards=≥2 (GUARD_INITIAL_COUNT).
 #   3. Cristales: EV CRYSTAL_PICKED ≥1 y al menos un DEPOSITADO (o un EV
 #      CRYSTAL_DEPOSITED) — el bucle completo recoger→depositar (RF-11/13).
-#   4. Bonus: EV BONUS_SPAWNED ≥1 (drop 25 % de bloques rotos, RF-18).
+#   4. Bonus: EV BONUS_SPAWNED ≥1 (drop 25 % de bloques rotos, RF-18). El
+#      drop es probabilístico: con pocos bloques rotos, 0 bonus es el
+#      comportamiento esperado (P(0|k)=0.75^k) → AVISO calibrado; solo
+#      FALLA con ≥20 bloques rotos y 0 bonus (P≈0.3 %: regresión real).
 #   4b. IA de guardias en acción: EV GUARD_ALERTED ≥1 y GUARD_LOST_TARGET
 #       (el servidor los difunde cuando un guardia detecta o pierde al
 #       héroe: patrulla→perseguición→búsqueda funcionando en vivo).
@@ -302,10 +305,21 @@ fi
 
 BONUS=$(ev_count BONUS_SPAWNED)
 BONPICK=$(ev_count BONUS_PICKED)
+BLOCKS=$(ev_count BLOCK_DESTROYED)
+# El drop es 25 % por bloque roto (BONUS_DROP_CHANCE): una partida con pocos
+# bloques puede legítimamente no generar bonus — P(0 | k bloques) = 0.75^k
+# (medido: la corrida de línea base de F4 fase 0 tuvo 2 bloques → 0 bonus,
+# comportamiento esperado al 56 %; las corridas 1 y 3 tuvieron 26 y ~15
+# bloques → 6 y 4 bonus). El check solo FALLA con muchos bloques y 0 bonus
+# (P(0 | 20) ≈ 0.3 %: señal real de regresión del drop). La evidencia del
+# mecanismo son los tests de dominio (F3 fase 4) y las corridas con bonus.
+P0=$(( 100 * (3 ** BLOCKS) / (4 ** BLOCKS) ))
 if [ "$BONUS" -ge 1 ]; then
-  ok "Check 4: bonus en la partida — $BONUS generado(s) (drop 25 % de bloques rotos), $BONPICK recogido(s)"
+  ok "Check 4: bonus en la partida — $BONUS generado(s) de $BLOCKS bloque(s) roto(s) (drop 25 %), $BONPICK recogido(s)"
+elif [ "$BLOCKS" -ge 20 ]; then
+  bad "Check 4: $BLOCKS bloques rotos y 0 bonus — sospechoso (P(0)≈$P0 %): posible regresión del drop (RF-18)"
 else
-  bad "Check 4: ningún bonus se generó en toda la partida (EV BONUS_SPAWNED=0)"
+  warn "Check 4: 0 bonus con solo $BLOCKS bloque(s) roto(s) — comportamiento esperado (drop 25 %/bloque: P(0)=$P0 %). Evidencia del mecanismo: tests de dominio (F3 fase 4) + corridas 1 y 3 de este runbook (6 y 4 bonus)."
 fi
 
 ALERT=$(ev_count GUARD_ALERTED)
