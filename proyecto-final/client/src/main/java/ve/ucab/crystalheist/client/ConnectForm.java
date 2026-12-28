@@ -31,7 +31,9 @@ public final class ConnectForm {
         /** Clave del servidor (opcional). */
         KEY,
         /** Botón CONECTAR. */
-        CONNECT
+        CONNECT,
+        /** Botón BUSCAR LAN (descubrimiento UDP, doc 13 §4.4). */
+        LAN_SCAN
     }
 
     private static final int MAX_PORT_DIGITS = 5;
@@ -125,6 +127,7 @@ public final class ConnectForm {
         fields.add(Field.PORT);
         fields.add(Field.KEY);
         fields.add(Field.CONNECT);
+        fields.add(Field.LAN_SCAN);
         return fields;
     }
 
@@ -277,6 +280,44 @@ public final class ConnectForm {
             throw new IllegalStateException(error);
         }
         return base.withConnection(effectiveHost(), effectivePort(), effectiveKey());
+    }
+
+    /**
+     * Rellena el formulario con una partida descubierta en la LAN (F4 fase 4,
+     * doc 13 §4.4): cambia al modo OTRO y copia la IP y el puerto TCP de la
+     * oferta. La IP se copia tal cual (sin filtrar por {@code typeChar}) porque
+     * viene de {@link ServerOffer}, ya validada; así funcionan también las
+     * direcciones IPv6. El resto de campos (clave) se conservan.
+     *
+     * @param offer partida descubierta
+     * @throws NullPointerException si la oferta es {@code null}
+     */
+    public void applyOffer(ServerOffer offer) {
+        if (offer == null) {
+            throw new NullPointerException("offer no puede ser null");
+        }
+        mode = ConnectionTarget.Mode.OTHER;
+        hostInput = offer.address().getHostAddress();
+        portInput = String.valueOf(offer.tcpPort());
+        if (field == Field.HOST) {
+            field = Field.TARGET;
+        }
+    }
+
+    /**
+     * Etiqueta legible de una oferta para la lista de resultados: nombre del
+     * anfitrión, {@code IP:puerto} y jugadores ({@code actuales/máx}). Pura,
+     * para probar sin red.
+     *
+     * @param offer partida descubierta
+     * @return texto para mostrar (p. ej. {@code "Ana  192.168.1.5:5555  (1/3)"})
+     */
+    public static String offerLabel(ServerOffer offer) {
+        if (offer == null) {
+            return "";
+        }
+        return offer.hostName() + "  " + offer.address().getHostAddress() + ":"
+                + offer.tcpPort() + "  (" + offer.players() + "/" + offer.maxPlayers() + ")";
     }
 
     /**

@@ -13,6 +13,8 @@ import java.io.IOException;
 import java.net.BindException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import ve.ucab.crystalheist.net.ConnectionTarget;
 
 /**
@@ -32,6 +34,8 @@ import ve.ucab.crystalheist.net.ConnectionTarget;
  */
 public final class MainView implements ApplicationListener {
 
+    private static final Logger LOG = Logger.getLogger(MainView.class.getName());
+
     private static final String[] OPCIONES = {"SOLO", "ONLINE / LAN", "ALOJAR PARTIDA"};
 
     private static final String[][] DESCRIPCIONES = {
@@ -44,7 +48,15 @@ public final class MainView implements ApplicationListener {
     private GameView soloView;
     private OnlineView onlineView;
     private ConnectView connectView;
+    /** Menú de ajustes modal (F4 fase 4, A4); {@code null} si no está abierto. */
+    private SettingsView settingsView;
     private EmbeddedServer hostedServer;
+    /**
+     * Rescriptor de descubrimiento LAN (F4 fase 4): corre junto al servidor
+     * embebido cuando esta PC aloja la partida, para que otros clientes de la
+     * LAN la descubran por UDP (doc 13 §4.4). {@code null} si no se aloja.
+     */
+    private LanResponder lanResponder;
     private SpriteBatch batch;
     private BitmapFont font;
     private Texture whiteSprite;
@@ -54,8 +66,22 @@ public final class MainView implements ApplicationListener {
      * hay dispositivo de audio (el juego sigue en silencio).
      */
     private GameAudio audio;
+    /**
+     * Mezcla de audio (F4): se carga de {@code audio.properties} en {@link
+     * #create()} y se conserva aunque no haya dispositivo de audio ({@link
+     * #audio} quedaría {@code null}), para que el menú de ajustes siempre
+     * tenga una mezcla que editar y guardar.
+     */
+    private AudioMixer audioMixer;
     private int menuCursor;
     private int pendingMode = -1;
+    /**
+     * Fotogramas de enfriamiento de la entrada del menú (F4 fase 4): justo
+     * después de cerrar el menú de ajustes se ignora la entrada un par de
+     * fotogramas para que la tecla de cierre (ENTER/ESC) no la lea el menú como
+     * «confirmar modo» o «salir».
+     */
+    private int menuInputLock;
     private String menuError;
 
     /**
@@ -68,10 +94,11 @@ public final class MainView implements ApplicationListener {
     @Override
     public void create() {
         // Audio (F4): la mezcla se carga de audio.properties (defaults si
-        // falta); sin dispositivo de audio el juego sigue en silencio.
-        AudioMixer mixer = AudioMixer.load(Path.of(AudioMixer.FILE_NAME));
+        // falta); sin dispositivo de audio el juego sigue en silencio. La
+        // mezcla se conserva en audioMixer para el menú de ajustes (A4).
+        this.audioMixer = AudioMixer.load(Path.of(AudioMixer.FILE_NAME));
         try {
-            this.audio = new GameAudio(mixer);
+            this.audio = new GameAudio(audioMixer);
         } catch (RuntimeException e) {
             Gdx.app.log(MainView.class.getName(), "audio no disponible: " + e);
             this.audio = null;
@@ -119,6 +146,8 @@ public final class MainView implements ApplicationListener {
             onlineView.render();
         } else if (connectView != null) {
             connectView.render();
+        } else if (settingsView != null) {
+            settingsView.render();
         } else {
             renderMenu();
         }
@@ -134,6 +163,13 @@ public final class MainView implements ApplicationListener {
 
     @Override
     public void dispose() {
+        // F4 fase 4: si el menú de ajustes sigue abierto al salir, se cierra
+        // (guarda la mezcla) antes que el resto. closeSettings no recrea los
+        // recursos del menú porque batch todavía existe en este punto.
+        if (settingsView != null) {
+            settingsView.dispose();
+            settingsView = null;
+        }
         if (soloView != null) {
             soloView.dispose();
         } else if (onlineView != null) {
@@ -143,6 +179,10 @@ public final class MainView implements ApplicationListener {
             if (hostedServer != null) {
                 hostedServer.close();
                 hostedServer = null;
+            }
+            if (lanResponder != null) {
+                lanResponder.close();
+                lanResponder = null;
             }
         } else if (connectView != null) {
             connectView.dispose();
@@ -154,6 +194,10 @@ public final class MainView implements ApplicationListener {
         if (hostedServer != null) {
             hostedServer.close();
             hostedServer = null;
+        }
+        if (lanResponder != null) {
+            lanResponder.close();
+            lanResponder = null;
         }
         // el audio es dueño de esta clase: se libera al final (las vistas ya
         // soltaron su referencia)
@@ -190,34 +234,47 @@ public final class MainView implements ApplicationListener {
             return;
         }
 
-        int cursorAnterior = menuCursor;
-        if (Gdx.input.isKeyJustPressed(Input.Keys.A) || Gdx.input.isKeyJustPressed(Input.Keys.LEFT)
-                || Gdx.input.isKeyJustPressed(Input.Keys.D) || Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)
-                || Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
-            menuCursor = (menuCursor + 1) % OPCIONES.length;
-        }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1)) {
-            menuCursor = 0;
-        }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_2)) {
-            menuCursor = 1;
-        }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_3)) {
-            menuCursor = 2;
-        }
-        if (menuCursor != cursorAnterior && audio != null) {
-            audio.playUi(SfxMap.UiCue.HOVER);
-        }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-            Gdx.app.exit();
-        }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
-                || Gdx.input.isKeyJustPressed(Input.Keys.J)) {
-            pendingMode = menuCursor;
-            if (audio != null) {
-                audio.playUi(SfxMap.UiCue.CLICK);
+        if (menuInputLock > 0) {
+            // F4 fase 4: enfriamiento justo después de cerrar el menú de
+            // ajustes — se ignora la entrada para que la tecla de cierre no la
+            // lea el menú como «confirmar modo» o «salir».
+            menuInputLock--;
+        } else {
+            int cursorAnterior = menuCursor;
+            if (Gdx.input.isKeyJustPressed(Input.Keys.A) || Gdx.input.isKeyJustPressed(Input.Keys.LEFT)
+                    || Gdx.input.isKeyJustPressed(Input.Keys.D) || Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)
+                    || Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
+                menuCursor = (menuCursor + 1) % OPCIONES.length;
             }
-            return;
+            if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1)) {
+                menuCursor = 0;
+            }
+            if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_2)) {
+                menuCursor = 1;
+            }
+            if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_3)) {
+                menuCursor = 2;
+            }
+            if (menuCursor != cursorAnterior && audio != null) {
+                audio.playUi(SfxMap.UiCue.HOVER);
+            }
+            // F4 fase 4 (A4): S abre el menú de ajustes (volumen, pantalla
+            // completa, controles) desde el menú principal.
+            if (Gdx.input.isKeyJustPressed(Input.Keys.S)) {
+                openSettings();
+                return;
+            }
+            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+                Gdx.app.exit();
+            }
+            if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
+                    || Gdx.input.isKeyJustPressed(Input.Keys.J)) {
+                pendingMode = menuCursor;
+                if (audio != null) {
+                    audio.playUi(SfxMap.UiCue.CLICK);
+                }
+                return;
+            }
         }
 
         int w = Gdx.graphics.getWidth();
@@ -252,7 +309,7 @@ public final class MainView implements ApplicationListener {
             font.draw(batch, menuError, 24, 74);
         }
         font.setColor(GameView.Palette.GLOW);
-        font.draw(batch, "A / D o 1 / 2 / 3: elegir    ENTER o J: confirmar    ESC: salir",
+        font.draw(batch, "A / D o 1 / 2 / 3: elegir    ENTER o J: confirmar    S: ajustes    ESC: salir",
                 24, 46);
         font.setColor(GameView.Palette.WALL_TOP);
         font.draw(batch, "Jugador: " + config.name() + "   Servidor por defecto: "
@@ -312,6 +369,29 @@ public final class MainView implements ApplicationListener {
     }
 
     /**
+     * Abre el menú de ajustes modal (F4 fase 4, A4) sobre el menú principal.
+     * No libera los recursos del menú (conviven con los de la vista de ajustes);
+     * al cerrar se restauran.
+     */
+    private void openSettings() {
+        this.settingsView = new SettingsView(audioMixer, this::closeSettings);
+        settingsView.create();
+    }
+
+    /**
+     * Cierra el menú de ajustes y vuelve al menú principal. El enfriamiento
+     * ({@link #menuInputLock}) evita que la tecla de cierre (ENTER/ESC) la lea
+     * el menú como «confirmar modo» o «salir» en el fotograma siguiente.
+     */
+    private void closeSettings() {
+        this.settingsView = null;
+        menuInputLock = 2;
+        if (batch == null) {
+            createMenuResources();
+        }
+    }
+
+    /**
      * Arranca el servidor embebido (Alojar partida) y conecta el cliente a
      * {@code localhost}. Si el puerto está ocupado vuelve al menú con un
      * mensaje claro.
@@ -332,8 +412,30 @@ public final class MainView implements ApplicationListener {
         int actualPort = server.port();
         LauncherConfig local = config.withConnection(ConnectionTarget.LOCAL_HOST, actualPort, key);
         this.hostedServer = server;
+        // F4 fase 4 (doc 13 §4.4): junto al servidor embebido corre el
+        // rescriptor de descubrimiento LAN, para que otros clientes de la LAN
+        // encuentren esta partida con el "buscar LAN" del ConnectView.
+        startLanResponder(config.name(), actualPort, server);
         List<String> ips = EmbeddedServer.localIpv4();
         openOnline(ConnectionTarget.local(actualPort), local, server, ips);
+    }
+
+    /**
+     * Arranca el rescriptor UDP de descubrimiento LAN para la partida alojada.
+     * Falla de modo silencioso: el descubrimiento es comodidad, no el único
+     * camino (la ruta manual por IP siempre existe, doc 13 §4.5), así que un
+     * UDP 5556 ocupado no impide alojar.
+     */
+    private void startLanResponder(String hostName, int tcpPort, EmbeddedServer server) {
+        try {
+            LanResponder responder = new LanResponder(hostName, tcpPort, server::playersConnected);
+            responder.start();
+            this.lanResponder = responder;
+        } catch (IOException e) {
+            // Sin descubrimiento automático; la conexión manual sigue funcionando.
+            LOG.log(Level.WARNING, "lan-responder: no se pudo abrir el UDP "
+                    + LanDiscovery.PORT + ", solo conexión manual", e);
+        }
     }
 
     /** Abre la vista online con el destino y (si aloja) el servidor embebido. */
@@ -346,6 +448,9 @@ public final class MainView implements ApplicationListener {
         }
         this.onlineView = new OnlineView(target, onlineConfig, hosted, hostedIps);
         onlineView.setAudio(audio);
+        // F4 fase 4 (A4): la mezcla para el menú de ajustes local (ESC en
+        // partida). MainView la carga y guarda; se pasa aunque audio sea null.
+        onlineView.setAudioMixer(audioMixer);
         onlineView.create();
     }
 

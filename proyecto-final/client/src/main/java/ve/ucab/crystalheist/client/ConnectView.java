@@ -9,6 +9,10 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import ve.ucab.crystalheist.net.ConnectionTarget;
 
@@ -33,6 +37,28 @@ public final class ConnectView implements InputProcessor {
     private BitmapFont font;
     private Texture whiteSprite;
     private String error;
+
+    /**
+     * Estado del descubrimiento LAN (F4 fase 4, doc 13 §4.4). El scan corre en
+     * un hilo daemon (no bloquea el render); {@link #lanScanGeneration}
+     * invalida el resultado de un scan cancelado o reemplazado, para que un
+     * hilo viejo no vuelva a abrir la lista.
+     */
+    private enum LanState {
+        /** Formulario normal (ningún overlay). */
+        IDLE,
+        /** Broadcast en curso. */
+        SCANNING,
+        /** Hay ofertas que mostrar. */
+        RESULTS,
+        /** Scan terminado sin partidas. */
+        EMPTY
+    }
+
+    private volatile LanState lanState = LanState.IDLE;
+    private volatile List<ServerOffer> lanOffers = List.of();
+    private int lanSelected;
+    private final AtomicInteger lanScanGeneration = new AtomicInteger();
 
     /**
      * @param base configuración de arranque (valores del servidor público)
@@ -113,27 +139,102 @@ public final class ConnectView implements InputProcessor {
         drawFieldRow("Clave", keyDisplay, ConnectForm.Field.KEY,
                 rowX, h - 250, rowW, rowH, true);
 
-        // botón CONECTAR
+        // botones CONECTAR y BUSCAR LAN (centrados como par; F4 fase 4 añade
+        // el descubrimiento UDP, doc 13 §4.4)
         float btnW = 190f;
         float btnH = 36f;
-        float btnX = (w - btnW) / 2f;
+        float btnGap = 16f;
+        float pairW = btnW * 2 + btnGap;
+        float pairX = (w - pairW) / 2f;
         float btnY = 84f;
-        boolean connectSelected = form.field() == ConnectForm.Field.CONNECT;
-        batch.setColor(connectSelected ? GameView.Palette.GLOW : GameView.Palette.WALL_TOP);
-        batch.draw(whiteSprite, btnX - 2, btnY - 2, btnW + 4, btnH + 4);
-        batch.setColor(connectSelected ? GameView.Palette.WALL : GameView.Palette.BG);
-        batch.draw(whiteSprite, btnX, btnY, btnW, btnH);
-        font.setColor(connectSelected ? GameView.Palette.GLOW : GameView.Palette.WHITE);
-        font.draw(batch, "CONECTAR (ENTER)", btnX + 30, btnY + 23);
+        drawActionButton("CONECTAR (ENTER)", ConnectForm.Field.CONNECT,
+                pairX, btnY, btnW, btnH);
+        drawActionButton("BUSCAR LAN", ConnectForm.Field.LAN_SCAN,
+                pairX + btnW + btnGap, btnY, btnW, btnH);
 
         if (error != null) {
             font.setColor(GameView.Palette.GUARD);
             font.draw(batch, error, 16, 66);
         }
         font.setColor(GameView.Palette.GLOW);
-        font.draw(batch, "Flechas / TAB: campo     ENTER: conectar     ESC: salir",
+        font.draw(batch, "Flechas / TAB: campo     ENTER: acción     ESC: salir",
                 16, 28);
+        drawLanOverlay(w, h);
         batch.end();
+    }
+
+    /** Dibuja un botón del menú (CONECTAR / BUSCAR LAN) con su estado. */
+    private void drawActionButton(String label, ConnectForm.Field buttonField,
+            float x, float y, float w, float h) {
+        boolean selected = form.field() == buttonField;
+        batch.setColor(selected ? GameView.Palette.GLOW : GameView.Palette.WALL_TOP);
+        batch.draw(whiteSprite, x - 2, y - 2, w + 4, h + 4);
+        batch.setColor(selected ? GameView.Palette.WALL : GameView.Palette.BG);
+        batch.draw(whiteSprite, x, y, w, h);
+        font.setColor(selected ? GameView.Palette.GLOW : GameView.Palette.WHITE);
+        font.draw(batch, label, x + 16, y + 23);
+    }
+
+    /**
+     * Overlay del descubrimiento LAN (F4 fase 4): «Buscando…» mientras corre el
+     * broadcast, la lista de ofertas cuando hay, o el aviso de «ninguna» si el
+     * scan no encontró partidas. Se dibuja encima del formulario; la navegación
+     * la maneja {@link #keyDown}.
+     */
+    private void drawLanOverlay(int w, int h) {
+        LanState state = lanState;
+        if (state == LanState.IDLE) {
+            return;
+        }
+        float panelX = 40f;
+        float panelY = 120f;
+        float panelW = w - 80f;
+        float panelH = 210f;
+        // fondo oscuro semitransparente + marco
+        batch.setColor(0f, 0f, 0f, 0.82f);
+        batch.draw(whiteSprite, panelX, panelY, panelW, panelH);
+        batch.setColor(GameView.Palette.GLOW);
+        batch.draw(whiteSprite, panelX - 2, panelY - 2, panelW + 4, 2);
+        batch.draw(whiteSprite, panelX - 2, panelY + panelH, panelW + 4, 2);
+        batch.draw(whiteSprite, panelX - 2, panelY, 2, panelH);
+        batch.draw(whiteSprite, panelX + panelW, panelY, 2, panelH);
+
+        float tx = panelX + 20f;
+        if (state == LanState.SCANNING) {
+            font.setColor(GameView.Palette.GLOW);
+            font.draw(batch, "BUSCANDO PARTIDAS EN LA LAN…", tx, panelY + panelH - 24);
+            font.setColor(GameView.Palette.WALL_TOP);
+            font.draw(batch, "Enviando broadcast al puerto UDP " + LanDiscovery.PORT,
+                    tx, panelY + panelH - 50);
+            font.draw(batch, "ESC cancela", tx, panelY + 24);
+            return;
+        }
+        if (state == LanState.EMPTY) {
+            font.setColor(GameView.Palette.GLOW);
+            font.draw(batch, "NO SE ENCONTRÓ NINGUNA PARTIDA", tx, panelY + panelH - 24);
+            font.setColor(GameView.Palette.WALL_TOP);
+            font.draw(batch, "La red puede filtrar el broadcast (doc 13 §4.5).", tx, panelY + panelH - 52);
+            font.draw(batch, "Usa la conexión manual: destino OTRO + IP y puerto.", tx, panelY + panelH - 74);
+            font.draw(batch, "ENTER o ESC cierra", tx, panelY + 24);
+            return;
+        }
+        // RESULTS: lista de ofertas
+        font.setColor(GameView.Palette.GLOW);
+        font.draw(batch, "PARTIDAS EN LA LAN  (" + lanOffers.size() + ")", tx, panelY + panelH - 24);
+        List<ServerOffer> offers = lanOffers;
+        float lineY = panelY + panelH - 54;
+        for (int i = 0; i < offers.size(); i++) {
+            boolean sel = i == lanSelected;
+            font.setColor(sel ? GameView.Palette.GLOW : GameView.Palette.WALL_TOP);
+            String prefix = sel ? "▸ " : "  ";
+            font.draw(batch, prefix + ConnectForm.offerLabel(offers.get(i)), tx, lineY);
+            lineY -= 26f;
+            if (lineY < panelY + 40f) {
+                break;
+            }
+        }
+        font.setColor(GameView.Palette.WALL_TOP);
+        font.draw(batch, "↑/↓ elegir    ENTER conectar    ESC volver", tx, panelY + 24);
     }
 
     private boolean hostEditable() {
@@ -204,18 +305,81 @@ public final class ConnectView implements InputProcessor {
     }
 
     // ------------------------------------------------------------------
+    // Descubrimiento LAN (F4 fase 4, doc 13 §4.4)
+    // ------------------------------------------------------------------
+
+    /**
+     * Lanza el broadcast de descubrimiento en un hilo daemon (no bloquea el
+     * render). {@link #lanScanGeneration} marca este scan como el vigente: si
+     * el usuario cancela o vuelve a buscar antes de termine, el hilo viejo no
+     * escribe su resultado.
+     */
+    private void startLanScan() {
+        int generation = lanScanGeneration.incrementAndGet();
+        lanOffers = List.of();
+        lanSelected = 0;
+        lanState = LanState.SCANNING;
+        error = null;
+        Thread scan = new Thread(() -> {
+            List<ServerOffer> found;
+            try {
+                found = LanDiscovery.scan();
+            } catch (IOException e) {
+                found = List.of();
+            }
+            if (lanScanGeneration.get() == generation) {
+                lanOffers = found;
+                lanState = found.isEmpty() ? LanState.EMPTY : LanState.RESULTS;
+            }
+        }, "lan-scan");
+        scan.setDaemon(true);
+        scan.start();
+    }
+
+    /** Cierra el overlay LAN e invalida un scan en curso. */
+    private void cancelLanScan() {
+        lanScanGeneration.incrementAndGet();
+        lanState = LanState.IDLE;
+    }
+
+    /**
+     * Aplica la oferta seleccionada al formulario (modo OTRO + IP + puerto) y
+     * cierra el overlay dejando el foco en CONECTAR, para que el siguiente ENTER
+     * conecte a la partida descubierta.
+     */
+    private void selectLanOffer() {
+        List<ServerOffer> offers = lanOffers;
+        if (lanSelected >= 0 && lanSelected < offers.size()) {
+            form.applyOffer(offers.get(lanSelected));
+            form.selectField(ConnectForm.Field.CONNECT);
+            error = null;
+        }
+        lanScanGeneration.incrementAndGet();
+        lanState = LanState.IDLE;
+    }
+
+    // ------------------------------------------------------------------
     // InputProcessor
     // ------------------------------------------------------------------
 
     @Override
     public boolean keyDown(int keycode) {
+        LanState state = lanState;
+        if (state != LanState.IDLE) {
+            // Overlay LAN abierto (scan o lista): sus teclas son modales.
+            return lanKeyDown(keycode, state);
+        }
         switch (keycode) {
             case Input.Keys.ESCAPE -> {
                 Gdx.app.exit();
                 return true;
             }
             case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> {
-                tryConnect();
+                if (form.field() == ConnectForm.Field.LAN_SCAN) {
+                    startLanScan();
+                } else {
+                    tryConnect();
+                }
                 return true;
             }
             case Input.Keys.UP -> {
@@ -257,8 +421,45 @@ public final class ConnectView implements InputProcessor {
         }
     }
 
+    /** Teclas mientras el overlay LAN está abierto (scan en curso o lista). */
+    private boolean lanKeyDown(int keycode, LanState state) {
+        switch (keycode) {
+            case Input.Keys.ESCAPE -> {
+                cancelLanScan();
+                return true;
+            }
+            case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> {
+                if (state == LanState.RESULTS) {
+                    selectLanOffer();
+                } else {
+                    cancelLanScan(); // EMPTY cierra; SCANNING lo ignora
+                }
+                return true;
+            }
+            case Input.Keys.UP -> {
+                if (state == LanState.RESULTS && lanSelected > 0) {
+                    lanSelected--;
+                }
+                return true;
+            }
+            case Input.Keys.DOWN, Input.Keys.TAB -> {
+                if (state == LanState.RESULTS && lanSelected < lanOffers.size() - 1) {
+                    lanSelected++;
+                }
+                return true;
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
     @Override
     public boolean keyTyped(char character) {
+        if (lanState != LanState.IDLE) {
+            // Overlay LAN abierto: es modal, no se teclea en el formulario.
+            return true;
+        }
         if (character >= 32 && character < 127) {
             form.typeChar(character);
             error = null;

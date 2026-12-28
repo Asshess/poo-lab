@@ -56,7 +56,7 @@ class MultiRoomIntegrationTest {
     private static ServerConfig configMulti(int maxRooms, long emptyRoomCloseMillis) {
         return new ServerConfig(0, CLAVE, 16, 16, 60,
                 5_000, 10_000, emptyRoomCloseMillis, 64, 300, 300,
-                maxRooms, 5_000);
+                maxRooms, 5_000, 600_000);
     }
 
     private static GameServer servidor(ServerConfig config) throws IOException {

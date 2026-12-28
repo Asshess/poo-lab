@@ -190,12 +190,65 @@ class ConnectFormTest {
         form.moveField(1);
         assertEquals(ConnectForm.Field.CONNECT, form.field());
         form.moveField(1);
+        assertEquals(ConnectForm.Field.LAN_SCAN, form.field(), "tras conectar viene buscar LAN");
+        form.moveField(1);
         assertEquals(ConnectForm.Field.TARGET, form.field(), "vuelve al inicio");
         form.moveField(-1);
-        assertEquals(ConnectForm.Field.CONNECT, form.field(), "hacia atrás da la vuelta");
+        assertEquals(ConnectForm.Field.LAN_SCAN, form.field(), "hacia atrás da la vuelta");
         // al salir de OTHER con HOST seleccionado, el foco vuelve a TARGET
         form.selectField(ConnectForm.Field.HOST);
         form.cycleMode(1); // PUBLIC
         assertEquals(ConnectForm.Field.TARGET, form.field());
+    }
+
+    @Test
+    void buscarLanEstaSiempreVisible() {
+        // F4 fase 4: el botón de descubrimiento existe en los tres modos.
+        for (ConnectionTarget.Mode m : ConnectionTarget.Mode.values()) {
+            ConnectForm form = new ConnectForm(base());
+            while (form.mode() != m) {
+                form.cycleMode(1);
+            }
+            assertTrue(form.visibleFields().contains(ConnectForm.Field.LAN_SCAN),
+                    "BUSCAR LAN debe estar en el modo " + m);
+        }
+    }
+
+    @Test
+    void aplicarUnaOfertaRellenaHostYPuertoEnModoOtro() {
+        ConnectForm form = new ConnectForm(base());
+        // partimos del servidor público, con clave escrita
+        ServerOffer offer = new ServerOffer(loopback(), "Ana", 5555, 1, 3);
+        form.applyOffer(offer);
+        assertEquals(ConnectionTarget.Mode.OTHER, form.mode(), "la oferta fuerza el modo OTRO");
+        assertEquals("127.0.0.1", form.hostInput());
+        assertEquals(5555, form.effectivePort());
+        assertNull(form.validationError(), "la oferta deja el formulario válido");
+        assertEquals("secreta", form.effectiveKey(), "la clave se conserva");
+        ConnectionTarget target = form.target();
+        assertEquals(ConnectionTarget.Mode.OTHER, target.mode());
+        assertEquals("127.0.0.1", target.host());
+        assertEquals(5555, target.port());
+    }
+
+    @Test
+    void aplicarUnaOfertaNulaLanza() {
+        ConnectForm form = new ConnectForm(base());
+        assertThrows(NullPointerException.class, () -> form.applyOffer(null));
+    }
+
+    @Test
+    void laEtiquetaDeUnaOfertaMuestraNombreIpYJugadores() {
+        ServerOffer offer = new ServerOffer(loopback(), "Ana", 5555, 1, 3);
+        assertEquals("Ana  127.0.0.1:5555  (1/3)", ConnectForm.offerLabel(offer));
+        assertEquals("", ConnectForm.offerLabel(null), "null da etiqueta vacía, no lanza");
+    }
+
+    private static java.net.InetAddress loopback() {
+        try {
+            return java.net.InetAddress.getByName("127.0.0.1");
+        } catch (java.net.UnknownHostException e) {
+            throw new AssertionError("loopback siempre resuelve", e);
+        }
     }
 }

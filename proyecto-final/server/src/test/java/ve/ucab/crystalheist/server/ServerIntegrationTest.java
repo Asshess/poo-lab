@@ -75,7 +75,7 @@ class ServerIntegrationTest {
         // F2 (auto-join tras el Hello, re-apertura con el mismo código).
         return new ServerConfig(0, CLAVE, maxTotal, maxPorIp, 60,
                 5_000, 10_000, 10_000, 64, dormantTicks, countdownMillis,
-                1, 5_000);
+                1, 5_000, 600_000);
     }
 
     private static GameServer servidor(ServerConfig config) throws IOException {
@@ -540,6 +540,106 @@ class ServerIntegrationTest {
     }
 
     /**
+     * F4 fase 4 (doc 15 §3): una sala {@code OPEN} con jugadores pero
+     * <b>sin actividad</b> (nadie listo ni actuando) se cierra a los 10 min.
+     * Caso que viola el plazo (9 min 59 s) y caso que lo cumple (10 min), con
+     * el reloj inyectado y la máquina de estados sin hilo (runOnce).
+     */
+    @Test
+    void laSalaConJugadoresInactivaSeCierraADiezMinutos() {
+        ServerConfig cfg = configDePrueba(16, 16, 60, 3_000);
+        FakeClock relojGestor = new FakeClock();
+        FakeClock relojSala = new FakeClock();
+        RoomManager gestor = new RoomManager(cfg, relojGestor, "AAAA");
+        Room sala = new Room("BBBB", cfg, relojSala, gestor);
+
+        sala.submit(new RoomCommand.Join(1, "Ana"));
+        sala.runOnce();
+        assertEquals(RoomState.OPEN, sala.state());
+
+        // Caso que viola: 9 min 59 s no bastan.
+        relojSala.advance(599_999);
+        sala.runOnce();
+        assertEquals(RoomState.OPEN, sala.state(), "a 9 min 59 s la sala sigue abierta");
+
+        // Caso que cumple: cruzar los 10 min la cierra.
+        relojSala.advance(1);
+        sala.runOnce();
+        assertEquals(RoomState.CLOSED, sala.state());
+    }
+
+    /**
+     * F4 fase 4: la actividad reinicia el plazo de inactividad. Ana se lista
+     * a los 9 min de llegar: el plazo corre desde <em>ese</em> gesto, no desde
+     * la llegada (con un puesto listo no arranca la cuenta: {@code allReady}
+     * exige los 3).
+     */
+    @Test
+    void laActividadReiniciaElPlazoDeCierreInactivo() {
+        ServerConfig cfg = configDePrueba(16, 16, 60, 3_000);
+        FakeClock relojGestor = new FakeClock();
+        FakeClock relojSala = new FakeClock();
+        RoomManager gestor = new RoomManager(cfg, relojGestor, "AAAA");
+        Room sala = new Room("BBBB", cfg, relojSala, gestor);
+
+        sala.submit(new RoomCommand.Join(1, "Ana"));
+        sala.runOnce();
+
+        // A los 9 min Ana se lista: la actividad reinicia el plazo.
+        relojSala.advance(540_000);
+        sala.submit(new RoomCommand.ReadyToggleMsg(1, true));
+        sala.runOnce();
+        assertEquals(RoomState.OPEN, sala.state(),
+                "listarse solo (1 de 3) no arranca la cuenta");
+
+        // t = 18 min 59 s (9 min 59 s desde el listarse): sigue abierta.
+        relojSala.advance(599_999);
+        sala.runOnce();
+        assertEquals(RoomState.OPEN, sala.state(),
+                "a t = 18 min 59 s solo pasaron 9 min 59 s desde la última acción");
+
+        // t = 19 min (10 min desde el listarse): cerrada.
+        relojSala.advance(1);
+        sala.runOnce();
+        assertEquals(RoomState.CLOSED, sala.state());
+    }
+
+    /**
+     * F4 fase 4: una sala con <b>partida en curso</b> nunca se cierra por
+     * inactividad — el plazo solo aplica a salas {@code OPEN} (doc 15 §3). La
+     * cuenta regresiva ya pasó a {@code IN_MATCH}; 10 min de reloj sin
+     * comandos no la cierran.
+     */
+    @Test
+    void unaSalaConPartidaEnCursoNoSeCierraPorInactividad() {
+        ServerConfig cfg = configDePrueba(16, 16, 60, 3_000);
+        FakeClock relojGestor = new FakeClock();
+        FakeClock relojSala = new FakeClock();
+        RoomManager gestor = new RoomManager(cfg, relojGestor, "AAAA");
+        Room sala = new Room("BBBB", cfg, relojSala, gestor);
+
+        // Tres sentados y listos → COUNTDOWN → (a los 3 s) IN_MATCH.
+        sala.submit(new RoomCommand.Join(1, "Ana"));
+        sala.submit(new RoomCommand.Join(2, "Bob"));
+        sala.submit(new RoomCommand.Join(3, "Cal"));
+        sala.runOnce();
+        sala.submit(new RoomCommand.ReadyToggleMsg(1, true));
+        sala.submit(new RoomCommand.ReadyToggleMsg(2, true));
+        sala.submit(new RoomCommand.ReadyToggleMsg(3, true));
+        sala.runOnce();
+        assertEquals(RoomState.COUNTDOWN, sala.state());
+        relojSala.advance(3_000);
+        sala.runOnce();
+        assertEquals(RoomState.IN_MATCH, sala.state(), "la partida arranca tras la cuenta");
+
+        // 10 min de inactividad en plena partida: la sala no se cierra.
+        relojSala.advance(600_000);
+        sala.runOnce();
+        assertEquals(RoomState.IN_MATCH, sala.state(),
+                "una partida en curso no se cierra por inactividad");
+    }
+
+    /**
      * Punto (g): {@code ConfigureMatch} lo envía solo el anfitrión; quien
      * no lo es recibe {@code NO_ERES_ANFITRION} (decisión 8), y el
      * anfitrión sí puede cambiar las opciones.
@@ -628,7 +728,7 @@ class ServerIntegrationTest {
     @Test
     void elHelloQueNoLlegaEnElPlazoCierraLaConexion() throws Exception {
         ServerConfig cfg = new ServerConfig(0, CLAVE, 16, 16, 60,
-                250, 10_000, 10_000, 64, 60, 3_000, 1, 5_000);
+                250, 10_000, 10_000, 64, 60, 3_000, 1, 5_000, 600_000);
         GameServer server = servidor(cfg);
         try {
             FakeClient mudo = FakeClient.connect(server.port());
@@ -648,7 +748,7 @@ class ServerIntegrationTest {
     @Test
     void elExcesoDeMensajesPorSegundoSeIgnoraYLaConexionSigueViva() throws Exception {
         ServerConfig cfg = new ServerConfig(0, CLAVE, 16, 16, 2,
-                5_000, 10_000, 10_000, 64, 60, 3_000, 1, 5_000);
+                5_000, 10_000, 10_000, 64, 60, 3_000, 1, 5_000, 600_000);
         GameServer server = servidor(cfg);
         try {
             FakeClient ana = FakeClient.connect(server.port());
@@ -731,7 +831,7 @@ class ServerIntegrationTest {
         java.net.ServerSocket ocupado = new java.net.ServerSocket(0);
         int puerto = ocupado.getLocalPort();
         ServerConfig cfg = new ServerConfig(puerto, CLAVE, 16, 16, 60,
-                5_000, 10_000, 10_000, 64, 60, 3_000, 1, 5_000);
+                5_000, 10_000, 10_000, 64, 60, 3_000, 1, 5_000, 600_000);
         GameServer server = new GameServer(cfg, new SystemClock(),
                 new FixedMapGenerator(), new Random(1L));
         try {

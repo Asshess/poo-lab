@@ -32,7 +32,7 @@ class MultiRoomTest {
     /** Config multi-sala: 4 salas, cooldown de creación 5 s. */
     private static ServerConfig configMulti(int maxRooms) {
         return new ServerConfig(0, CLAVE, 16, 16, 60,
-                5_000, 10_000, 10_000, 64, 900, 3_000, maxRooms, 5_000);
+                5_000, 10_000, 10_000, 64, 900, 3_000, maxRooms, 5_000, 600_000);
     }
 
     private static RoomManager managerCon(FakeClock clock, int maxRooms) {

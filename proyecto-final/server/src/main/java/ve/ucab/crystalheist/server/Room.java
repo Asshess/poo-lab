@@ -97,6 +97,13 @@ public final class Room {
     private GameLoop loop;
     private long countdownStartedAt = -1;
     private long emptySince = -1;
+    /**
+     * F4 fase 4: instante de la última actividad de la sala (un comando de
+     * jugador o el retorno al lobby tras una partida). Una sala {@code OPEN}
+     * con jugadores pero inactiva {@code inactiveRoomCloseMillis} (10 min, doc
+     * 15 §3) se cierra. Solo lo toca el hilo de la sala.
+     */
+    private long lastActivityMillis;
     private Thread thread;
     private volatile boolean closed;
 
@@ -158,6 +165,7 @@ public final class Room {
         this.seedRandom = seedRandom;
         this.visibility = visibility;
         this.createdAt = clock.millis();
+        this.lastActivityMillis = clock.millis();
         this.seed = nextSeed();
     }
 
@@ -313,6 +321,15 @@ public final class Room {
                 }
             } else {
                 emptySince = -1;
+                // F4 fase 4 (doc 15 §3): sala OPEN con jugadores pero SIN
+                // actividad (nadie listo ni actuando) se cierra a los 10 min.
+                // La actividad la reinicia touchActivity() (cada comando de
+                // jugador y el retorno al lobby tras partida). Una sala en
+                // partida no llega aquí (state != OPEN) y la vacía cierra antes
+                // a los 10 s — este plazo no la pisa.
+                if (now - lastActivityMillis >= config.inactiveRoomCloseMillis()) {
+                    closeRoom("sin actividad 10 min");
+                }
             }
         }
     }
@@ -334,6 +351,11 @@ public final class Room {
         if (closed) {
             return;
         }
+        // F4 fase 4: todo comando de jugador es actividad — reinicia el plazo
+        // de cierre por inactividad (doc 15 §3). El check solo corre en salas
+        // OPEN, así que tocar durante una partida es inocuo (afterMatch lo
+        // vuelve a reiniciar al terminar).
+        touchActivity();
         if (command instanceof RoomCommand.Join join) {
             handleJoin(join);
         } else if (command instanceof RoomCommand.ChooseClassMsg choose) {
@@ -547,15 +569,33 @@ public final class Room {
         }
         seed = nextSeed();
         state = RoomState.OPEN;
+        // F4 fase 4: el retorno al lobby es actividad — sin esto, una sala
+        // cuya partida acabó de durar más de 10 min se cerraría al instante
+        // (lastActivityMillis quedaría con el del último comando previo).
+        touchActivity();
         broadcastUpdate();
     }
 
+    /**
+     * F4 fase 4: reinicia el plazo de cierre por inactividad (doc 15 §3). Lo
+     * llama el hilo de la sala en cada comando de jugador y al volver al
+     * lobby tras una partida ({@link #afterMatch}). Solo lo toca el hilo de
+     * la sala (misma regla que el resto del estado del lobby).
+     */
+    private void touchActivity() {
+        lastActivityMillis = clock.millis();
+    }
+
     private void closeRoom() {
+        closeRoom("vacía");
+    }
+
+    private void closeRoom(String reason) {
         // En el diseño de sala única de F2 esto cicla cada 10 s mientras no
         // hay jugadores (test f lo exige): se loguea a FINE para no inundar
         // el log INFO (los eventos que importan al operador —código de sala,
         // conexiones, inicio de partida— siguen en INFO).
-        LOG.fine(() -> "sala " + code + ": vacía, se cierra (re-apertura con el mismo código)");
+        LOG.fine(() -> "sala " + code + ": " + reason + ", se cierra (re-apertura con el mismo código)");
         state = RoomState.CLOSED;
         manager.roomClosed(code);
     }

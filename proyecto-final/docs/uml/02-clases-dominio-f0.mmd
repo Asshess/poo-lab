@@ -1,4 +1,4 @@
-%% UML v10 (F4 fase 3, 28/12) — Clases del dominio (core) + mapas procedurales
+%% UML v11 (F4 fase 4, 28/12) — Clases del dominio (core) + mapas procedurales
 %% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
 %% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
 %% + cliente de red (menú Solo/Online-LAN/Alojar, ConnectionTarget, ConnectForm,
@@ -10,7 +10,11 @@
 %%   con cuenta final, robo y muerte súbita (fases 5-6) y salas múltiples con
 %%   revancha (fase 7). F4 fase 2 agrega la caja de jugos (MatchEffects y sus
 %%   piezas puras); F4 fase 3 agrega niebla con luces (FogOfWar.Light),
-%%   Minimap y EdgeArrow. Los mensajes de red/protocolo tienen diagrama propio:
+%%   Minimap y EdgeArrow; F4 fase 4 agrega UX (menú de ajustes SettingsForm/
+%%   SettingsView + ControlsHelp, mezcla AudioMixer, descubrimiento UDP LAN
+%%   ServerOffer/LanDiscovery/LanResponder) y cierre de sala inactiva en el
+%%   servidor (Room.lastActivityMillis + ServerConfig.inactiveRoomCloseMillis).
+%%   Los mensajes de red/protocolo tienen diagrama propio:
 %%   13-clases-red-protocolo.mmd; los estados, 03 (partida), 09 (guardia) y
 %%   12 (héroe).
 %% Debe coincidir con el código: si cambia una clase pública, se actualiza este
@@ -980,17 +984,22 @@ classDiagram
     }
 
     class MainView {
-        <<libGDX: ApplicationListener, menú Solo / Online-LAN / Alojar partida>>
+        <<libGDX: ApplicationListener, menú Solo / Online-LAN / Alojar partida; F4 fase 4: ajustes (tecla S) + rescriptor LAN en el anfitrión>>
         -LauncherConfig config
         -GameView soloView
         -OnlineView onlineView
         -ConnectView connectView
         -EmbeddedServer hostedServer
+        -LanResponder lanResponder «F4 fase 4: responde DISCOVER en el anfitrión (doc 13 §4.4); no en el servidor standalone»
+        -SettingsView settingsView «F4 fase 4: modal de ajustes (tecla S)»
+        -GameAudio audio «dueño: lo crea y libera esta clase»
+        -AudioMixer audioMixer «F4 fase 4: carga/guarda audio.properties; se pasa a OnlineView (setAudioMixer)»
         -SpriteBatch batch
         -BitmapFont font
         -Texture whiteSprite
         -int menuCursor
         -int pendingMode
+        -int menuInputLock «F4 fase 4: enfriamiento tras cerrar ajustes (la tecla de cierre no la lee el menú)»
         -String menuError
         +MainView(config)
         +create()
@@ -1002,8 +1011,11 @@ classDiagram
         -renderMenu()
         -startSolo()
         -startConnect()
-        -startHosting()
-        -openOnline(target, onlineConfig, hosted, hostedIps)
+        -startHosting() «F4 fase 4: arranca EmbeddedServer + startLanResponder()»
+        -startLanResponder() «F4 fase 4: LanResponder en el puerto UDP de descubrimiento»
+        -openOnline(target, onlineConfig, hosted, hostedIps) «F4 fase 4: setAudio(audio) + setAudioMixer(audioMixer)»
+        -openSettings() «F4 fase 4: new SettingsView(audioMixer, this::closeSettings)»
+        -closeSettings() «F4 fase 4: settingsView=null; menuInputLock=2»
         -disposeMenu()
         ~debeEsperarConfirmacion(hayModoPendiente, confirmPulsada)$ boolean
         ~describeHostError(error)$ String
@@ -1019,6 +1031,10 @@ classDiagram
         -Map~Integer,String~ nombresPorId
         -NetSession session
         -RoomMenuView roomMenu «F3 fase 7: se crea perezosamente»
+        -GameAudio audio «F4: dueño MainView (setAudio); null = sin audio»
+        -AudioMixer audioMixer «F4 fase 4: mezcla para el menú de ajustes local (setAudioMixer; existe aunque audio sea null)»
+        -SettingsView matchSettings «F4 fase 4: ajustes local sobre la partida viva (ENTER desde la pausa; el servidor manda, NetSession sigue recibiendo)»
+        -int matchInputLock «F4 fase 4: enfriamiento tras cerrar el menú de ajustes»
         -SpriteBatch batch
         -BitmapFont font
         -BitmapFont codeFont «código de sala 2.3× (setColor en ESTA instancia)»
@@ -1044,16 +1060,20 @@ classDiagram
         +resize(width, height)
         +render()
         +dispose()
+        +setAudio(audio) «F4: MainView inyecta el GameAudio (dueño)»
+        +setAudioMixer(audioMixer) «F4 fase 4: inyecta la mezcla para el menú de ajustes local»
         -renderRoomMenu() «F3 fase 7: delega en RoomMenuView»
         -reconnect()
         -renderLobby() «código enorme + chip de visibilidad + tarjetas»
         -drawHostingInfo(h)
         -renderCountdown()
         -renderGameOver() «F3 fase 5: ganador, stats y revancha»
-        -renderMatch(dt)
+        -renderMatch(dt) «F4 fase 4: early-return si matchSettings != null (dibuja el menú; el servidor manda)»
         -resetMatch() «F3 fase 5/6: retícula, predicción, banners y cooldown en cada MatchStart nuevo»
         -iniciarPartida(m)
-        -updateMatch(dt, sample)
+        -updateMatch(dt, sample) «F4 fase 4: matchInputLock; ESC conmuta pausa; ENTER desde la pausa abre el menú de ajustes»
+        -openMatchSettings() «F4 fase 4: new SettingsView(audioMixer, this::closeMatchSettings) sobre la partida»
+        -closeMatchSettings() «F4 fase 4: matchSettings=null; matchInputLock=2»
         -procesarEventos(sample)
         -drawMatch(sample)
         -dibujarNiebla(...) «F3 fase 6 + F4 fase 3 A1: FogOfWar.alphaAt con luces por casilla, tras entidades y ANTES del HUD»
@@ -1259,6 +1279,8 @@ classDiagram
         +validationError() String
         +target() ConnectionTarget
         +toConfig(base) LauncherConfig
+        +applyOffer(offer) «F4 fase 4: rellena el formulario con una partida LAN descubierta (modo OTRO + IP/puerto TCP)»
+        +offerLabel(offer)$ String «F4 fase 4: «Ana  192.168.1.5:5555  (1/3)» para la lista de resultados»
         +modeLabel(mode)$ String
     }
 
@@ -1269,10 +1291,11 @@ classDiagram
         PORT
         KEY
         CONNECT
+        LAN_SCAN «F4 fase 4: botón BUSCAR LAN (descubrimiento UDP)»
     }
 
     class ConnectView {
-        <<libGDX: pantalla de conexión Online/LAN (destino, puerto, clave, CONECTAR)>>
+        <<libGDX: pantalla de conexión Online/LAN (destino, puerto, clave, CONECTAR; F4 fase 4: BUSCAR LAN + overlay de descubrimiento)>>
         -LauncherConfig base
         -Consumer~LauncherConfig~ onConnect
         -ConnectForm form
@@ -1280,11 +1303,135 @@ classDiagram
         -BitmapFont font
         -Texture whiteSprite
         -String error
+        -volatile LanState lanState «F4 fase 4: IDLE/SCANNING/RESULTS/EMPTY»
+        -volatile List~ServerOffer~ lanOffers «F4 fase 4: partidas descubiertas»
+        -AtomicInteger lanScanGeneration «F4 fase 4: invalida un scan cancelado/reemplazado»
+        -int lanSelected «F4 fase 4: cursor de la lista (single-threaded: hilo de render)»
         +ConnectView(base, onConnect)
         +create()
         +render()
         +dispose()
         ~form() ConnectForm
+        -drawActionButton(label, buttonField, ...) «F4 fase 4: CONECTAR y BUSCAR LAN»
+        -drawLanOverlay(w, h) «F4 fase 4: Buscando… / resultados / sin partidas»
+        -startLanScan() «F4 fase 4: hilo daemon → LanDiscovery.scan()»
+        -cancelLanScan()
+        -selectLanOffer() «F4 fase 4: applyOffer de la oferta del cursor»
+        -lanKeyDown(keycode, state) boolean «F4 fase 4: navegación modal del overlay»
+    }
+
+    class ConnectView_LanState {
+        <<enumeration anidada: F4 fase 4>>
+        IDLE
+        SCANNING
+        RESULTS
+        EMPTY
+    }
+
+    class AudioMixer {
+        <<configuración de audio VIVA (volúmenes + silencio); persiste en audio.properties; clase pura (sin libGDX)>>
+        +String FILE_NAME$ = "audio.properties"
+        +float DEFAULT_MASTER$ = 0.8
+        +float DEFAULT_MUSIC$ = 0.55
+        +float DEFAULT_SFX$ = 0.9
+        +AudioMixer() «defaults»
+        +setMaster(value) / setMusic(value) / setSfx(value) «aplasta a [0,1]»
+        +master() float / music() float / sfx() float
+        +setMuted(muted) / isMuted() boolean / toggleMute()
+        +effectiveMusic() float / effectiveSfx() float «master × canal; 0 en mute»
+        +toProperties() Properties
+        +fromProperties(p)$ AudioMixer
+        +load(file)$ AudioMixer «ausente/corrupto → defaults»
+        +save(file) «IOException si no se puede escribir»
+    }
+
+    class SettingsForm {
+        <<lógica pura del menú de ajustes (sin libGDX, testeable; patrón RoomMenuForm/ConnectForm): volúmenes por pasos + toggles>>
+        +float VOLUME_STEP$ = 0.1
+        +Field field()
+        +moveField(delta) «arriba/abajo/TAB, da la vuelta»
+        +selectField(next)
+        +adjust(delta) «←/→: volúmenes ±un paso; silencio/pantalla completa conmutan»
+        +master() float / music() float / sfx() float «fuente: AudioMixer»
+        +muted() boolean
+        +fullscreen() boolean / setFullscreen(value) «la vista lo sincroniza con Gdx.graphics»
+        +volumePercent(volumeField) int «0..100 para dibujar la barra»
+        +fieldLabel() String «etiqueta legible de la opción actual»
+    }
+
+    class SettingsForm_Field {
+        <<enumeration: opciones navegables del menú de ajustes>>
+        VOLUME_MASTER
+        VOLUME_MUSIC
+        VOLUME_SFX
+        MUTE
+        FULLSCREEN
+        CONTROLS «acción: la vista muestra la lista de teclas»
+        DONE «acción: la vista guarda y cierra»
+    }
+
+    class SettingsView {
+        <<libGDX: menú de ajustes/pausa local (A4) — InputProcessor modal sobre la vista que lo abrió (menú principal o, con ESC, la partida online); no pausa el servidor>>
+        -AudioMixer mixer «fuente de verdad de los volúmenes»
+        -Runnable onClose «la vista dueño se deshace de ella»
+        -SettingsForm form
+        -boolean showingControls «pantalla de ControlsHelp»
+        +SettingsView(mixer, onClose)
+        +create() «recursos GL + sincroniza fullscreen + toma el teclado»
+        +render()
+        +close() «guarda audio.properties + aplica fullscreen (best effort) + onClose»
+        +dispose() «idempotente»
+        +keyDown(keycode) boolean «↑/↓/TAB mueven; ←/→ ajustan; ENTER acción; ESC cierra»
+    }
+
+    class ControlsHelp {
+        <<pura: lista de teclas del juego (07 §6), visible en ajustes y lobby>>
+        +controls()$ List~Control~ «WASD/flechas Mover; J Disparar; K Habilidad; ESC Pausa/menú»
+        +oneLiner()$ String «versión compacta para el lobby»
+    }
+
+    class ControlsHelp_Control {
+        <<record anidado: tecla(s) y acción>>
+        +String keys
+        +String action
+    }
+
+    class ServerOffer {
+        <<record inmutable + pura: partida descubierta por el UDP de descubrimiento (doc 13 §4.4); parseo y construcción sin sockets>>
+        +InetAddress address «IP de origen del paquete (a donde conectar por TCP)»
+        +String hostName «nombre del anfitrión (puede venir de red)»
+        +int tcpPort
+        +int players
+        +int maxPlayers
+        +parse(message, from)$ Optional~ServerOffer~ «vacía si no es un OFFER válido»
+        +buildOffer(hostName, tcpPort, players, maxPlayers)$ String
+    }
+
+    class LanDiscovery {
+        <<pura: descubrimiento UDP LAN del cliente (doc 13 §4.4); broadcast DISCOVER y recoge OFFER>>
+        +int PORT$ = 5556 «UDP (el juego usa TCP 5555)»
+        +int VERSION$ = 1
+        +String PREFIX$ = "CRYSTALHEIST"
+        +long SCAN_MILLIS$ = 1500
+        +discoverMessage()$ String «CRYSTALHEIST|DISCOVER|1»
+        +scan()$ List~ServerOffer~ «broadcast a 255.255.255.255 + cada interfaz»
+        +scanOn(addr, port, timeoutMillis)$ List~ServerOffer~ «loopback/puerto fijo (tests y runbook)»
+    }
+
+    class LanResponder {
+        <<Runnable/AutoCloseable: rescriptor UDP del ANFITRION (MainView.startHosting), no del servidor standalone; responde OFFER a un DISCOVER>>
+        -String hostName
+        -int tcpPort
+        -IntSupplier players «jugadores actuales de la sala»
+        -int maxPlayers
+        -DatagramSocket socket
+        -Thread thread «daemon»
+        +LanResponder(hostName, tcpPort, players) «puerto 5556 por defecto»
+        ~LanResponder(hostName, tcpPort, players, maxPlayers, udpPort) «puerto efímero (tests)»
+        +start() «lanza el hilo daemon (idempotente)»
+        +localPort() int «el puerto UDP local»
+        +run() «escucha DISCOVER, responde OFFER; ignora basura»
+        +close()
     }
 
     class SnapshotBuffer {
@@ -1713,6 +1860,24 @@ classDiagram
     ConnectForm --> ConnectionTarget : target()
     ConnectForm --> LauncherConfig : toConfig(base)
     ConnectForm ..> ConnectForm_Field : campo activo
+    %% F4 fase 4 — UX: ajustes (A4), descubrimiento UDP LAN y cierre inactivo
+    MainView --> SettingsView : tecla S (menú de ajustes)
+    MainView --> AudioMixer : carga/guarda audio.properties
+    MainView --> LanResponder : el anfitrión responde DISCOVER (startLanResponder)
+    MainView ..> OnlineView : setAudioMixer(audioMixer)
+    SettingsView --> SettingsForm : lógica pura
+    SettingsView --> AudioMixer : edita volúmenes + save() al cerrar
+    SettingsView ..> SettingsForm_Field : opción activa
+    SettingsView ..> ControlsHelp : pantalla de controles (ENTER en «Ver controles»)
+    ControlsHelp ..> ControlsHelp_Control : lista de teclas
+    ConnectView --> LanDiscovery : BUSCAR LAN (scan en hilo daemon)
+    ConnectView --> ServerOffer : resultados del descubrimiento
+    ConnectView ..> ConnectView_LanState : estado del overlay
+    ConnectForm ..> ServerOffer : applyOffer / offerLabel
+    OnlineView --> SettingsView : ajustes local (ENTER desde la pausa, el servidor manda)
+    OnlineView --> AudioMixer : setAudioMixer (existe aunque audio sea null)
+    LanResponder ..> ServerOffer : buildOffer
+    LanDiscovery ..> ServerOffer : parse de los OFFER
     EmbeddedServer --> GameServer : envuelve el mismo servidor del VPS
     EmbeddedServer ..> ServerConfig : defaultConfig(port, password)
     EmbeddedServer ..> SystemClock : reloj de pared
@@ -1820,7 +1985,7 @@ classDiagram
     %% --- Capa servidor (F2: salas, game loop, sesiones de red) ---
 
     class ServerConfig {
-        <<record inmutable: límites de red (doc 10) — 13 componentes desde F3 fase 7>>
+        <<record inmutable: límites de red (doc 10) — 14 componentes desde F4 fase 4>>
         +int port
         +String password
         +int maxTotalConnections
@@ -1829,6 +1994,7 @@ classDiagram
         +long helloTimeoutMillis
         +long idleTimeoutMillis
         +long emptyRoomCloseMillis
+        +long inactiveRoomCloseMillis «F4 fase 4: sala OPEN con jugadores pero inactiva 10 min (doc 15 §3); no pisa al cierre de vacía (10 s)»
         +int snapshotOutboxCapacity
         +int dormantTicks
         +long countdownMillis
@@ -1980,6 +2146,7 @@ classDiagram
         -GameLoop loop
         -long countdownStartedAt
         -long emptySince
+        -long lastActivityMillis «F4 fase 4: último comando de jugador / afterMatch; sala OPEN con jugadores pero inactiva 10 min → cierre (doc 15 §3)»
         -Thread thread
         -volatile boolean closed
         +code() String
@@ -2005,9 +2172,11 @@ classDiagram
         -removeSeat(playerId)
         -startMatch() «spawnea guardias (solo online)»
         -endMatch()
-        -afterMatch() «F3 fase 7: reabre OPEN con semilla nueva y ready=false»
+        -afterMatch() «F3 fase 7: reabre OPEN con semilla nueva y ready=false; F4 fase 4: touchActivity()»
         -nextSeed() long
-        -closeRoom()
+        -touchActivity() «F4 fase 4: lastActivityMillis = clock.millis(); lo llaman handle() y afterMatch()»
+        -closeRoom() «F4 fase 4: delega en closeRoom("vacía")»
+        -closeRoom(String motivo) «F4 fase 4: state=CLOSED + manager.roomClosed(code); singleRoom re-abre con el mismo código»
         -hostId() int «seats.get(0)»
         -allReady() boolean «sala llena + todos listos»
         -seatOf(playerId) Seat
@@ -2169,7 +2338,7 @@ classDiagram
     RoomCommand_Disconnect --|> RoomCommand
 
     Room o-- Seat : puestos del lobby
-    Room --> ServerConfig : topes, timeouts
+    Room --> ServerConfig : topes y timeouts, F4 fase 4 añade emptyRoomCloseMillis e inactiveRoomCloseMillis
     Room --> Clock : temporizadores
     Room --> RoomManager : sendTo, roomClosed
     Room o-- MatchSession : partida en curso

@@ -98,6 +98,14 @@ public final class OnlineView {
     /** Motor de audio dueño de {@link MainView} (F4); {@code null} = sin audio. */
     private GameAudio audio;
     /**
+     * Mezcla de audio (F4 fase 4, A4): la misma instancia que {@link MainView}
+     * carga y guarda. El menú de ajustes local (ESC en partida) la edita; se
+     * inyecta con {@link #setAudioMixer} porque {@link #audio} puede ser
+     * {@code null} (sin dispositivo de audio) y los ajustes deben funcionar
+     * igual (persisten aunque no suene nada).
+     */
+    private AudioMixer audioMixer;
+    /**
      * Caja de jugos de la partida (F4 fase 2): destello, sacudida,
      * partículas, números flotantes, barra con retraso, viñeta y rebotes.
      * Solo display; se crea en {@link #iniciarPartida} con semilla de reloj.
@@ -126,6 +134,20 @@ public final class OnlineView {
     private final Set<Integer> seenProjectiles = new HashSet<>();
     private boolean shootSfxArmed;
     private boolean paused;
+    /**
+     * Menú de ajustes local abierto con ENTER desde la pausa (F4 fase 4, A4).
+     * Modal sobre la partida: el servidor manda ({@link NetSession} sigue
+     * recibiendo en su hilo), así que no se pausa nada — solo se deja de
+     * dibujar y leer el match mientras el menú está abierto. {@code null} si
+     * no está abierto.
+     */
+    private SettingsView matchSettings;
+    /**
+     * Fotogramas de enfriamiento de la entrada del match tras cerrar el menú
+     * de ajustes: evita que la tecla de cierre la lea {@link #updateMatch}
+     * como «conmutar pausa» o «mover/disparar».
+     */
+    private int matchInputLock;
     /**
      * Banner de la cuenta regresiva final (F3 fase 5, RF-22): id del líder
      * y instante local de llegada del {@code COUNTDOWN_STARTED}. El
@@ -207,6 +229,17 @@ public final class OnlineView {
         this.audio = audio;
     }
 
+    /**
+     * Inyecta la mezcla de audio para el menú de ajustes local (F4 fase 4,
+     * A4). {@link MainView} la pasa porque es quien la carga y guarda; así los
+     * ajustes funcionan aunque {@link #audio} sea {@code null}.
+     *
+     * @param audioMixer mezcla viva del cliente (no null)
+     */
+    public void setAudioMixer(AudioMixer audioMixer) {
+        this.audioMixer = audioMixer;
+    }
+
     /** La ventana no es redimensionable (768×448); no hay que hacer nada. */
     public void resize(int width, int height) {
     }
@@ -223,6 +256,13 @@ public final class OnlineView {
         if (session.state() != NetSession.State.ROOM_MENU && roomMenu != null) {
             roomMenu.dispose();
             roomMenu = null;
+        }
+        // F4 fase 4: el menú de ajustes solo vive en la partida; si el estado
+        // cambia (fin de partida, desconexión) con él abierto, se cierra para
+        // no dejarlo de InputProcessor sobre otra pantalla.
+        if (session.state() != NetSession.State.MATCH && matchSettings != null) {
+            matchSettings.dispose();
+            matchSettings = null;
         }
         switch (session.state()) {
             case CONNECTING -> renderConnecting();
@@ -257,6 +297,12 @@ public final class OnlineView {
         if (roomMenu != null) {
             roomMenu.dispose();
             roomMenu = null;
+        }
+        // F4 fase 4: si el menú de ajustes sigue abierto al salir, se cierra
+        // (guarda la mezcla). closeMatchSettings no toca recursos GL.
+        if (matchSettings != null) {
+            matchSettings.dispose();
+            matchSettings = null;
         }
         batch.dispose();
         font.dispose();
@@ -382,6 +428,10 @@ public final class OnlineView {
                 font.draw(batch, p.ready() ? "LISTO" : "listo (R)", x + 12, y + cardH - 94);
             }
         }
+        // F4 fase 4 (07 §6): los controles del juego visibles en el lobby, en
+        // una línea compacta y sutil (la lista completa está en Ajustes).
+        font.setColor(GameView.Palette.WALL_TOP);
+        font.draw(batch, ControlsHelp.oneLiner(), 8, 52);
         font.setColor(GameView.Palette.GLOW);
         font.draw(batch, "A / D: clase    J o ENTER: elegir    R: listo    ESC: salir de la sala",
                 8, 30);
@@ -617,6 +667,15 @@ public final class OnlineView {
     // ------------------------------------------------------------------
 
     private void renderMatch(float dt) {
+        // F4 fase 4 (A4): menú de ajustes local abierto (ENTER desde la pausa).
+        // El servidor manda: NetSession sigue recibiendo snapshots en su hilo,
+        // así que no se pausa la partida — solo se deja de dibujar y leer el
+        // match. Al cerrarse se reanuda con el último snapshot (la
+        // reconciliación lo corrige).
+        if (matchSettings != null) {
+            matchSettings.render();
+            return;
+        }
         MatchStart m = session.matchStart();
         if (m == null) {
             batch.begin();
@@ -694,8 +753,21 @@ public final class OnlineView {
 
     /** Intenciones de input, predicción local, reconciliación y eventos de red. */
     private void updateMatch(float dt, SnapshotBuffer.Sample sample) {
+        // F4 fase 4: enfriamiento tras cerrar el menú de ajustes — no se lee
+        // entrada para que la tecla de cierre no conmute la pausa ni dispare.
+        if (matchInputLock > 0) {
+            matchInputLock--;
+            return;
+        }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             paused = !paused;
+        }
+        // F4 fase 4 (A4): desde la pausa, ENTER abre el menú de ajustes local
+        // (volumen, pantalla completa, controles). No pausa la partida.
+        if (paused && (Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
+                || Gdx.input.isKeyJustPressed(Input.Keys.NUMPAD_ENTER))) {
+            openMatchSettings();
+            return;
         }
         if (!paused) {
             int mask = 0;
@@ -1768,6 +1840,29 @@ public final class OnlineView {
         }
     }
 
+    /**
+     * Abre el menú de ajustes local (F4 fase 4, A4) sobre la partida. Lo llama
+     * {@link #updateMatch} con ENTER desde la pausa. No hace nada si no hay
+     * mezcla inyectada o ya hay un menú abierto.
+     */
+    private void openMatchSettings() {
+        if (audioMixer == null || matchSettings != null) {
+            return;
+        }
+        matchSettings = new SettingsView(audioMixer, this::closeMatchSettings);
+        matchSettings.create();
+    }
+
+    /**
+     * Cierra el menú de ajustes y reanuda el match. El enfriamiento
+     * ({@link #matchInputLock}) evita que la tecla de cierre la lea
+     * {@link #updateMatch} como «conmutar pausa» o «mover/disparar».
+     */
+    private void closeMatchSettings() {
+        matchSettings = null;
+        matchInputLock = 2;
+    }
+
     private void overlayPausa() {
         batch.setColor(0f, 0f, 0f, 0.7f);
         batch.draw(whiteSprite, 0f, 0f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
@@ -1780,6 +1875,7 @@ public final class OnlineView {
             "WASD / flechas  mover",
             "J  disparar",
             "K  habilidad",
+            "Enter  ajustes",
             "Esc  reanudar",
         }) {
             font.draw(batch, linea, w / 2f - 60, y - 30);

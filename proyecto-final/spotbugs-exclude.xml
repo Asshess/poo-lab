@@ -190,4 +190,59 @@
     <Bug pattern="EI_EXPOSE_REP2" />
   </Match>
 
+  <!-- F4 fase 4 — ServerOffer (campo InetAddress).
+       Decisión: ServerOffer es un mensaje de valor (una partida descubierta por
+       el UDP de descubrimiento, doc 13 §4.4) y java.net.InetAddress es
+       inmutable, así que guardar la dirección en el record y devolverla con
+       address() no expone estado mutable. Mismo razonamiento que MatchStart
+       (grid/zonas) y SnapshotBuffer.Sample (arriba): mensajes de valor. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.ServerOffer" />
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP" />
+      <Bug pattern="EI_EXPOSE_REP2" />
+    </Or>
+  </Match>
+
+  <!-- F4 fase 4 — ConnectView.lanSelected.
+       Decisión: el descubrimiento LAN corre en un hilo daemon (startLanScan)
+       que SOLO escribe lanState y lanOffers (ambos volatile, con el
+       happens-before del scan vigente). lanSelected lo leen y escriben
+       únicamente el hilo de render (lanKeyDown y drawLanOverlay): es
+       single-threaded, igual que Room.countdownStartedAt (arriba), así que la
+       atomicidad de sus incrementos y decrementos no importa y no hay
+       escritura cruzada que pueda quedar obsoleta. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.ConnectView" />
+    <Field name="lanSelected" />
+    <Or>
+      <Bug pattern="AT_NONATOMIC_OPERATIONS_ON_SHARED_VARIABLE" />
+      <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE" />
+    </Or>
+  </Match>
+
+  <!-- F4 fase 4 (A4) — la mezcla de audio compartida con el menú de ajustes.
+       Decisión: el AudioMixer es la configuración de audio VIVA y ÚNICA de la
+       ventana. MainView la carga de audio.properties, la pasa a GameAudio y a
+       OnlineView (setAudioMixer), y el menú de ajustes (SettingsView la guarda
+       al cerrar; SettingsForm la mueve por pasos) la edita sobre la MISMA
+       instancia para que los cambios se oigan y se persistan. No es un valor
+       que se pueda copiar (es el estado que se guarda), igual que GameAudio
+       (bloque de arriba). El acceso es single-threaded (hilo de render). -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.OnlineView" />
+    <Method name="setAudioMixer" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.SettingsForm" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.SettingsView" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+
 </FindBugsFilter>

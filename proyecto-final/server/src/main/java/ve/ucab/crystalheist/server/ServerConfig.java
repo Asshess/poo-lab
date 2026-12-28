@@ -40,6 +40,12 @@ import ve.ucab.crystalheist.rules.GameConfig;
  * @param roomCreateCooldownMillis milisegundos entre creaciones de sala de
  *            una misma conexión (doc 15 §7: 1 cada 5 s; el exceso recibe
  *            {@code DEMASIADAS_SOLICITUDES})
+ * @param inactiveRoomCloseMillis tiempo de una sala {@code OPEN} con jugadores
+ *            pero <b>sin actividad</b> (nadie listo ni actuando) antes de
+ *            cerrarla (F4 fase 4, doc 15 §3: 10 min). La actividad la reinicia
+ *            cada comando de sala; una sala con partida en curso nunca se cierra
+ *            por esta vía y la sala vacía ya cierra a los
+ *            {@link #emptyRoomCloseMillis} (10 s) — este plazo no la pisa
  */
 public record ServerConfig(
         int port,
@@ -54,7 +60,8 @@ public record ServerConfig(
         int dormantTicks,
         long countdownMillis,
         int maxRooms,
-        long roomCreateCooldownMillis) {
+        long roomCreateCooldownMillis,
+        long inactiveRoomCloseMillis) {
 
     /** Milisegundos por tick del game loop (30 Hz de {@link GameConfig}). */
     public static final double TICK_MILLIS = 1000.0 / GameConfig.TICK_RATE;
@@ -91,6 +98,9 @@ public record ServerConfig(
         if (roomCreateCooldownMillis <= 0) {
             throw new IllegalArgumentException("roomCreateCooldownMillis debe ser > 0");
         }
+        if (inactiveRoomCloseMillis <= 0) {
+            throw new IllegalArgumentException("inactiveRoomCloseMillis debe ser > 0");
+        }
     }
 
     /**
@@ -111,7 +121,8 @@ public record ServerConfig(
                 900,                   // héroe dormido: 30 s a 30 Hz (decisión 8)
                 3_000,                 // cuenta regresiva 3-2-1 (decisión 9)
                 4,                     // salas simultáneas (doc 15 §3, F3 fase 7)
-                5_000);                // 1 creación de sala cada 5 s por conexión (15 §7)
+                5_000,                 // 1 creación de sala cada 5 s por conexión (15 §7)
+                600_000);              // sala OPEN sin actividad: se cierra a los 10 min (15 §3)
     }
 
     /**
@@ -132,6 +143,7 @@ public record ServerConfig(
                 base.snapshotOutboxCapacity(), base.dormantTicks(),
                 base.countdownMillis(),
                 1,                     // una sola sala (doc 15 §5)
-                base.roomCreateCooldownMillis());
+                base.roomCreateCooldownMillis(),
+                base.inactiveRoomCloseMillis());
     }
 }

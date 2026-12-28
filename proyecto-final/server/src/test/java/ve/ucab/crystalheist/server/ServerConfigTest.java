@@ -55,7 +55,7 @@ class ServerConfigTest {
 
     @Test
     void elPuertoCeroSePermiteParaPuertoEfimero() {
-        ServerConfig config = new ServerConfig(0, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000);
+        ServerConfig config = new ServerConfig(0, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000, 600_000);
 
         assertEquals(0, config.port());
     }
@@ -63,37 +63,37 @@ class ServerConfigTest {
     @Test
     void puertoFueraDeRangoSeRechaza() {
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(-1, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
+                () -> new ServerConfig(-1, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(65536, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
+                () -> new ServerConfig(65536, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000, 600_000));
     }
 
     @Test
     void claveNullSeRechaza() {
         assertThrows(NullPointerException.class,
-                () -> new ServerConfig(5555, null, 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
+                () -> new ServerConfig(5555, null, 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000, 600_000));
     }
 
     @Test
     void topesYTimeoutsNoPositivosSeRechazan() {
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 0, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
+                () -> new ServerConfig(5555, "", 0, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 0, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
+                () -> new ServerConfig(5555, "", 16, 0, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 0, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
+                () -> new ServerConfig(5555, "", 16, 6, 0, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 0, 10_000, 10_000, 64, 900, 3_000, 4, 5_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 0, 10_000, 10_000, 64, 900, 3_000, 4, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 0, 10_000, 64, 900, 3_000, 4, 5_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 0, 10_000, 64, 900, 3_000, 4, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 0, 64, 900, 3_000, 4, 5_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 0, 64, 900, 3_000, 4, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 0, 900, 3_000, 4, 5_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 0, 900, 3_000, 4, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 0, 3_000, 4, 5_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 0, 3_000, 4, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 0, 4, 5_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 0, 4, 5_000, 600_000));
     }
 
     @Test
@@ -101,13 +101,30 @@ class ServerConfigTest {
         // F3 fase 7: maxRooms >= 1 (cero salas no es un servidor) y el
         // cooldown de creación estrictamente positivo.
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 0, 5_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 0, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, -3, 5_000));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, -3, 5_000, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 0));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 0, 600_000));
         assertThrows(IllegalArgumentException.class,
-                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, -1));
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, -1, 600_000));
+    }
+
+    @Test
+    void inactiveRoomCloseNoPositivoSeRechaza() {
+        // F4 fase 4: el plazo de cierre por inactividad (doc 15 §3) debe ser
+        // estrictamente positivo, como el resto de plazos de ServerConfig.
+        assertThrows(IllegalArgumentException.class,
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ServerConfig(5555, "", 16, 6, 60, 5_000, 10_000, 10_000, 64, 900, 3_000, 4, 5_000, -60_000));
+    }
+
+    @Test
+    void elPlazoDeInactividadPorDefectoEsDiezMinutos() {
+        // doc 15 §3: sala OPEN sin actividad se cierra a los 10 min.
+        assertEquals(600_000, ServerConfig.defaultConfig(5555, "").inactiveRoomCloseMillis());
+        assertEquals(600_000, ServerConfig.lanConfig(0, "").inactiveRoomCloseMillis());
     }
 
     @Test
