@@ -1,4 +1,4 @@
-%% UML v15 (F4 fase 8, 29/12) — Clases del dominio (core) + mapas procedurales
+%% UML v16 (F4 fase 9, 29/12) — Clases del dominio (core) + mapas procedurales
 %% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
 %% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
 %% + cliente de red (menú Solo/Online-LAN/Alojar, ConnectionTarget, ConnectForm,
@@ -30,6 +30,15 @@
 %%   puros en rules; evento DashUsed; World.dash valida flag+clase) y M9 esquiva
 %%   (Hero.tryDash/update: dash con distancia exacta y cooldown, sin
 %%   invulnerabilidad; beginDeath lo cancela).
+%%   F4 fase 9 agrega M6 barriles explosivos (ExplosiveBarrel: Tile código 4
+%%   con onHit propio — polimorfismo—; el generador convierte 2-4 bloques con
+%%   regla par-o-nada para no romper la simetría; World.stripBarrels los quita
+%%   con el flag apagado y updateBarrels/explodeBarrel orquestran la cadena
+%%   con retardo visible; evento BarrelExploded) y M7 variedad de guardias
+%%   (Sabueso: subclase de Guard con hooks detectTarget/chaseSpeed/
+%%   contactDamage/noiseSensitivity/kindCode — herencia y polimorfismo—, entra
+%%   por scaleGuards a los 180 s; Camera: NO es un Guard, cono rotatorio que
+%%   alerta a los 2 guardias más cercanos; WorldMap.cameraSpawns).
 %%   Los mensajes de red/protocolo tienen diagrama propio:
 %%   13-clases-red-protocolo.mmd; los estados, 03 (partida), 09 (guardia) y
 %%   12 (héroe).
@@ -173,8 +182,10 @@ classDiagram
         <<interface: tipos de casilla>>
         +isWalkable() boolean
         +isDestructible() boolean
+        +code() byte «0 piso, 1 muro, 2 bloque, 3 muro artificial, 4 barril (F4 F9 M6)»
         +onHit(damage) Tile
-        +fromChar(c)$ Tile
+        +fromCode(code)$ Tile «lanza si el código es inválido (5, −1…)»
+        +fromChar(c)$ Tile «null en marcadores (G, K, Z…)»
     }
 
     class FloorTile {
@@ -198,6 +209,15 @@ classDiagram
         +ArtificialWall$
     }
 
+    class ExplosiveBarrel {
+        «F4 F9 M6: bloque explosivo (código 4, char B) — polimorfismo: onHit propio»
+        -int hp «GameConfig.BARREL_HP (constante nueva documentada)»
+        +ExplosiveBarrel(hp)
+        +hp() int
+        +onHit(damage) Tile «al llegar a 0 el World programa la detonación (no revienta en el golpe: la cadena lleva 0,2 s visible)»
+        +code() byte «4 — lo lee Tile.fromCode y el generador»
+    }
+
     class WorldMap {
         +width() int
         +height() int
@@ -211,6 +231,7 @@ classDiagram
         +zoneCells(player) List~Vec2~
         +guardSpawns() List~Vec2~
         +crateCount() int
+        +cameraSpawns() List~Vec2~ «F4 F9 M7: casillas de cámara (quedan muro en el grid; la K solo existe en la cuadrícula del generador)»
         +isWalkable(col, row) boolean
     }
 
@@ -697,6 +718,12 @@ classDiagram
         -int heroId
     }
 
+    class BarrelExploded {
+        «F4 F9 M6: casilla del barril que detonó — el cliente pinta la explosión y suena el SFX; el ruido (radio 10, M1) y el daño (30, radio 1,5, incluye al rompedor) los orquestra World.explodeBarrel en el servidor»
+        -int col
+        -int row
+    }
+
     %% --- F3 fases 1-5: cristales, Núcleo, bonus, trampas, guardias y victoria ---
 
     class Crystal {
@@ -903,11 +930,32 @@ classDiagram
         +stateType() GuardStateType «viaja en el snapshot»
         +facing() Vec2
         +isDead() / respawnSecondsLeft() / beginDeath() / respawn() «muerte y reaparición a los 8 s»
-        +hearNoise(point) boolean «F4 F6 M1: → Búsqueda hacia el punto; cooldown 3 s (GUARD_NOISE_REACTION_COOLDOWN_SECONDS)»
+        +hearNoise(point) boolean «F4 F6 M1: → Búsqueda hacia el punto; cooldown 3 s (GUARD_NOISE_REACTION_COOLDOWN_SECONDS); el radio efectivo escala con noiseSensitivity() (F4 F9 M7: sabueso ×1,5)»
         +alertTo(point) «F4 F6 M1/M2: Búsqueda forzada ignorando la espera (sobrecarga)»
         +bounds() Rect
         +tickTimers(dt)
         +update(dt, world) «delega en state().update(this, world, dt)»
+        ~detectTarget(world) Hero «F4 F9 M7: hook — los estados preguntan aquí en vez de VisionSensor fijo; el sabueso no ve (detecta por brillo ×1,5 y ruido ×1,5)»
+        ~chaseSpeed() float «F4 F9 M7: hook — común GUARD_CHASE_SPEED (4,0), sabueso SABUESO_CHASE_SPEED (5,0)»
+        ~contactDamage() int «F4 F9 M7: hook — común 20, sabueso SABUESO_CONTACT_DAMAGE (15)»
+        +noiseSensitivity() float «F4 F9 M7: 1,0 común / 1,5 sabueso (lo lee emitNoise del World)»
+        +kindCode() int «F4 F9 M7: 0 común / 1 sabueso — viaja en SnapshotGuard.kind»
+    }
+
+    class Sabueso {
+        «F4 F9 M7: subclase de Guard (herencia + polimorfismo) — no ve: detecta por brillo ×1,5 (SABUESO_SENSE_RADIUS_MUL, límite de muros GUARD_GLOW_WALL_LIMIT=2) y ruido ×1,5; 40 HP, daño 15, persecución 5,0; entra por scaleGuards pasados SABUESO_AFTER_SECONDS (180 s) con el mismo intervalo y tope que los comunes»
+        +Sabueso(id, position, spawnCell, route, map)
+        +noiseSensitivity() float «1,5»
+        +kindCode() int «1 — el cliente pinta cuerpo violeta y SALTA el cono»
+    }
+
+    class Camera {
+        «F4 F9 M7: NO es un Guard — fija en su casilla de muro (WorldMap.cameraSpawns), cono de 120° y 7 casillas que gira a CAMERA_ROTATE_SPEED_DEGREES (60°/s); al detectar un héroe (LOS incluida) alerta a los 2 guardias más cercanos (alertTo + GuardAlerted + addGuardAttracted) con cooldown CAMERA_ALERT_COOLDOWN_SECONDS (5 s); nace con la partida (Room.spawnCameras, flag guardVariety)»
+        +Camera(id, position)
+        +id() int
+        +position() Vec2
+        +angleDegrees() float «viaja en SnapshotCamera.angleTenths»
+        +update(dt, world) «gira y detecta; el World la ticka tras los guardias»
     }
 
     class GuardState {
@@ -988,6 +1036,8 @@ classDiagram
         +tick(dt)
         +spawnInitialGuards() «F3 fase 3: lo llama la sala al arrancar (solo online); sin él no hay guardias ni escalado»
         +guards() List~Guard~
+        +spawnCameras() «F4 F9 M7: siembra una Camera por casilla de WorldMap.cameraSpawns (flag guardVariety; lo llama Room al arrancar la partida)»
+        +cameras() List~Camera~ «F4 F9 M7: vacía sin spawnCameras (el snapshot viaja con lista vacía)»
         +guardOnSegment(x0, y0, x1, y1) Guard «F3 fase 3»
         +tryPlaceTrap(hero) boolean «F3 fase 3: habilidad dual del Saboteador»
         +traps() List~Trap~
@@ -1889,6 +1939,7 @@ classDiagram
     IndestructibleWall --|> Tile
     DestructibleBlock --|> Tile
     ArtificialWall --|> Tile
+    ExplosiveBarrel --|> Tile : F4 F9 M6
     DestructibleBlock ..> FloorTile : onHit al romperse
     Tile ..> GameConfig : CRATE_HP
 
@@ -1943,6 +1994,7 @@ classDiagram
 
     %% --- Relaciones F3 (fases 1-6: cristales, guardias, bonus, trampas, victoria) ---
     Guard --|> Character : F3 fase 3
+    Sabueso --|> Guard : F4 F9 M7 herencia, hooks detectTarget/chaseSpeed/contactDamage
     Guard o-- GuardState : estado actual (State)
     Guard o-- PatrolRoute : ruta de patrulla
     GuardState <|.. PatrolState
@@ -2177,6 +2229,10 @@ classDiagram
     AwardsComputer ..> AwardTitle : compute devuelve un título por jugador
     World ..> DashUsed : tryDash emite el evento (M9) y dash() valida flag+clase
     Hero ..> DashUsed : tryDash lo emite con el reloj del mundo
+    World ..> BarrelExploded : F4 F9 M6 — explodeBarrel lo emite (cadena con retardo visible)
+    World o-- Camera : F4 F9 M7 — spawnCameras las siembra, updateCameras las ticka tras los guardias
+    Camera ..> Guard : F4 F9 M7 — al detectar alerta a los 2 más cercanos (alertTo)
+    Camera ..> WorldMap : F4 F9 M7 — nace de cameraSpawns (Room.spawnCameras)
 
     %% --- Capa servidor (F2: salas, game loop, sesiones de red) ---
 

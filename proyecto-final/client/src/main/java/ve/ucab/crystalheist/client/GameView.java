@@ -29,6 +29,7 @@ import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.ArtificialWall;
 import ve.ucab.crystalheist.map.DestructibleBlock;
+import ve.ucab.crystalheist.map.ExplosiveBarrel;
 import ve.ucab.crystalheist.map.FloorTile;
 import ve.ucab.crystalheist.map.IndestructibleWall;
 import ve.ucab.crystalheist.map.MapIntegrityException;
@@ -425,6 +426,9 @@ public final class GameView implements ApplicationListener {
                     color = Palette.WALL;
                 } else if (tileObj instanceof DestructibleBlock) {
                     color = Palette.CRATE;
+                } else if (tileObj instanceof ExplosiveBarrel) {
+                    // barril explosivo (F4 M6): rojo óxido + banda oscura
+                    color = Palette.BARREL;
                 } else if (tileObj instanceof ArtificialWall) {
                     color = claseColor(HeroClass.SABOTEUR);
                 } else {
@@ -442,6 +446,11 @@ public final class GameView implements ApplicationListener {
                 if (tileObj instanceof IndestructibleWall || tileObj instanceof ArtificialWall) {
                     batch.setColor(Palette.WALL_TOP);
                     batch.draw(whiteSprite, sx, sy + tile - 5, tile, 5);
+                }
+                // banda del barril (F4 M6): placeholder del arte final
+                if (tileObj instanceof ExplosiveBarrel) {
+                    batch.setColor(Palette.BLACK);
+                    batch.draw(whiteSprite, sx, sy + tile / 2f - 1.5f, tile, 3f);
                 }
             }
         }
@@ -941,9 +950,19 @@ public final class GameView implements ApplicationListener {
         static final Color WALL = Color.valueOf("#2c3e57");
         static final Color WALL_TOP = Color.valueOf("#3d5474");
         static final Color CRATE = Color.valueOf("#7a5c3e");
+        /**
+         * Barril explosivo (F4 M6, doc 16 §M6): rojo óxido, distinto del
+         * CRATE marrón y del TANK naranja. Placeholder hasta el arte final.
+         */
+        static final Color BARREL = Color.valueOf("#c2452d");
         static final Color CRYSTAL = Color.valueOf("#46e0ff");
         static final Color GLOW = Color.valueOf("#a8f3ff");
         static final Color GUARD = Color.valueOf("#ff4d5e");
+        /**
+         * Sabueso (F4 M7, doc 16 §M7): violeta — «el que huele»—, distinto
+         * del GUARD rojo. Placeholder hasta el arte final.
+         */
+        static final Color SABUESO = Color.valueOf("#c44dff");
         /** Trampa del Saboteador (F3 fase 3): ámbar, distingue de GUARD y CRYSTAL. */
         static final Color TRAP = Color.valueOf("#ffc93d");
         // Bonus (F3 fase 4, RF-18/19): un color por tipo. Placeholders del

@@ -39,7 +39,7 @@ public final class ChaseState implements GuardState {
 
     @Override
     public void update(Guard guard, World world, float dt) {
-        Hero target = VisionSensor.pickTarget(guard, world.heroes(), world);
+        Hero target = guard.detectTarget(world);
         if (target != null) {
             guard.setLastKnownTarget(target.position());
             guard.setSecondsWithoutSight(0f);
@@ -66,6 +66,6 @@ public final class ChaseState implements GuardState {
     private static void moveTo(Guard guard, World world, float dt, Vec2 objective) {
         guard.repath(world, (int) Math.floor(objective.x()),
                 (int) Math.floor(objective.y()), dt);
-        guard.followPath(GameConfig.GUARD_CHASE_SPEED, dt, world);
+        guard.followPath(guard.chaseSpeed(), dt, world);
     }
 }

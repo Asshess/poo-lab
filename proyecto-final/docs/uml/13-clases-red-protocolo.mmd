@@ -1,13 +1,18 @@
-%% UML v15 (F4 fase 8, 29/12) — Clases de red/protocolo (doc 02 §7,
+%% UML v16 (F4 fase 9, 29/12) — Clases de red/protocolo (doc 02 §7,
 %% responsabilidad F2; el diagrama de dominio 02 no incluye los mensajes).
 %% Protocolo binario con prefijo de longitud: [int longitud][byte tipo]
 %% [payload] sobre DataInputStream/DataOutputStream (prohibido
 %% ObjectOutputStream), máx. Protocol.MAX_MESSAGE_BYTES = 64 KB por mensaje.
-%% VERSION = 8 (F4 fase 8, M9: DashIntent —apéndice ordinal 25, sin
-%% payload—; los premios M8 no cambiaron el mensaje: AWARDS_COMPUTED y
-%% Award(heroId, titleCode) ya viajaban definidos desde V6, la fase 8 los
-%% emite). VERSION = 7 (F4 fase 7, M5: SnapshotCrystal viaja con kind —1
-%% normal, 3 mayor— y carried del SnapshotHero pasa a unidades de peso; el
+%% VERSION = 9 (F4 fase 9, M6/M7: sin tipos nuevos —los 26 ordinales V8
+%% intactos—; el grid de MatchStart admite el código 4 (barril explosivo),
+%% SnapshotGuard += kind (0 común, 1 sabueso, validado por el codec) y
+%% Snapshot += cameras[] —SnapshotCamera(id, xTenths, yTenths,
+%% angleTenths)—. VERSION = 8 (F4 fase 8, M9: DashIntent —apéndice ordinal
+%% 25, sin payload—; los premios M8 no cambiaron el mensaje:
+%% AWARDS_COMPUTED y Award(heroId, titleCode) ya viajaban definidos desde
+%% V6, la fase 8 los emite). VERSION = 7 (F4 fase 7, M5: SnapshotCrystal
+%% viaja con kind —1 normal, 3 mayor— y carried del SnapshotHero pasa a
+%% unidades de peso; el
 %% V6 —F4 fase 5— trajo contrato V6: SetMatchOptions, devMode en
 %% HelloAccepted, mutator/features en RoomUpdate y MatchStart, GameEventMsg
 %% de 12 componentes con awards, PlayerResult con stats S10 y 8 EventKind
@@ -25,7 +30,7 @@ classDiagram
 
     class Protocol {
         <<constants>>
-        +int VERSION$ = 8 «F4 fase 8 (M9): DashIntent sin payload; los premios M8 ya viajaban definidos desde V6»
+        +int VERSION$ = 9 «F4 fase 9 (M6/M7): código de tile 4 en el grid, SnapshotGuard.kind, Snapshot.cameras; sin tipos nuevos»
         +int MAX_MESSAGE_BYTES$ = 65536
     }
 
@@ -198,7 +203,7 @@ classDiagram
         +MapStyle mapStyle
         +int cols
         +int rows
-        +byte[] grid «cuadrícula byte a byte»
+        +byte[] grid «cuadrícula byte a byte; desde V9 admite el código 4 (barril explosivo, F4 M6)»
         +Cell core
         +List~Cell~ spawns
         +List~List~Cell~~ zonas
@@ -220,6 +225,25 @@ classDiagram
         +List~SnapshotGuard~ guards «F3 fase 3»
         +List~SnapshotTrap~ traps «F3 fase 3»
         +List~SnapshotBonus~ bonuses «F3 fase 4»
+        +List~SnapshotCamera~ cameras «F4 F9 M7 — V9: no se interpolan, van del reference(); vacía con guardVariety apagado»
+    }
+    class SnapshotCamera {
+        <<record anidado — F4 F9 M7 (V9)>>
+        +int id
+        +short xTenths «décimas de casilla»
+        +short yTenths
+        +short angleTenths «ángulo del cono en décimas de grado (gira a 60°/s)»
+    }
+    class SnapshotGuard {
+        <<record anidado — F3 fase 3; V9 añade kind>>
+        +int id
+        +short xTenths «décimas de casilla»
+        +short yTenths
+        +short hp «0 = muerto (el cliente lo oculta)»
+        +GuardStateType state
+        +short facingXTenths
+        +short facingYTenths
+        +int kind «F4 F9 M7: 0 = común, 1 = sabueso (sin cono, cuerpo violeta); el codec rechaza > 1»
     }
     class SnapshotHero {
         <<record anidado>>

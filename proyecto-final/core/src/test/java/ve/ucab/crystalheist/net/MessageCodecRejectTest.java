@@ -12,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
 
 /**
@@ -177,6 +178,31 @@ class MessageCodecRejectTest {
         ProtocolException e = readExpectingFailure(wire);
         assertTrue(e.getMessage().contains("cristal"),
                 "el mensaje debe nombrar el cristal inválido: " + e.getMessage());
+    }
+
+    // Caso que viola (F4 M7, V9): código de variante de guardia (kind)
+    // fuera de {0, 1} en el snapshot — mismo criterio de validación que el
+    // cristal y el bonus. El kind viaja tras la mirada de cada guardia.
+
+    @Test
+    void guardKindFueraDeRangoEsProtocolException() {
+        Message snapshot = new Snapshot(1L,
+                List.of(), List.of(), List.of(),
+                List.of(new Snapshot.SnapshotGuard(1, (short) 310, (short) 190, (short) 80,
+                        GuardStateType.CHASE, (short) -10, (short) 0)),
+                List.of(), List.of());
+        byte[] wire = wire(snapshot);
+        // Patrón exacto del guardia en el alambre: id(4) + x(2) + y(2) +
+        // hp(2) + state(1) + facingX(2) + facingY(2) + kind(1) = 16 bytes.
+        // Se corrompe el kind a 2 (solo valen 0 = común y 1 = sabueso).
+        byte[] patron = {0, 0, 0, 1, 1, 54, 0, (byte) 0xBE, 0, 80, 1,
+                (byte) 0xFF, (byte) 0xF6, 0, 0, 0};
+        int idx = indexOf(wire, patron);
+        assertTrue(idx >= 0, "el guardia debe estar en el alambre con su kind=0");
+        wire[idx + patron.length - 1] = 2; // kind inválido
+        ProtocolException e = readExpectingFailure(wire);
+        assertTrue(e.getMessage().contains("guardia"),
+                "el mensaje debe nombrar el guardia inválido: " + e.getMessage());
     }
 
     /** @return la primera posición de {@code aguja} en {@code bytes}, o -1. */

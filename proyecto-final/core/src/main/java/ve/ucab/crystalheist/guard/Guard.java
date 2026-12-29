@@ -29,8 +29,14 @@ import ve.ucab.crystalheist.rules.GameConfig;
  * RF-16) no se elimina del juego: el {@link World} arranca su cuenta de
  * {@value GameConfig#GUARD_RESPAWN_SECONDS} segundos y lo reubica en su
  * punto de patrulla ({@link #respawn()}, 05 §5).</p>
+ *
+ * <p>La clase no es {@code final} desde F4 M7 (doc 16 §M7): el
+ * {@link Sabueso} es una subclase con {@link #detectTarget} propio (no ve:
+ * detecta por ruido y brillo con radio ×1.5), HP, daño de contacto y
+ * velocidad de persecución distintos — herencia y polimorfismo para el
+ * informe, sobre la misma máquina de estados.</p>
  */
-public final class Guard extends Character {
+public class Guard extends Character {
 
     private final PatrolRoute route;
     private final Vec2 spawnCell;
@@ -69,7 +75,20 @@ public final class Guard extends Character {
      *                  {@link World} de cada búsqueda)
      */
     public Guard(int id, Vec2 position, Vec2 spawnCell, PatrolRoute route, WorldMap map) {
-        super(id, position, GameConfig.GUARD_MAX_HP, GameConfig.GUARD_PATROL_SPEED);
+        this(id, position, spawnCell, route, map, GameConfig.GUARD_MAX_HP);
+    }
+
+    /**
+     * Constructor de subclases (F4 M7, doc 16 §M7): el {@link Sabueso}
+     * entra con su propio HP; la velocidad de patrulla es la del guardia
+     * común (el sabueso es sigilo hasta que detecta —su velocidad 5.0 es
+     * de persecución, {@link #chaseSpeed()}).
+     *
+     * @param maxHp HP del guardia (&ge; 1)
+     */
+    Guard(int id, Vec2 position, Vec2 spawnCell, PatrolRoute route, WorldMap map,
+            int maxHp) {
+        super(id, position, maxHp, GameConfig.GUARD_PATROL_SPEED);
         this.spawnCell = spawnCell;
         this.route = route;
         this.pathFinder = new PathFinder(map);
@@ -291,6 +310,59 @@ public final class Guard extends Character {
         world.emitEvent(new GuardAlerted(id(), hero.id()));
     }
 
+    // ------------------------------------------------------------------
+    // Puntos de variación de subclase (F4 M7, doc 16 §M7): el Sabueso
+    // sobreescribe estos hooks — herencia y polimorfismo — sin tocar los
+    // estados ni el World.
+    // ------------------------------------------------------------------
+
+    /**
+     * Héroe que el guardia detecta ahora mismo (RF-08): el más cercano que
+     * ve en su cono o delata su brillo ({@link VisionSensor}). Los estados
+     * lo llaman en vez de {@link VisionSensor#pickTarget} para que la
+     * subclase pueda cambiar la detección (el sabueso no ve).
+     *
+     * @param world el mundo (héroes y retícula viva)
+     * @return el héroe detectado, o {@code null}
+     */
+    Hero detectTarget(World world) {
+        return VisionSensor.pickTarget(this, world.heroes(), world);
+    }
+
+    /** @return velocidad de persecución del estado Chase (casillas/s, 05 §2). */
+    float chaseSpeed() {
+        return GameConfig.GUARD_CHASE_SPEED;
+    }
+
+    /** @return daño por colisión en Persecución (RF-09, 01 §4.5). */
+    int contactDamage() {
+        return GameConfig.GUARD_CONTACT_DAMAGE;
+    }
+
+    /**
+     * Multiplicador de oído (F4 M1 + M7): el {@link World} escala con él el
+     * radio de un ruido antes de decidir si este guardia lo oye (BFS por
+     * camino). El sabueso oye a ×{@value GameConfig#SABUESO_SENSE_RADIUS_MUL}
+     * (doc 16 §M7); el guardia común, ×1. Público porque lo lee el {@link
+     * World} (otro paquete) en {@code emitNoise}.
+     *
+     * @return multiplicador del radio de ruido (&ge; 1)
+     */
+    public float noiseSensitivity() {
+        return 1.0f;
+    }
+
+    /**
+     * Código de variante para el {@code Snapshot} (V9, F4 M7): 0 = guardia
+     * común, 1 = sabueso. El cliente pinta la variante y decide si dibuja
+     * el cono de visión (el sabueso no ve: sin cono).
+     *
+     * @return el código de variante
+     */
+    public int kindCode() {
+        return 0;
+    }
+
     /**
      * Recalcula la ruta A* hacia la casilla objetivo con throttling
      * (05 §4): cada {@value GameConfig#GUARD_REPATH_SECONDS} segundos o
@@ -364,13 +436,14 @@ public final class Guard extends Character {
         if (hitCooldown > 0f) {
             return;
         }
+        int damage = contactDamage(); // el sabueso golpea más débil (M7)
         for (Hero hero : world.heroes()) {
             if (!hero.isAlive() || hero.isInvulnerable()) {
                 continue;
             }
             if (bounds().intersects(hero.bounds())) {
-                hero.takeDamage(GameConfig.GUARD_CONTACT_DAMAGE);
-                world.emitEvent(new HeroDamaged(hero.id(), GameConfig.GUARD_CONTACT_DAMAGE));
+                hero.takeDamage(damage);
+                world.emitEvent(new HeroDamaged(hero.id(), damage));
                 hitCooldown = GameConfig.GUARD_HIT_COOLDOWN_SECONDS;
                 hero.setInvulnerable(GameConfig.GUARD_HIT_INVULN_SECONDS);
                 return; // un golpe por tick y por guardia

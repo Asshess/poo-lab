@@ -272,6 +272,8 @@ public final class MessageCodec {
             d.writeByte(g.state().ordinal());
             d.writeShort(g.facingXTenths());
             d.writeShort(g.facingYTenths());
+            // V9 (F4 M7): variante del guardia (0 = común, 1 = sabueso).
+            d.writeByte(g.kind());
         }
         d.writeByte(s.traps().size());
         for (Snapshot.SnapshotTrap t : s.traps()) {
@@ -286,6 +288,15 @@ public final class MessageCodec {
             d.writeShort(b.xTenths());
             d.writeShort(b.yTenths());
             d.writeByte(b.typeCode());
+        }
+        // V9 (F4 M7, doc 16 §M7): cámaras de seguridad con el ángulo actual
+        // de su cono (décimas de grado).
+        d.writeByte(s.cameras().size());
+        for (Snapshot.SnapshotCamera c : s.cameras()) {
+            d.writeInt(c.id());
+            d.writeShort(c.xTenths());
+            d.writeShort(c.yTenths());
+            d.writeShort(c.angleTenths());
         }
     }
 
@@ -610,7 +621,15 @@ public final class MessageCodec {
                     "estado de guardia");
             short facingX = d.readShort();
             short facingY = d.readShort();
-            guards.add(new Snapshot.SnapshotGuard(id, x, y, hp, state, facingX, facingY));
+            // V9 (F4 M7): variante del guardia. Se valida aquí —no en el
+            // record— para que un byte corrupto pete en la puerta con un
+            // ProtocolException claro (mismo criterio que el kind de cristal).
+            int kind = d.readUnsignedByte();
+            if (kind > 1) {
+                throw new ProtocolException("código de guardia inválido: " + kind);
+            }
+            guards.add(new Snapshot.SnapshotGuard(id, x, y, hp, state, facingX, facingY,
+                    kind));
         }
         int trapCount = d.readUnsignedByte();
         List<Snapshot.SnapshotTrap> traps = new ArrayList<>(trapCount);
@@ -632,7 +651,17 @@ public final class MessageCodec {
             }
             bonuses.add(new Snapshot.SnapshotBonus(id, x, y, typeCode));
         }
-        return new Snapshot(tick, heroes, projectiles, crystals, guards, traps, bonuses);
+        int cameraCount = d.readUnsignedByte();
+        List<Snapshot.SnapshotCamera> cameras = new ArrayList<>(cameraCount);
+        for (int i = 0; i < cameraCount; i++) {
+            int id = d.readInt();
+            short x = d.readShort();
+            short y = d.readShort();
+            short angleTenths = d.readShort();
+            cameras.add(new Snapshot.SnapshotCamera(id, x, y, angleTenths));
+        }
+        return new Snapshot(tick, heroes, projectiles, crystals, guards, traps, bonuses,
+                cameras);
     }
 
     private static GameEventMsg readGameEvent(DataInputStream d)

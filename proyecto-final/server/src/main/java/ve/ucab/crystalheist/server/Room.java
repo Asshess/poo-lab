@@ -584,6 +584,12 @@ public final class Room {
         // (casillas 'G'); el modo solo, que corre en el cliente
         // (LocalSession), no spawna guardias.
         world.spawnInitialGuards();
+        // M7 (F4 fase 9, doc 16 §M7): las cámaras (casillas 'K') van desde
+        // el inicio, pero solo con el interruptor guardVariety prendido —
+        // sin guardias a quienes alertar, alertarían a nadie.
+        if (features.guardVariety()) {
+            world.spawnCameras();
+        }
         session = new MatchSession(world, seed, mapStyle, features, mutator, players,
                 message -> {
                     for (Seat seat : seats) {

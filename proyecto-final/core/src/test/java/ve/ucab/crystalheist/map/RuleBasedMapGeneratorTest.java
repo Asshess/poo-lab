@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import ve.ucab.crystalheist.model.Vec2;
 
 /**
  * Generador procedural (fase 4 de {@code docs/PROMPT-F2.md} y plan 14 §9):
@@ -188,5 +189,92 @@ class RuleBasedMapGeneratorTest {
         }
         assertEquals(2, map.guardSpawns().size(), "dos guardias simétricos");
         assertTrue(map.crateCount() > 0, "hay bloques destructibles");
+    }
+
+    /**
+     * (h) F4 M6 (doc 16 §M6): el generador siembra barriles explosivos
+     * (código 4) en todos los mapas — el flag de la sala no los toca; con
+     * el flag apagado los convierte el {@link ve.ucab.crystalheist.World}.
+     * De 2 a 4 por mapa: el mínimo lo impone el conteo de bloques (con ≥ 2
+     * bloques el conversor siempre deja ≥ 2 barriles) y el máximo es
+     * BARREL_MAX.
+     */
+    @Test
+    void cadaMapaGeneraDe2A4Barriles() {
+        for (MapStyle style : ESTILOS) {
+            for (long seed = 0; seed < 300; seed++) {
+                WorldMap map = GENERATOR.generate(seed, style).map();
+                int barriles = 0;
+                int bloques = 0;
+                for (int row = 0; row < map.height(); row++) {
+                    for (int col = 0; col < map.width(); col++) {
+                        Tile tile = map.tileAt(col, row);
+                        if (tile instanceof ExplosiveBarrel) {
+                            barriles++;
+                        } else if (tile instanceof DestructibleBlock) {
+                            bloques++;
+                        }
+                    }
+                }
+                assertTrue(barriles <= 4,
+                        "máximo 4 barriles en estilo " + style + " semilla " + seed);
+                assertTrue(barriles >= 2 || bloques + barriles < 2,
+                        "con ≥ 2 bloques debe quedar ≥ 2 barriles en estilo " + style
+                                + " semilla " + seed);
+            }
+        }
+    }
+
+    /**
+     * (i) F4 M7 (doc 16 §M7): las cámaras van en muros (su casilla queda
+     * muro), son de 0 a 2 por mapa y su colocación es simétrica — par
+     * espejo o casilla sola de la columna central—, igual que el resto del
+     * mapa. Cada una mira al menos a un piso u obstáculo destructible (el
+     * cono necesita algo que mirar).
+     */
+    @Test
+    void lasCamerasGeneradasVanEnMurosYSonSimetricas() {
+        for (MapStyle style : ESTILOS) {
+            for (long seed = 0; seed < 300; seed++) {
+                WorldMap map = GENERATOR.generate(seed, style).map();
+                List<Vec2> cameras = map.cameraSpawns();
+                assertTrue(cameras.size() <= 2,
+                        "máximo 2 cámaras en estilo " + style + " semilla " + seed);
+                for (Vec2 cam : cameras) {
+                    int col = (int) Math.round(cam.x());
+                    int row = (int) Math.round(cam.y());
+                    assertEquals(1, map.tileAt(col, row).code(),
+                            "la casilla de la cámara queda muro (estilo " + style
+                                    + " semilla " + seed + ")");
+                    // Simetría: su espejo es también cámara (o es la propia
+                    // columna central, su único espejo).
+                    int mirror = map.width() - 1 - col;
+                    boolean simetrica = mirror == col || cameras.stream().anyMatch(
+                            otra -> (int) Math.round(otra.x()) == mirror
+                                    && (int) Math.round(otra.y()) == row);
+                    assertTrue(simetrica,
+                            "cámara asimétrica en estilo " + style + " semilla " + seed
+                                    + " (" + col + "," + row + ")");
+                    // El cono necesita algo que mirar: un vecino ortogonal
+                    // pisable o un barril (lo que el generador cuenta piso).
+                    boolean miraAlgo = esPisoOBarrel(map, col, row + 1)
+                            || esPisoOBarrel(map, col, row - 1)
+                            || esPisoOBarrel(map, col - 1, row)
+                            || esPisoOBarrel(map, col + 1, row);
+                    assertTrue(miraAlgo,
+                            "la cámara de (" + col + "," + row + ") no mira a nada "
+                                    + "en estilo " + style + " semilla " + seed);
+                }
+            }
+        }
+    }
+
+    /** @return true si la casilla es piso pisable o un barril (lo que mira el cono). */
+    private static boolean esPisoOBarrel(WorldMap map, int col, int row) {
+        if (col < 0 || col >= map.width() || row < 0 || row >= map.height()) {
+            return false;
+        }
+        Tile tile = map.tileAt(col, row);
+        return tile.isWalkable() || tile instanceof ExplosiveBarrel;
     }
 }

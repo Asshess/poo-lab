@@ -288,6 +288,78 @@ public final class GameConfig {
      */
     public static final float DASH_COOLDOWN_SECONDS = 4f;
 
+    // ------------------------------------------------------------------
+    // M6 barriles explosivos (doc 16 §M6, F4 fase 9): detrás del
+    // interruptor Features.barrels; con el flag apagado el World convierte
+    // los barriles del generador en bloques comunes (el juego exacto del
+    // PDF no los ve).
+    // ------------------------------------------------------------------
+
+    /** HP de un barril explosivo: detonó con el primer impacto (doc 16 §M6). */
+    public static final int BARREL_HP = 1;
+    /**
+     * Daño de la explosión de un barril (doc 16 §M6: «30 de daño en radio
+     * 1.5»). Afecta a todos los vivos del radio, <b>incluido quien lo
+     * rompió</b>.
+     */
+    public static final int BARREL_DAMAGE = 30;
+    /** Radio de la explosión de un barril, en casillas (doc 16 §M6). */
+    public static final float BARREL_RADIUS = 1.5f;
+    /**
+     * Retraso de la cadena entre barriles (doc 16 §M6: «cadena con 0.2 s de
+     * retraso para que se vea»): un barril vecino no explota en el mismo
+     * tick, sino este intervalo después.
+     */
+    public static final float BARREL_CHAIN_DELAY_SECONDS = 0.2f;
+
+    // ------------------------------------------------------------------
+    // M7 guardias con variedad (doc 16 §M7, F4 fase 9): detrás del
+    // interruptor Features.guardVariety. Sabueso: subclase de Guard sin
+    // visión (detecta por ruido y brillo). Cámara: fija en un muro, cono
+    // giratorio que alerta a los guardias cercanos.
+    // ------------------------------------------------------------------
+
+    /** HP del sabueso: poco, muere antes que un guardia (doc 16 §M7: «40»). */
+    public static final int SABUESO_MAX_HP = 40;
+    /** Velocidad de persecución del sabueso, en casillas/s (doc 16 §M7: «5.0»). */
+    public static final float SABUESO_CHASE_SPEED = 5.0f;
+    /** Daño por contacto del sabueso (doc 16 §M7: «daño 15»). */
+    public static final int SABUESO_CONTACT_DAMAGE = 15;
+    /**
+     * Multiplicador del radio de detección del sabueso (doc 16 §M7:
+     * «detecta por ruido y por brillo con radio ×1.5»): aplica al radio de
+     * oídos (BFS por camino de {@link ve.ucab.crystalheist.World#emitNoise})
+     * y al radio de brillo del héroe; el límite de muros del brillo ({@link
+     * #GUARD_GLOW_WALL_LIMIT}) no cambia.
+     */
+    public static final float SABUESO_SENSE_RADIUS_MUL = 1.5f;
+    /**
+     * Segundos de reloj de mundo hasta que el escalado suelta sabuesos
+     * (doc 16 §M7: «aparece pasados los 3 min»). El escalado respeta el
+     * intervalo de siempre ({@link #GUARD_SCALE_INTERVAL_SECONDS}): los
+     * guardias que entran a partir de este reloj son sabuesos.
+     */
+    public static final float SABUESO_AFTER_SECONDS = 180f;
+    /** Alcance del cono de la cámara, en casillas (doc 16 §M7: «7 casillas»). */
+    public static final int CAMERA_RANGE = 7;
+    /**
+     * Semiancho del cono de la cámara, en grados: 60° a cada lado del eje
+     * dan el cono de 120° de doc 16 §M7.
+     */
+    public static final float CAMERA_CONE_HALF_ANGLE_DEGREES = 60f;
+    /**
+     * Velocidad de giro del cono de la cámara, en grados por segundo (doc
+     * 16 §M7: «que gira»; el valor lo fija F4 fase 9: una vuelta completa
+     * en 6 s).
+     */
+    public static final float CAMERA_ROTATE_SPEED_DEGREES = 60f;
+    /**
+     * Segundos entre detecciones de la misma cámara (decisión de F4 fase
+     * 9, no está en el doc): sin espera, un héroe dentro del cono re-alerta
+     * a los guardias cada tick.
+     */
+    public static final float CAMERA_ALERT_COOLDOWN_SECONDS = 5f;
+
     /**
      * Velocidad efectiva de un héroe con cristales en el inventario:
      * {@code base / (1 + coef * n)}. Con 10 cristales queda al 40 %.

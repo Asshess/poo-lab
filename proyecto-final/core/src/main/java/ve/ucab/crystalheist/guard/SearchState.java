@@ -31,7 +31,7 @@ public final class SearchState implements GuardState {
 
     @Override
     public void update(Guard guard, World world, float dt) {
-        Hero target = VisionSensor.pickTarget(guard, world.heroes(), world);
+        Hero target = guard.detectTarget(world);
         if (target != null) {
             guard.startChase(target, world);
             return;

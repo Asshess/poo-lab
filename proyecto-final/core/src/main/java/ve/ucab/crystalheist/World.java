@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import ve.ucab.crystalheist.combat.Trap;
+import ve.ucab.crystalheist.event.BarrelExploded;
 import ve.ucab.crystalheist.event.BlockDestroyed;
 import ve.ucab.crystalheist.event.BonusPicked;
 import ve.ucab.crystalheist.event.BonusSpawned;
@@ -28,17 +29,21 @@ import ve.ucab.crystalheist.event.LeaderMarked;
 import ve.ucab.crystalheist.event.NoiseEmitted;
 import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
+import ve.ucab.crystalheist.guard.Camera;
 import ve.ucab.crystalheist.guard.Guard;
 import ve.ucab.crystalheist.guard.GuardSpawner;
 import ve.ucab.crystalheist.guard.PatrolRoute;
 import ve.ucab.crystalheist.guard.PathFinder;
+import ve.ucab.crystalheist.guard.Sabueso;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.item.BonusFactory;
 import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.ArtificialWall;
+import ve.ucab.crystalheist.map.DestructibleBlock;
 import ve.ucab.crystalheist.map.EnergyCore;
+import ve.ucab.crystalheist.map.ExplosiveBarrel;
 import ve.ucab.crystalheist.map.FloorTile;
 import ve.ucab.crystalheist.map.Tile;
 import ve.ucab.crystalheist.map.WorldMap;
@@ -75,8 +80,23 @@ public final class World {
     private final List<Hero> heroes;
     /** Guardias de la partida (RF-07…09); vacía si nadie llamó a {@link #spawnInitialGuards()}. */
     private final List<Guard> guards = new ArrayList<>();
+    /**
+     * Cámaras de seguridad fijas en muros (F4 M7, doc 16 §M7); vacía si
+     * nadie llamó a {@link #spawnCameras()} (flag {@code guardVariety}
+     * apagado o modo solo).
+     */
+    private final List<Camera> cameras = new ArrayList<>();
+    private boolean camerasSpawned;
+    private int nextCameraId = 1;
     /** Trampas explosivas activas del Saboteador (RF-06c, ambig. 4). */
     private final List<Trap> traps = new ArrayList<>();
+    /**
+     * Explosiones de barril pendientes por el retraso de cadena (F4 M6, doc
+     * 16 §M6: «cadena con 0.2 s de retraso para que se vea»). El orden es
+     * de agenda (determinista, regla de oro 4); {@link #updateBarrels} las
+     * detona cuando su hora llega.
+     */
+    private final List<PendingBarrel> pendingBarrels = new ArrayList<>();
     private final Random random;
     /**
      * Reglas de balance de la partida (F4 fase 5, doc 16 §M3): el objeto
@@ -218,6 +238,13 @@ public final class World {
         // map.grid() ya devuelve una copia privada (ver WorldMap): esta es la
         // retícula mutable que el World puede alterar (bloques rotos, muros).
         this.grid = map.grid();
+        if (!features.barrels()) {
+            // M6 (doc 16 §M6): sin el interruptor prendido los barriles que
+            // el generador siembra vuelven a ser bloques comunes — el juego
+            // exacto del PDF no ve barriles, y la cuadrícula que viaja en
+            // MatchStart (construida de esta retícula) tampoco.
+            stripBarrels();
+        }
         this.heroes = new ArrayList<>();
         this.random = random;
         this.rules = rules;
@@ -343,10 +370,11 @@ public final class World {
     /**
      * Avanza la simulación un tick (doc 02 §8, orden fijo: héroes y sus
      * temporizadores, guardias —IA, movimiento, daño de contacto, escalado
-     * y reaparición—, trampas —disparo y explosión—, proyectiles —ahora
-     * también golpean guardias—, muerte/respawn de héroes, cristales
-     * —recogida y Núcleo—, depósito y, al final, la victoria de Extracción
-     * (F3 fase 5, RF-21/22)).
+     * y reaparición—, cámaras —cono giratorio y alerta, F4 M7—, trampas
+     * —disparo y explosión—, proyectiles —ahora también golpean
+     * guardias—, barriles —detonación y cadena, F4 M6—, muerte/respawn de
+     * héroes, cristales —recogida y Núcleo—, depósito y, al final, la
+     * victoria de Extracción (F3 fase 5, RF-21/22)).
      *
      * <p>Todas las fuentes de daño aplican {@code takeDamage} en su propio
      * paso; las muertes se procesan de forma centralizada
@@ -363,11 +391,19 @@ public final class World {
             hero.update(dt, this);
         }
         updateGuards(dt);
+        // M7 (F4, doc 16 §M7): las cámaras van después de los guardias —
+        // una cámara nacida en este tick ya puede alertar a los guardias de
+        // la lista del mismo tick (orden fijo y determinista).
+        updateCameras(dt);
         updateTraps();
         for (Projectile projectile : projectiles) {
             projectile.update(dt, this);
         }
         projectiles.removeIf(p -> !p.isAlive());
+        // M6 (F4, doc 16 §M6): los barriles detonan después de los
+        // proyectiles — un disparo que rompe un barril en este tick lo
+        // detona en este mismo tick (updateBarrels), no uno después.
+        updateBarrels();
         updateHeroesLife();
         updateCrystals();
         updateBonuses();
@@ -631,10 +667,26 @@ public final class World {
      * @param cell casilla de aparición (coordenadas de casilla o centro)
      */
     private void spawnGuardAt(Vec2 cell) {
+        spawnGuardAt(cell, false);
+    }
+
+    /**
+     * Crea un guardia o un sabueso (F4 M7, doc 16 §M7) en una casilla. El
+     * sabueso es la subclase {@link Sabueso}: misma ruta y máquina de
+     * estados, detección y números propios.
+     *
+     * @param cell    casilla de aparición (coordenadas de casilla o centro)
+     * @param sabueso true para soltar un sabueso en vez de un guardia común
+     */
+    private void spawnGuardAt(Vec2 cell, boolean sabueso) {
         Vec2 center = new Vec2((int) Math.floor(cell.x()) + 0.5f,
                 (int) Math.floor(cell.y()) + 0.5f);
         PatrolRoute route = PatrolRoute.compute(map, center, random);
-        guards.add(new Guard(nextGuardId++, center, center, route, map));
+        if (sabueso) {
+            guards.add(new Sabueso(nextGuardId++, center, center, route, map));
+        } else {
+            guards.add(new Guard(nextGuardId++, center, center, route, map));
+        }
     }
 
     /**
@@ -688,13 +740,56 @@ public final class World {
         }
         Vec2 cell = GuardSpawner.extraSpawn(this, random, occupied);
         if (cell != null) {
-            spawnGuardAt(cell);
+            // M7 (F4, doc 16 §M7): pasados los 3 min de reloj de mundo
+            // entran sabuesos — el escalado respeta su intervalo y tope de
+            // siempre; con el flag guardVariety apagado, guardias comunes.
+            boolean sabueso = features.guardVariety()
+                    && timeSeconds >= GameConfig.SABUESO_AFTER_SECONDS;
+            spawnGuardAt(cell, sabueso);
         }
     }
 
     /** @return los guardias de la partida (orden de aparición, solo lectura). */
     public List<Guard> guards() {
         return List.copyOf(guards);
+    }
+
+    /**
+     * Coloca las cámaras de seguridad del mapa (F4 M7, doc 16 §M7): una por
+     * cada casilla {@code 'K'} del mapa, desde el inicio de la partida. Lo
+     * llama la sala del servidor cuando el flag {@code guardVariety} está
+     * prendido (el modo solo no spawna cámaras: sin guardias no hay quién
+     * alertar). Es idempotente, igual que {@link #spawnInitialGuards()}.
+     */
+    public void spawnCameras() {
+        if (camerasSpawned) {
+            return;
+        }
+        camerasSpawned = true;
+        for (Vec2 cell : map.cameraSpawns()) {
+            Vec2 center = new Vec2((int) Math.floor(cell.x()) + 0.5f,
+                    (int) Math.floor(cell.y()) + 0.5f);
+            cameras.add(new Camera(nextCameraId++, center));
+        }
+    }
+
+    /** @return las cámaras de la partida (orden de aparición, solo lectura). */
+    public List<Camera> cameras() {
+        return List.copyOf(cameras);
+    }
+
+    /**
+     * Paso de cámaras del tick (F4 M7): cada cámara gira su cono y puede
+     * alertar a los guardias cercanos. El orden es de aparición
+     * (determinista, regla de oro 4); la detección la decide la cámara, la
+     * reacción la toman los guardias (Búsqueda).
+     *
+     * @param dt segundos del tick
+     */
+    private void updateCameras(float dt) {
+        for (Camera camera : cameras) {
+            camera.update(dt, this);
+        }
     }
 
     /**
@@ -731,6 +826,11 @@ public final class World {
      * {@link Guard#hearNoise}); el orden de reacción es el de registro
      * (determinista, regla de oro 4).</p>
      *
+     * <p>M7 (F4, doc 16 §M7): cada guardia compara la distancia contra su
+     * propio umbral —{@code baseRadius * noiseMul * noiseSensitivity()}—:
+     * el sabueso oye a ×{@value GameConfig#SABUESO_SENSE_RADIUS_MUL} del
+     * radio; el guardia común, ×1.</p>
+     *
      * @param heroId     héroe autor del ruido ({@code 0} = entorno)
      * @param point      punto del ruido (posición en casillas flotantes)
      * @param baseRadius radio base en casillas por camino (tabla doc 16 §M1)
@@ -748,39 +848,45 @@ public final class World {
         if (guards.isEmpty()) {
             return; // el modo solo no tiene guardias: el ruido no llega a nadie
         }
-        boolean[][] reached = noiseReachable(col, row, radius);
+        int[][] dist = noiseDistances(col, row);
         for (Guard guard : guards) {
             int gcol = (int) Math.floor(guard.position().x());
             int grow = (int) Math.floor(guard.position().y());
-            if (map.inBounds(gcol, grow) && reached[grow][gcol]) {
+            if (!map.inBounds(gcol, grow)) {
+                continue;
+            }
+            int d = dist[grow][gcol];
+            if (d >= 0 && d <= radius * guard.noiseSensitivity()) {
                 guard.hearNoise(point); // el «?» del cliente nace del snapshot
             }
         }
     }
 
     /**
-     * BFS de oídos (F4 M1): casillas a las que llega el sonido desde
-     * {@code (col, row)} en {@code radius} pasos por camino. La casilla del
-     * ruido siempre se alcanza (aunque no fuera transitable —degenerado:
-     * una trampa bajo un muro); la expansión solo avanza por casillas
-     * transitables de la retícula <b>viva</b> (un bloque ya roto deja pasar
-     * el sonido). Vecinos en orden fijo N→E→S→O (determinismo).
+     * BFS de oídos (F4 M1): distancia mínima por camino (en casillas
+     * transitables de la retícula <b>viva</b> —un bloque ya roto deja pasar
+     * el sonido—) desde {@code (col, row)}; {@code -1} si no se alcanza. La
+     * casilla del ruido vale 0. Vecinos en orden fijo N→E→S→O
+     * (determinismo).
      *
-     * @param col    columna de la casilla del ruido
-     * @param row    fila de la casilla del ruido
-     * @param radius radio en casillas por camino (puede ser fraccional)
-     * @return {@code reached[fila][columna]}: true si la casilla oye el ruido
+     * <p>Sin corte por radio desde F4 M7 (doc 16 §M7): cada guardia
+     * compara su distancia contra su propio umbral
+     * ({@code radio * noiseMul * noiseSensitivity()}), así el sabueso
+     * (×1.5) oye más lejos sin un segundo BFS.</p>
+     *
+     * @param col columna de la casilla del ruido
+     * @param row fila de la casilla del ruido
+     * @return {@code dist[fila][columna]}: pasos por camino o -1
      */
-    private boolean[][] noiseReachable(int col, int row, float radius) {
+    private int[][] noiseDistances(int col, int row) {
         int rows = grid.length;
         int cols = grid[0].length;
-        boolean[][] reached = new boolean[rows][cols];
-        if (col < 0 || col >= cols || row < 0 || row >= rows) {
-            return reached;
-        }
         int[][] dist = new int[rows][cols];
         for (int[] fila : dist) {
             Arrays.fill(fila, -1);
+        }
+        if (col < 0 || col >= cols || row < 0 || row >= rows) {
+            return dist;
         }
         ArrayDeque<int[]> queue = new ArrayDeque<>();
         dist[row][col] = 0;
@@ -792,20 +898,17 @@ public final class World {
             for (int k = 0; k < 4; k++) {
                 int nc = actual[0] + dc[k];
                 int nr = actual[1] + dr[k];
-                if (!map.inBounds(nc, nr) || dist[nr][nc] >= 0
-                        || dist[actual[1]][actual[0]] + 1 > radius) {
+                if (!map.inBounds(nc, nr) || dist[nr][nc] >= 0) {
                     continue;
                 }
                 if (!isWalkable(nc, nr)) {
                     continue; // el muro bloquea el sonido (doc 16 §M1)
                 }
                 dist[nr][nc] = dist[actual[1]][actual[0]] + 1;
-                reached[nr][nc] = true;
                 queue.add(new int[] {nc, nr});
             }
         }
-        reached[row][col] = true; // la casilla del ruido siempre se oye
-        return reached;
+        return dist;
     }
 
     /**
@@ -1222,17 +1325,25 @@ public final class World {
      * GameConfig#BONUS_DROP_CHANCE}, suelta un bonus en ella — RF-18). Es la
      * única puerta de rotura de bloques: la usan el proyectil que agota el HP
      * del crate y la embestida del Tanque, así el drop vive en un solo sitio.
+     * Un barril explosivo (F4 M6) no se rompe: agenda su detonación.
      *
      * @param col columna de la casilla
      * @param row fila de la casilla
      * @param breakerId id del héroe que rompió el bloque (S10, F4 fase 5:
      *                  se le acredita en {@code blocksBroken}; un id que no
      *                  exista —entorno, prueba— no acredita a nadie)
-     * @return true si la casilla tenía un bloque y quedó rota
+     * @return true si la casilla tenía un bloque y quedó rota (o detonó)
      */
     public boolean destroyBlockAt(int col, int row, int breakerId) {
         if (!map.inBounds(col, row) || !grid[row][col].isDestructible()) {
             return false;
+        }
+        if (grid[row][col] instanceof ExplosiveBarrel) {
+            // M6 (F4, doc 16 §M6): el barril no se «rompe», detona. La
+            // explosión corre en updateBarrels (mismo tick si ya pasó ese
+            // paso, si no el siguiente); dedup por casilla contra la cadena.
+            scheduleBarrelExplosion(col, row, breakerId, 0f);
+            return true;
         }
         grid[row][col] = FloorTile.INSTANCE;
         emitEvent(new BlockDestroyed(col, row));
@@ -1248,6 +1359,160 @@ public final class World {
             dropBonusAt(col, row);
         }
         return true;
+    }
+
+    /**
+     * Agenda la detonación de un barril (F4 M6, doc 16 §M6). Si la casilla
+     * ya tiene una detonación pendiente no se agenda otra: dos impactos en
+     * el mismo tick (o la cadena que roza un barril agendado) detonan una
+     * sola vez.
+     *
+     * @param col          columna del barril
+     * @param row          fila del barril
+     * @param breakerId    id del héroe que rompió el barril primero (la
+     *                     cadena acredita al mismo; 0 = entorno)
+     * @param delaySeconds segundos de retraso (0 = en cuanto corra
+     *                     {@link #updateBarrels}; los vecinos encadenan con
+     *                     {@value GameConfig#BARREL_CHAIN_DELAY_SECONDS})
+     */
+    private void scheduleBarrelExplosion(int col, int row, int breakerId,
+            float delaySeconds) {
+        for (PendingBarrel pending : pendingBarrels) {
+            if (pending.col() == col && pending.row() == row) {
+                return; // ya pendiente: sin doble detonación
+            }
+        }
+        pendingBarrels.add(
+                new PendingBarrel(col, row, breakerId, timeSeconds + delaySeconds));
+    }
+
+    /**
+     * Paso de barriles del tick (F4 M6): detona los pendientes cuya hora
+     * llegó, en orden de agenda (determinista, regla de oro 4). Las cadenas
+     * agendadas durante la detonación quedan para los ticks siguientes
+     * ({@value GameConfig#BARREL_CHAIN_DELAY_SECONDS} de retraso visible).
+     */
+    private void updateBarrels() {
+        if (pendingBarrels.isEmpty()) {
+            return;
+        }
+        List<PendingBarrel> due = new ArrayList<>();
+        Iterator<PendingBarrel> it = pendingBarrels.iterator();
+        while (it.hasNext()) {
+            PendingBarrel pending = it.next();
+            if (timeSeconds >= pending.atSeconds()) {
+                due.add(pending);
+                it.remove();
+            }
+        }
+        for (PendingBarrel pending : due) {
+            explodeBarrel(pending.col(), pending.row(), pending.breakerId());
+        }
+    }
+
+    /**
+     * Detona un barril (F4 M6, doc 16 §M6): la casilla queda piso, emite
+     * {@link BarrelExploded}, hace el ruido más fuerte (radio 10, M1; autor
+     * quien lo rompió), aplica {@value GameConfig#BARREL_DAMAGE} de daño a
+     * todos los vivos dentro del radio {@value GameConfig#BARREL_RADIUS} —
+     * <b>incluido quien disparó</b>— y rompe los bloques destructibles de
+     * los 8 vecinos: los barriles encadenan con
+     * {@value GameConfig#BARREL_CHAIN_DELAY_SECONDS} de retraso y los bloques
+     * comunes se rompen por la puerta única ({@link #destroyBlockAt}).
+     *
+     * <p>M8 (doc 16 §M8): el daño a rivales se acredita en
+     * {@code damageDealt} y en el contador {@code trapDamage} del rompedor
+     * («El Artificiero» — mismo contador que las trampas, ver
+     * {@link #explodeTrap}). El daño propio no se acredita: es un suicidio,
+     * no una baja atribuida.</p>
+     *
+     * @param col       columna de la casilla del barril
+     * @param row       fila de la casilla del barril
+     * @param breakerId id del héroe que rompió el barril (0 = entorno)
+     */
+    private void explodeBarrel(int col, int row, int breakerId) {
+        if (!map.inBounds(col, row) || !(grid[row][col] instanceof ExplosiveBarrel)) {
+            return; // defensivo: la casilla ya no es un barril
+        }
+        grid[row][col] = FloorTile.INSTANCE;
+        emitEvent(new BarrelExploded(col, row));
+        Vec2 center = new Vec2(col + 0.5f, row + 0.5f);
+        emitNoise(breakerId, center, GameConfig.NOISE_RADIUS_TRAP,
+                GameConfig.NOISE_SOURCE_TRAP);
+        Hero breaker = findHero(breakerId);
+        for (Hero hero : heroes) {
+            if (!hero.isAlive()
+                    || center.distanceTo(hero.position()) > GameConfig.BARREL_RADIUS) {
+                continue;
+            }
+            boolean self = hero.id() == breakerId;
+            // Sin atacante identificado en el daño propio (lastAttackerId
+            // queda limpio: un suicidio no es una baja de nadie, RF-21).
+            hero.takeDamage(GameConfig.BARREL_DAMAGE,
+                    self || breakerId < 1 ? -1 : breakerId);
+            emitEvent(new HeroDamaged(hero.id(), GameConfig.BARREL_DAMAGE));
+            if (!self) {
+                creditDamage(breakerId, GameConfig.BARREL_DAMAGE);
+                if (breaker != null) {
+                    breaker.addTrapDamage(GameConfig.BARREL_DAMAGE);
+                }
+            }
+        }
+        for (Guard guard : guards) {
+            if (guard.isAlive()
+                    && center.distanceTo(guard.position()) <= GameConfig.BARREL_RADIUS) {
+                guard.takeDamage(GameConfig.BARREL_DAMAGE);
+                // Sin evento GuardDamaged: no está en el catálogo de 02 §6
+                // (mismo criterio que la trampa en explodeTrap).
+            }
+        }
+        // Los 8 vecinos están a distancia √2 ≈ 1.41 ≤ radio 1.5: barriles →
+        // cadena agendada; bloques comunes → rotura inmediata por la puerta
+        // única (acreditada al rompedor original de la cadena).
+        for (int dr = -1; dr <= 1; dr++) {
+            for (int dc = -1; dc <= 1; dc++) {
+                if (dr == 0 && dc == 0) {
+                    continue;
+                }
+                int c = col + dc;
+                int r = row + dr;
+                if (map.inBounds(c, r) && grid[r][c] instanceof ExplosiveBarrel) {
+                    scheduleBarrelExplosion(c, r, breakerId,
+                            GameConfig.BARREL_CHAIN_DELAY_SECONDS);
+                } else {
+                    destroyBlockAt(c, r, breakerId);
+                }
+            }
+        }
+    }
+
+    /**
+     * Convierte los barriles explosivos de la retícula en bloques comunes
+     * (F4 M6): con el interruptor {@code barrels} apagado el juego es el
+     * exacto del PDF y los barriles del generador no deben existir. El HP
+     * del bloque devuelto es el del bloque original que el barril reemplazó.
+     */
+    private void stripBarrels() {
+        for (int row = 0; row < grid.length; row++) {
+            for (int col = 0; col < grid[row].length; col++) {
+                if (grid[row][col] instanceof ExplosiveBarrel) {
+                    grid[row][col] = new DestructibleBlock(GameConfig.CRATE_HP);
+                }
+            }
+        }
+    }
+
+    /**
+     * Una detonación de barril en agenda (F4 M6, doc 16 §M6): la casilla,
+     * quién rompió el barril (la cadena acredita al mismo) y el reloj de
+     * mundo en que detona.
+     *
+     * @param col       columna de la casilla
+     * @param row       fila de la casilla
+     * @param breakerId id del héroe que rompió el barril (0 = entorno)
+     * @param atSeconds reloj de mundo ({@link #now()}) en que detona
+     */
+    private record PendingBarrel(int col, int row, int breakerId, float atSeconds) {
     }
 
     /**

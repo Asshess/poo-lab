@@ -9,6 +9,7 @@ import ve.ucab.crystalheist.rules.GameConfig;
  *   <li>{@link FloorTile} piso, pisible</li>
  *   <li>{@link IndestructibleWall} muro fijo del mapa</li>
  *   <li>{@link DestructibleBlock} bloque rompible (lleva su propio HP)</li>
+ *   <li>{@link ExplosiveBarrel} barril explosivo (F4 M6: detona al romperse)</li>
  *   <li>{@link ArtificialWall} muro colocado por el Saboteador</li>
  * </ul>
  *
@@ -39,7 +40,8 @@ public interface Tile {
      * Código de protocolo de este subtipo de casilla (doc 04 §4: la
      * cuadrícula viaja en {@code MatchStart} un byte por casilla).
      *
-     * @return 0 piso, 1 muro fijo, 2 bloque destructible, 3 muro artificial
+     * @return 0 piso, 1 muro fijo, 2 bloque destructible, 3 muro artificial,
+     *         4 barril explosivo (F4 M6, V9)
      */
     byte code();
 
@@ -57,6 +59,7 @@ public interface Tile {
             case 1 -> IndestructibleWall.INSTANCE;
             case 2 -> new DestructibleBlock(GameConfig.CRATE_HP);
             case 3 -> ArtificialWall.INSTANCE;
+            case 4 -> new ExplosiveBarrel(GameConfig.BARREL_HP);
             default -> throw new IllegalArgumentException("código de tile inválido: " + code);
         };
     }
@@ -65,13 +68,14 @@ public interface Tile {
      * Convierte un carácter del formato de mapa (doc 12, sección 7) en tile.
      *
      * @return el tile, o {@code null} si el carácter es un marcador de
-     *         posición (spawns, Núcleo, zonas) o no es de casilla
+     *         posición (spawns, Núcleo, zonas, cámaras) o no es de casilla
      */
     static Tile fromChar(char c) {
         return switch (c) {
             case '#' -> IndestructibleWall.INSTANCE;
             case '.' -> FloorTile.INSTANCE;
             case '+' -> new DestructibleBlock(GameConfig.CRATE_HP);
+            case 'B' -> new ExplosiveBarrel(GameConfig.BARREL_HP);
             default -> null;
         };
     }

@@ -39,9 +39,15 @@ public final class Protocol {
      * §M9): el mensaje {@code DashIntent} (salto corto, sin payload — el
      * servidor valida clase, peso y cooldown). Los eventos {@code
      * DASH_USED} y {@code AWARDS_COMPUTED} ya viajaban definidos desde V6;
-     * esta versión solo añade el mensaje de esquiva.
+     * esta versión solo añade el mensaje de esquiva; 9 en la fase 9 de F4
+     * (M6/M7, doc {@code 16} §M6-§M7): el código de tile 4 (barril
+     * explosivo, {@code ExplosiveBarrel}) en la cuadrícula de {@code
+     * MatchStart}, el campo {@code kind} (0 = guardia común, 1 = sabueso)
+     * en cada {@code SnapshotGuard} y el arreglo {@code cameras[]} del
+     * {@code Snapshot} (cámaras de seguridad con el ángulo de su cono). El
+     * evento {@code BARREL_EXPLODED} ya viajaba definido desde V6.
      */
-    public static final int VERSION = 8;
+    public static final int VERSION = 9;
 
     /** Límite de tamaño por mensaje (64 KB, doc 04 §4). */
     public static final int MAX_MESSAGE_BYTES = 64 * 1024;

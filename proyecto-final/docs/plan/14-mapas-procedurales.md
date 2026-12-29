@@ -81,8 +81,18 @@ Entrada: semilla (long) y estilo (parámetros)
       (con la misma comprobación de que no desconecten el mapa) hasta el objetivo del estilo.
 6b. Volver a rellenar CALLEJONES SIN SALIDA (el prototipo no lo hacía tras los bloques y
       los bloques dejaban callejones que violaban R7; medición del 24/12: 300/300 por estilo).
+6c. (Con el flag M6 prendido, doc 16 §M6) convertir 2-4 BLOQUES en BARRILES EXPLOSIVOS:
+      se barajan los candidatos y cada conversión se lleva con su ESPEJO (regla
+      par-o-nada: nunca se rompe la simetría); el barril cuenta como bloque para
+      caminos y conectividad — ninguna regla de validación cambia—. El relleno de
+      callejones posterior NO mura barriles (bug cazado por el test de 2-4 barriles:
+      fillDeadEnds los contaba piso y los convertía en muro en silencio).
 7.  VALIDAR con todas las reglas (sección 6). Si falla → volver al paso 1 con otra semilla derivada.
 8.  Elegir los guardias: celdas de la mitad inferior lejos de los spawns y del Núcleo, con su espejo.
+8b. (Con el flag M7 prendido, doc 16 §M7) colocar 1-2 CÁMARAS de seguridad en muros
+      interiores que miren al menos un piso ortogonal: par espejo o casilla sola de
+      la columna central (simetría). La casilla 'K' queda muro fijo en el grid y la
+      cámara nace en WorldMap.cameraSpawns() — el cliente la pinta desde el snapshot.
 9.  Si tras 200 intentos no hay mapa válido → usar el mapa de respaldo.
 ```
 

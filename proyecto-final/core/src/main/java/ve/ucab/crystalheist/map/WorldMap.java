@@ -24,10 +24,18 @@ public final class WorldMap {
     private final Vec2[] spawns;
     private final Vec2[][] zoneCells;
     private final List<Vec2> guardSpawns;
+    /**
+     * Casillas de muro con cámara de seguridad (F4 M7, doc 16 §M7): el
+     * marcador {@code 'K'} del formato de mapa. Su casilla <b>queda muro</b>
+     * (la cámara va montada en él), a diferencia de los demás marcadores,
+     * que quedan piso.
+     */
+    private final List<Vec2> cameraSpawns;
     private final int crateCount;
 
     WorldMap(int width, int height, Tile[][] grid, Vec2 core, Vec2[] spawns,
-            Vec2[][] zoneCells, List<Vec2> guardSpawns, int crateCount) {
+            Vec2[][] zoneCells, List<Vec2> guardSpawns, List<Vec2> cameraSpawns,
+            int crateCount) {
         this.width = width;
         this.height = height;
         this.grid = grid;
@@ -35,6 +43,7 @@ public final class WorldMap {
         this.spawns = spawns;
         this.zoneCells = zoneCells;
         this.guardSpawns = List.copyOf(guardSpawns);
+        this.cameraSpawns = List.copyOf(cameraSpawns);
         this.crateCount = crateCount;
     }
 
@@ -117,6 +126,14 @@ public final class WorldMap {
     /** Posiciones iniciales de los guardias. */
     public List<Vec2> guardSpawns() {
         return guardSpawns;
+    }
+
+    /**
+     * Casillas de muro con cámara de seguridad (F4 M7, doc 16 §M7); vacía
+     * en los mapas sin cámaras (vault01 y los mapas anteriores a F4).
+     */
+    public List<Vec2> cameraSpawns() {
+        return cameraSpawns;
     }
 
     /** Número de bloques destructibles (para los tests de integridad). */

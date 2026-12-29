@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.map.DestructibleBlock;
+import ve.ucab.crystalheist.map.ExplosiveBarrel;
 import ve.ucab.crystalheist.map.FixedMapGenerator;
 import ve.ucab.crystalheist.map.GeneratedMap;
 import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
@@ -270,7 +272,20 @@ class ServerIntegrationTest {
             GeneratedMap expected = RuleBasedMapGenerator.standard()
                     .generate(seed, ve.ucab.crystalheist.map.MapStyle.ABIERTO);
             assertTrue(!expected.fallback(), "el mapa de la partida no es el de respaldo");
-            assertArrayEquals(cuadraticaDelMapa(expected.map()), start.grid(),
+            // F4 M6 (doc 16 §M6): la sala se juega con los interruptores
+            // DEFAULT (barriles apagados), así que el World convierte los
+            // barriles del generador en bloques comunes (stripBarrels) y el
+            // MatchStart —construido de esa retícula— tampoco los muestra:
+            // con el flag apagado el juego es el exacto del PDF.
+            byte[] esperado = cuadraticaDelMapa(expected.map());
+            byte barril = new ExplosiveBarrel(GameConfig.BARREL_HP).code();
+            byte bloque = new DestructibleBlock(GameConfig.CRATE_HP).code();
+            for (int i = 0; i < esperado.length; i++) {
+                if (esperado[i] == barril) {
+                    esperado[i] = bloque;
+                }
+            }
+            assertArrayEquals(esperado, start.grid(),
                     "la cuadrícula viajada es la del generador para esa semilla y estilo");
             assertTrue(!java.util.Arrays.equals(cuadraticaDelMapa(TestMaps.vault01()), start.grid()),
                     "el mapa generado no es vault01");

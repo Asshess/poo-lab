@@ -17,7 +17,9 @@ import ve.ucab.crystalheist.model.Direction;
  * ({@code respawnTicks}, fase 2); los guardias ({@code guards[]}) y las
  * trampas activas ({@code traps[]}) se añaden en la fase 3; los bonus sueltos
  * ({@code bonuses[]}) y los efectos activos por héroe ({@code camouflaged},
- * {@code boosterTicks}, {@code superchargeTicks}) en la fase 4 (RF-18..20).</p>
+ * {@code boosterTicks}, {@code superchargeTicks}) en la fase 4 (RF-18..20).
+ * Desde F4 M7 (V9) cada guardia viaja con su {@code kind} (0 = común,
+ * 1 = sabueso) y las cámaras de seguridad van en {@code cameras[]}.</p>
  *
  * @param tick número de tick del servidor
  * @param heroes héroes del mundo
@@ -28,13 +30,16 @@ import ve.ucab.crystalheist.model.Direction;
  * @param traps trampas activas del Saboteador (fase 3)
  * @param bonuses bonus sueltos en el mapa (fase 4, RF-18); los recogidos
  *                desaparecen de la lista
+ * @param cameras cámaras de seguridad fijas en muros (F4 M7, V9); vacía con
+ *                el flag {@code guardVariety} apagado
  */
 public record Snapshot(long tick, List<SnapshotHero> heroes,
                        List<SnapshotProjectile> projectiles,
                        List<SnapshotCrystal> crystals,
                        List<SnapshotGuard> guards,
                        List<SnapshotTrap> traps,
-                       List<SnapshotBonus> bonuses) implements Message {
+                       List<SnapshotBonus> bonuses,
+                       List<SnapshotCamera> cameras) implements Message {
 
     public Snapshot {
         heroes = List.copyOf(heroes);
@@ -43,6 +48,7 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
         guards = List.copyOf(guards);
         traps = List.copyOf(traps);
         bonuses = List.copyOf(bonuses);
+        cameras = List.copyOf(cameras);
     }
 
     /**
@@ -51,7 +57,8 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
      */
     public Snapshot(long tick, List<SnapshotHero> heroes,
             List<SnapshotProjectile> projectiles, List<SnapshotCrystal> crystals) {
-        this(tick, heroes, projectiles, crystals, List.of(), List.of(), List.of());
+        this(tick, heroes, projectiles, crystals, List.of(), List.of(), List.of(),
+                List.of());
     }
 
     /**
@@ -61,7 +68,18 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
     public Snapshot(long tick, List<SnapshotHero> heroes,
             List<SnapshotProjectile> projectiles, List<SnapshotCrystal> crystals,
             List<SnapshotGuard> guards, List<SnapshotTrap> traps) {
-        this(tick, heroes, projectiles, crystals, guards, traps, List.of());
+        this(tick, heroes, projectiles, crystals, guards, traps, List.of(), List.of());
+    }
+
+    /**
+     * Constructor sin cámaras (F3…F4 M6, V8 y anteriores): equivale a un
+     * snapshot de la fase 4.
+     */
+    public Snapshot(long tick, List<SnapshotHero> heroes,
+            List<SnapshotProjectile> projectiles, List<SnapshotCrystal> crystals,
+            List<SnapshotGuard> guards, List<SnapshotTrap> traps,
+            List<SnapshotBonus> bonuses) {
+        this(tick, heroes, projectiles, crystals, guards, traps, bonuses, List.of());
     }
 
     @Override
@@ -190,16 +208,50 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
      * @param facingXTenths componente X de la mirada en décimas de casilla
      *                      (el cono se dibuja alrededor de esta dirección)
      * @param facingYTenths componente Y de la mirada en décimas de casilla
+     * @param kind variante del guardia (F4 M7, V9): 0 = guardia común (cono
+     *             de visión), 1 = sabueso (no ve: el cliente pinta su
+     *             variante y <b>no</b> dibuja cono)
      */
     public record SnapshotGuard(int id, short xTenths, short yTenths, short hp,
                                 GuardStateType state,
-                                short facingXTenths, short facingYTenths) {
+                                short facingXTenths, short facingYTenths,
+                                int kind) {
 
         public SnapshotGuard {
             if (state == null) {
                 throw new NullPointerException("state no puede ser null");
             }
+            if (kind < 0 || kind > 1) {
+                throw new IllegalArgumentException("kind de guardia inválido: " + kind);
+            }
         }
+
+        /**
+         * Constructor de guardia común (F3…F4 M6): equivale a
+         * {@code kind = 0}. Lo usan los tests y el código anterior a V9.
+         */
+        public SnapshotGuard(int id, short xTenths, short yTenths, short hp,
+                GuardStateType state, short facingXTenths, short facingYTenths) {
+            this(id, xTenths, yTenths, hp, state, facingXTenths, facingYTenths, 0);
+        }
+    }
+
+    /**
+     * Una cámara de seguridad dentro del snapshot (F4 M7, doc 16 §M7, V9).
+     * Fija en la casilla de un muro: la posición no cambia; lo que gira es
+     * el cono, y su ángulo actual viaja para que el cliente lo pinte.
+     *
+     * @param id id de la cámara
+     * @param xTenths posición X en décimas de casilla (centro de la casilla
+     *                de muro)
+     * @param yTenths posición Y en décimas de casilla
+     * @param angleTenths ángulo del eje del cono en décimas de grado
+     *                    ({@code [0, 3600)}; 0 = este, crece hacia el sur —
+     *                    coordenadas de pantalla—); el cliente lo convierte
+     *                    a grados dividiendo por 10
+     */
+    public record SnapshotCamera(int id, short xTenths, short yTenths,
+                                 short angleTenths) {
     }
 
     /**

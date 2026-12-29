@@ -217,7 +217,7 @@ public final class SnapshotBuffer {
             y += (later.yTenths() / 10f - y) * ratio;
         }
         return new InterpolatedGuard(base.id(), x, y, base.hp(), base.state(),
-                base.facingXTenths() / 10f, base.facingYTenths() / 10f);
+                base.facingXTenths() / 10f, base.facingYTenths() / 10f, base.kind());
     }
 
     /**
@@ -246,15 +246,27 @@ public final class SnapshotBuffer {
      * Guardia interpolado en unidades de casilla (F3 fase 3). {@code hp == 0}
      * indica muerto: el dibujo lo oculta hasta su reaparición. La mirada
      * ({@code facingX}/{@code facingY}, vector unitario) alinea el cono de
-     * visión que dibuja el cliente.
+     * visión que dibuja el cliente. {@code kind} (F4 M7, V9) es la variante:
+     * 0 = guardia común (cono), 1 = sabueso (sin cono: no ve).
      */
     public record InterpolatedGuard(int id, float x, float y, int hp, GuardStateType state,
-            float facingX, float facingY) {
+            float facingX, float facingY, int kind) {
+
+        /**
+         * Constructor de guardia común (F3…F4 M6): equivale a
+         * {@code kind = 0}. Lo usan los tests anteriores a V9.
+         */
+        public InterpolatedGuard(int id, float x, float y, int hp, GuardStateType state,
+                float facingX, float facingY) {
+            this(id, x, y, hp, state, facingX, facingY, 0);
+        }
     }
 
     /**
      * Muestra interpolada: héroes, proyectiles y guardias, más el snapshot de
-     * referencia (de donde el dibujo toma cristales y trampas).
+     * referencia (de donde el dibujo toma cristales, trampas y —F4 M7—
+     * cámaras: están quietas en su muro y su cono gira despacio, no hacen
+     * falta interpolación).
      */
     public record Sample(List<InterpolatedHero> heroes, List<InterpolatedProjectile> projectiles,
             List<InterpolatedGuard> guards, Snapshot reference) {

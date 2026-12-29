@@ -8,6 +8,7 @@ import java.util.function.Consumer;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.combat.Trap;
 import ve.ucab.crystalheist.event.AbilityUsed;
+import ve.ucab.crystalheist.event.BarrelExploded;
 import ve.ucab.crystalheist.event.BlockDestroyed;
 import ve.ucab.crystalheist.event.BonusPicked;
 import ve.ucab.crystalheist.event.BonusSpawned;
@@ -34,6 +35,7 @@ import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.event.WallPlaced;
 import ve.ucab.crystalheist.event.WallRejected;
+import ve.ucab.crystalheist.guard.Camera;
 import ve.ucab.crystalheist.guard.Guard;
 import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
@@ -414,7 +416,10 @@ public final class MatchSession {
                     (short) guard.hp(),
                     guard.stateType(),
                     (short) Math.round(facing.x() * 10),
-                    (short) Math.round(facing.y() * 10)));
+                    (short) Math.round(facing.y() * 10),
+                    // V9 (F4 M7): la variante (0 = común, 1 = sabueso) para
+                    // que el cliente pinte el tipo y omita el cono del sabueso.
+                    guard.kindCode()));
         }
         List<Snapshot.SnapshotTrap> traps = new ArrayList<>(world.traps().size());
         for (Trap trap : world.traps()) {
@@ -431,8 +436,19 @@ public final class MatchSession {
                     (short) Math.round(pos.y() * 10),
                     bonus.typeCode()));
         }
+        // V9 (F4 M7, doc 16 §M7): cámaras de seguridad con el ángulo actual
+        // de su cono (décimas de grado). No se interpolan en el cliente:
+        // están fijas en su muro y el giro es lento (60°/s).
+        List<Snapshot.SnapshotCamera> cameras = new ArrayList<>(world.cameras().size());
+        for (Camera camera : world.cameras()) {
+            Vec2 pos = camera.position();
+            cameras.add(new Snapshot.SnapshotCamera(camera.id(),
+                    (short) Math.round(pos.x() * 10),
+                    (short) Math.round(pos.y() * 10),
+                    (short) Math.round(camera.angleDegrees() * 10)));
+        }
         return new Snapshot(world.tickCount(), heroes, projectiles, crystals,
-                guards, traps, bonuses);
+                guards, traps, bonuses, cameras);
     }
 
     /**
@@ -585,6 +601,11 @@ public final class MatchSession {
         // polvo; la posición del salto la manda el snapshot.
         if (event instanceof DashUsed used) {
             return GameEventMsg.dashUsed(used.heroId());
+        }
+        // F4 M6 (doc 16 §M6): detonó un barril — el cliente suena la
+        // explosión y pinta el fogonazo en la casilla.
+        if (event instanceof BarrelExploded exploded) {
+            return GameEventMsg.barrelExploded(exploded.col(), exploded.row());
         }
         throw new IllegalArgumentException("evento sin mensaje de protocolo: " + event);
     }

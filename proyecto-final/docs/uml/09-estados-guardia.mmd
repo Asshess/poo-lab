@@ -20,6 +20,12 @@
 %% signo «?» del cliente; cooldown GUARD_NOISE_REACTION_COOLDOWN_SECONDS = 3 s
 %% entre ruidos) y la sobrecarga del Núcleo los alarma globalmente con
 %% Guard.alertTo (ignora la espera).
+%% F4 F9 (M7): el Sabueso (subclase de Guard) comparte esta máquina — sus
+%% hooks detectTarget/chaseSpeed/contactDamage/noiseSensitivity solo cambian
+%% CÓMO detecta (sin cono: brillo ×1,5 y ruido ×1,5) y sus números
+%% (5,0 celdas/s, daño 15, 40 HP); entra por scaleGuards a los 180 s. Las
+%% cámaras (Camera) NO son guardias: su cono rotatorio alerta a los 2
+%% guardias más cercanos vía alertTo (mismo camino que la sobrecarga).
 stateDiagram-v2
     [*] --> Patrulla
     Patrulla --> Persecucion : detecta un héroe (VisionSensor; evento GuardAlerted)

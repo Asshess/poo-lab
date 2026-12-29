@@ -18,12 +18,16 @@ import ve.ucab.crystalheist.model.Vec2;
  * <p>Formato: una fila por línea. Símbolos:
  * <ul>
  *   <li>{@code #} muro indestructible, {@code .} piso, {@code +} bloque destructible</li>
+ *   <li>{@code B} barril explosivo (F4 M6, doc 16 §M6)</li>
  *   <li>{@code C} Núcleo de Energía, {@code 1}/{@code 2}/{@code 3} casillas de zona de escape</li>
- *   <li>{@code a}/{@code b}/{@code c} spawns de P1/P2/P3, {@code G} spawn de guardia</li>
+ *   <li>{@code a}/{@code b}/{@code c} spawns de P1/P2/P3, {@code G} spawn de guardia,
+ *       {@code K} cámara de seguridad (F4 M7, doc 16 §M7)</li>
  * </ul>
  * Los marcadores de posición (spawns, Núcleo y zonas) <b>no</b> son tiles:
  * su casilla queda como piso y solo se registran como coordenadas en el
- * {@link WorldMap}.</p>
+ * {@link WorldMap}. Excepción: {@code K} — la cámara va montada en el muro,
+ * así que su casilla queda {@link IndestructibleWall}—. El barril {@code B}
+ * sí es un tile ({@link ExplosiveBarrel}).</p>
  */
 public final class MapLoader {
 
@@ -65,6 +69,7 @@ public final class MapLoader {
             zoneCells[p] = new Vec2[0];
         }
         List<Vec2> guardSpawns = new ArrayList<>();
+        List<Vec2> cameraSpawns = new ArrayList<>();
         int crateCount = 0;
 
         for (int row = 0; row < height; row++) {
@@ -75,7 +80,9 @@ public final class MapLoader {
                 Vec2 pos = new Vec2(col, row);
                 if (tile != null) {
                     grid[row][col] = tile;
-                    if (tile instanceof DestructibleBlock) {
+                    if (tile.isDestructible()) {
+                        // Bloques y barriles (F4 M6): ambos cuentan como
+                        // bloques destructibles para la integridad.
                         crateCount++;
                     }
                     continue;
@@ -93,6 +100,13 @@ public final class MapLoader {
                         core = pos;
                     }
                     case 'G' -> guardSpawns.add(pos);
+                    // Cámara de seguridad (F4 M7, doc 16 §M7): va montada en
+                    // el muro, así que la casilla queda muro (a diferencia de
+                    // los demás marcadores, que quedan piso).
+                    case 'K' -> {
+                        grid[row][col] = IndestructibleWall.INSTANCE;
+                        cameraSpawns.add(pos);
+                    }
                     // Las zonas registran sus casillas; su tile es piso, pero
                     // el juego y el render las tratan aparte por coordenadas.
                     case '1' -> zoneCell(zoneCells, 0, pos);
@@ -104,7 +118,8 @@ public final class MapLoader {
             }
         }
 
-        return new WorldMap(width, height, grid, core, spawns, zoneCells, guardSpawns, crateCount);
+        return new WorldMap(width, height, grid, core, spawns, zoneCells, guardSpawns,
+                cameraSpawns, crateCount);
     }
 
     /**

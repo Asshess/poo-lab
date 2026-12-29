@@ -65,11 +65,19 @@ import java.util.concurrent.TimeUnit;
  * {@code -Dbot.dashplay=true} manda un {@link DashIntent} cada 5 s
  * durante la partida (M9: el servidor responde con {@code DASH_USED} si
  * el cooldown venció). Los premios de cierre (M8) se imprimen como
- * {@code PREMIOS hero=código …} al llegar {@code AWARDS_COMPUTED}.</p>
+ * {@code PREMIOS hero=código …} al llegar {@code AWARDS_COMPUTED}.
+ * F4 fase 9 (M6/M7): {@code -Dbot.barrels=true} y {@code -Dbot.gvar=true}
+ * encienden barrels (bit 6) y guardVariety (bit 7) en el mismo
+ * {@code SetMatchOptions} (anfitrión); {@code -Dbot.barrelplay=true}
+ * (todos los bots) hace que el bot cace barriles —ignora cristales y
+ * zonas, va al barril más cercano y le dispara— y, tras la primera
+ * detonación confirmada, espera en el Núcleo. Así nadie deposita, la
+ * partida no termina antes de los 180 s y el sabueso (M7) siempre es
+ * observable en vivo.</p>
  *
  * <p>Marcas que lee el runbook (una por línea, con flush):
  * {@code ID=n}, {@code PEDIDO quick}, {@code SALA code=… slot=…},
- * {@code OPCIONES big=… dash=…},
+ * {@code OPCIONES big=… dash=… barrels=… gvar=…},
  * {@code LISTO}, {@code MATCHSTART seed=… host=… …},
  * {@code DEPOSITADO=n}, {@code EV <KIND> hero=… t=…},
  * {@code EVENTO COUNTDOWN leader=…}, {@code PREMIOS hero=código …},
@@ -77,6 +85,16 @@ import java.util.concurrent.TimeUnit;
  * (latido cada 10 s con el nº de guardias del snapshot),
  * {@code ERROREMSG code=…} (sale con código 2), {@code TIMEOUT_BOT},
  * {@code READER_END …}, {@code SIN_MATCHEND}.</p>
+ *
+ * <p>Marcas extra de F4 fase 9 (M6/M7): {@code CAMS n=… t=…} (primer
+ * snapshot con cámaras — M7), {@code SABUESO id=… hp=… t=…} (una por
+ * unidad: aparece un guardia kind=1 en el snapshot — M7, a los 180 s),
+ * {@code BARREL_SHOT col=… row=… d=… t=…} (disparo a un barril — M6) y
+ * {@code EV BARREL_EXPLODED col=… row=… t=…} (detonación difundida por
+ * el servidor — M6). El {@code HB} lleva además {@code cams=N ang0=A}
+ * (cámaras del snapshot y ángulo del cono de la primera en décimas de
+ * grado: entre dos latidos debe cambiar — gira a 60°/s) y
+ * {@code sab=K} (guardias kind=1 vivos).</p>
  *
  * <p>No es código de producción: vive en {@code docs/runbooks} y se
  * compila contra {@code core/target/classes}, igual que BotFase5/7. Sin
@@ -147,6 +165,24 @@ public final class BotDod {
      * {@code SetMatchOptions} antes de listarse).
      */
     private final Set<Integer> mayoresReportados = new HashSet<>();
+
+    /**
+     * Caza-barriles (F4 fase 9, {@code -Dbot.barrelplay}): el bot ignora
+     * cristales y zonas, va al barril más cercano y le dispara; tras la
+     * primera detonación confirmada espera en el Núcleo. Así nadie
+     * deposita, la partida no termina antes de los 180 s y el sabueso
+     * (M7) siempre es observable en vivo.
+     */
+    private static final boolean BARREL_PLAY = Boolean.getBoolean("bot.barrelplay");
+    /** {@code true} cuando ya llegó un {@code BARREL_EXPLODED} (lo escribe
+     *  el hilo lector; el bucle de juego solo lee): el bot deja de cazar. */
+    private volatile boolean barrilDetonado;
+    /** Ids de sabuesos ya reportados (la marca {@code SABUESO} sale una
+     *  sola vez por unidad; solo lo toca el hilo lector). */
+    private final Set<Integer> sabuesosVistos = new HashSet<>();
+    /** La marca {@code CAMS} solo sale una vez (solo lo toca el hilo
+     *  lector). */
+    private boolean camsReportadas;
 
     private BotDod(String name, String roomAction, boolean rematchMode,
             DataOutputStream out, DataInputStream in) {
@@ -255,7 +291,13 @@ public final class BotDod {
                 ultimaCelda = col + row * cols;
             }
 
-            dispararSiHayGuardiaCerca(s, x, y, ahora);
+            // F4 fase 9: mientras se caza el primer barril solo se dispara
+            // a él (los guardias quedan para después de la detonación).
+            if (BARREL_PLAY && !barrilDetonado) {
+                dispararSiHayBarrilCerca(x, y, ahora);
+            } else {
+                dispararSiHayGuardiaCerca(s, x, y, ahora);
+            }
 
             Target t = elegirObjetivo(s, me, x, y);
             if (t.col() != wpTargetCol || t.row() != wpTargetRow) {
@@ -298,11 +340,26 @@ public final class BotDod {
             ticks++;
             if (ahora - ultimoLatido >= 10_000) {
                 int guards = s.guards() == null ? 0 : s.guards().size();
+                // F4 fase 9 (M7): cámaras del snapshot, ángulo del cono de
+                // la primera (décimas de grado; entre latidos debe cambiar —
+                // gira a 60°/s) y guardias sabueso vivos.
+                int cams = s.cameras() == null ? 0 : s.cameras().size();
+                int ang0 = cams > 0 ? s.cameras().get(0).angleTenths() : -1;
+                int sab = 0;
+                if (s.guards() != null) {
+                    for (SnapshotGuard g : s.guards()) {
+                        if (g.kind() == 1) {
+                            sab++;
+                        }
+                    }
+                }
                 print("HB t=" + (ahora - inicio) / 1000
                         + " pos=(" + fmt(x) + "," + fmt(y) + ")"
                         + " carried=" + me.carried()
                         + " dep=" + me.deposited()
                         + " guards=" + guards
+                        + " cams=" + cams + " ang0=" + ang0
+                        + " sab=" + sab
                         + " objetivo=" + t.kind());
                 ultimoLatido = ahora;
             }
@@ -371,6 +428,22 @@ public final class BotDod {
 
     /** Cristal suelto más cercano, núcleo (espera) o zona propia (depósito). */
     private Target elegirObjetivo(Snapshot s, SnapshotHero me, double x, double y) {
+        // F4 fase 9 (M6): con -Dbot.barrelplay el bot caza barriles y jams
+        // toca cristales ni zonas — así nadie deposita, la partida corre
+        // hasta los 180 s y el sabueso (M7) es siempre observable. Tras la
+        // primera detonación confirmada espera en el Núcleo.
+        if (BARREL_PLAY) {
+            if (!barrilDetonado) {
+                Target barril = objetivoBarril(x, y);
+                if (barril != null) {
+                    return barril;
+                }
+            }
+            if (coreCol >= 0) {
+                return new Target(coreCol, coreRow, coreCol + 0.5, coreRow + 0.5,
+                        "núcleo(espera)");
+            }
+        }
         int col = (int) Math.floor(x);
         int row = (int) Math.floor(y);
         int bestCol = -1;
@@ -425,6 +498,82 @@ public final class BotDod {
             return new Target(zc, zr, zc + 0.5, zr + 0.5, "zona@" + fmt(zd));
         }
         return new Target(col, row, x, y, "espera");
+    }
+
+    /**
+     * Celda pisable más cercana a un barril (código 4 del grid, V9): el bot
+     * la usa como waypoint para dispararle de cerca. Null si no hay ningún
+     * barril con al menos un vecino pisable (o el grid aún no llegó).
+     */
+    private Target objetivoBarril(double x, double y) {
+        byte[] g = grid;
+        if (g == null) {
+            return null;
+        }
+        int bestC = -1;
+        int bestR = -1;
+        double bestD = Double.MAX_VALUE;
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                if (g[row * cols + col] != 4) { // 4 = código de barril (V9)
+                    continue;
+                }
+                int[][] vecinos = {
+                        {col - 1, row}, {col + 1, row}, {col, row - 1}, {col, row + 1}};
+                for (int[] v : vecinos) {
+                    if (pisable(v[0], v[1])) {
+                        double d = dist(x, y, v[0] + 0.5, v[1] + 0.5);
+                        if (d < bestD) {
+                            bestD = d;
+                            bestC = v[0];
+                            bestR = v[1];
+                        }
+                    }
+                }
+            }
+        }
+        if (bestC < 0) {
+            return null;
+        }
+        return new Target(bestC, bestR, bestC + 0.5, bestR + 0.5,
+                "barril@" + fmt(bestD));
+    }
+
+    /**
+     * Dispara al barril (código 4) más cercano dentro de
+     * {@link #SHOOT_RANGE} —solo con {@code -Dbot.barrelplay} y antes de la
+     * primera detonación confirmada. Si el proyectil choca antes (muro o
+     * bloque en medio) no hay daño y el bot reintenta en el siguiente
+     * ciclo; la detonación real la confirma el evento BARREL_EXPLODED del
+     * servidor ({@code barrilDetonado}).
+     */
+    private void dispararSiHayBarrilCerca(double x, double y, long ahora) {
+        if (ahora - lastShotAt < SHOOT_INTERVAL_MILLIS || grid == null) {
+            return;
+        }
+        int bestC = -1;
+        int bestR = -1;
+        double bd = Double.MAX_VALUE;
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                if (grid[row * cols + col] != 4) {
+                    continue;
+                }
+                double d = dist(x, y, col + 0.5, row + 0.5);
+                if (d <= SHOOT_RANGE && d < bd) {
+                    bd = d;
+                    bestC = col;
+                    bestR = row;
+                }
+            }
+        }
+        if (bestC < 0) {
+            return;
+        }
+        lastShotAt = ahora;
+        print("BARREL_SHOT col=" + bestC + " row=" + bestR + " d=" + fmt(bd)
+                + " t=" + (System.currentTimeMillis() - INICIO_MS) / 1000);
+        send(new ShootIntent(direccionHacia(bestC + 0.5 - x, bestR + 0.5 - y)));
     }
 
     /** Dispara al guardia más cercano dentro de {@link #SHOOT_RANGE}. */
@@ -590,21 +739,25 @@ public final class BotDod {
             mySlot = joined.slot();
             roomCode = joined.code();
             print("SALA code=" + roomCode + " slot=" + mySlot);
-            // F4 runbooks fase 7/8: con -Dbot.big y/o -Dbot.dash y siendo
-            // el anfitrión (acción create) se encienden bigCrystal (bit 4)
-            // y/o dash (bit 8) vía SetMatchOptions ANTES de listarse — el
-            // servidor procesa la cola en orden, así la opción llega antes
-            // del arranque (Room.allReady). El resto de interruptores queda
-            // como Features.DEFAULT. OJO: hace falta el =true —
-            // Boolean.getBoolean parsea el valor de la propiedad y
-            // -Dbot.big a secas lo deja como cadena vacía (false).
+            // F4 runbooks fase 7/8/9: con -Dbot.big, -Dbot.dash,
+            // -Dbot.barrels y/o -Dbot.gvar y siendo el anfitrión (acción
+            // create) se encienden bigCrystal (bit 4), dash (bit 8),
+            // barrels (bit 6) y guardVariety (bit 7) vía SetMatchOptions
+            // ANTES de listarse — el servidor procesa la cola en orden, así
+            // la opción llega antes del arranque (Room.allReady). El resto
+            // de interruptores queda como Features.DEFAULT. OJO: hace falta
+            // el =true — Boolean.getBoolean parsea el valor de la propiedad
+            // y -Dbot.big a secas lo deja como cadena vacía (false).
             boolean big = Boolean.getBoolean("bot.big");
             boolean dash = Boolean.getBoolean("bot.dash");
-            if ((big || dash) && roomAction.equals("create")) {
+            boolean barrels = Boolean.getBoolean("bot.barrels");
+            boolean gvar = Boolean.getBoolean("bot.gvar");
+            if ((big || dash || barrels || gvar) && roomAction.equals("create")) {
                 send(new SetMatchOptions(
-                        new Features(true, true, true, true, big, false, false, true, dash),
+                        new Features(true, true, true, true, big, barrels, gvar, true, dash),
                         Mutator.NONE));
-                print("OPCIONES big=" + big + " dash=" + dash);
+                print("OPCIONES big=" + big + " dash=" + dash
+                        + " barrels=" + barrels + " gvar=" + gvar);
             }
             // Ya con sala: elegir clase y listarse (la partida arranca
             // cuando las 3 plazas están llenas y listas, Room.allReady).
@@ -617,6 +770,7 @@ public final class BotDod {
         } else if (msg instanceof Snapshot snapshot) {
             lastSnapshot = snapshot;
             rastrearDepositos(snapshot);
+            rastrearVariante(snapshot);
         } else if (msg instanceof GameEventMsg evento) {
             if (evento.kind() == EventKind.COUNTDOWN_STARTED) {
                 print("EVENTO COUNTDOWN leader=" + evento.heroId());
@@ -634,6 +788,14 @@ public final class BotDod {
                             .append(a.titleCode());
                 }
                 print(sb + " t=" + (System.currentTimeMillis() - INICIO_MS) / 1000);
+            } else if (evento.kind() == EventKind.BARREL_EXPLODED) {
+                // F4 M6 (runbook fase 9): primera detonación confirmada por
+                // el servidor — el bot deja de cazar barriles y espera en el
+                // Núcleo (la partida sigue viva para el sabueso de 180 s).
+                barrilDetonado = true;
+                print("EV " + evento.kind() + " col=" + evento.col()
+                        + " row=" + evento.row()
+                        + " t=" + (System.currentTimeMillis() - INICIO_MS) / 1000);
             } else {
                 // DoD F3: evidencia de que la partida ocurre — cristales,
                 // bonus, guardias, daño… El runbook cuenta estas marcas.
@@ -695,6 +857,30 @@ public final class BotDod {
         if (me.deposited() != lastDeposited) {
             lastDeposited = me.deposited();
             print("DEPOSITADO=" + me.deposited() + " t=" + snapshot.tick());
+        }
+    }
+
+    /**
+     * F4 fase 9 (M7): marcas de cámaras y sabuesos. {@code CAMS} sale una
+     * sola vez (el primer snapshot que las trae: las cámaras nacen con la
+     * partida cuando guardVariety está prendido) y {@code SABUESO} una vez
+     * por unidad (guardia kind=1; entran por scaleGuards a los 180 s).
+     * Solo lo llama el hilo lector.
+     */
+    private void rastrearVariante(Snapshot snapshot) {
+        if (!camsReportadas && snapshot.cameras() != null
+                && !snapshot.cameras().isEmpty()) {
+            camsReportadas = true;
+            print("CAMS n=" + snapshot.cameras().size()
+                    + " t=" + (System.currentTimeMillis() - INICIO_MS) / 1000);
+        }
+        if (snapshot.guards() != null) {
+            for (SnapshotGuard g : snapshot.guards()) {
+                if (g.kind() == 1 && sabuesosVistos.add(g.id())) {
+                    print("SABUESO id=" + g.id() + " hp=" + g.hp()
+                            + " t=" + (System.currentTimeMillis() - INICIO_MS) / 1000);
+                }
+            }
         }
     }
 

@@ -44,6 +44,16 @@ public final class RuleBasedMapGenerator implements MapGenerator {
     private static final int GUARD_MIN_ROW = 12;
     /** Columna máxima de la mitad izquierda donde se colocan guardias. */
     private static final int GUARD_MAX_COL = 14;
+    /**
+     * Máximo de barriles por mapa (F4 M6, doc 16 §M6: «convierte 2 a 4
+     * bloques en barriles»). El mínimo lo impone el propio conteo de
+     * bloques: con ≥ 2 bloques el conversor siempre deja ≥ 2 barriles.
+     */
+    private static final int BARREL_MAX = 4;
+    /** Mínimo de cámaras por mapa (F4 M7, doc 16 §M7; el valor lo fija F4 fase 9). */
+    private static final int CAMERA_MIN = 1;
+    /** Máximo de cámaras por mapa (F4 M7, doc 16 §M7; el valor lo fija F4 fase 9). */
+    private static final int CAMERA_MAX = 2;
 
     private final MapValidator validator;
     private final MapGenerator fallback;
@@ -97,6 +107,10 @@ public final class RuleBasedMapGenerator implements MapGenerator {
             for (int[] guard : guards) {
                 grid[guard[0]][guard[1]] = 'G';
             }
+            // M7 (F4 fase 9, doc 16 §M7): las cámaras van al final de la
+            // lista de colocación por su dificultad de validación — su
+            // casilla ya era muro, así que la transitabilidad no cambia.
+            placeCameras(grid, rnd);
             WorldMap candidate = parse(grid);
             if (validator.validate(candidate).isEmpty()) {
                 return new GeneratedMap(candidate, seed, style, attempt, false);
@@ -175,8 +189,122 @@ public final class RuleBasedMapGenerator implements MapGenerator {
                 blocks += placed;
             }
         }
+        convertBlocksToBarrels(g, rnd);
         fillDeadEnds(g, prot);
         return g;
+    }
+
+    /**
+     * Convierte bloques en barriles explosivos (F4 M6, doc 16 §M6): hasta
+     * {@value #BARREL_MAX} bloques —fuente y su espejo— cambian de {@code '+'}
+     * a {@code 'B'}. La casilla sigue siendo un bloque no pisable y
+     * destructible, así que <b>ninguna regla de validación cambia</b>: para
+     * caminos y conectividad cuentan como bloques (doc 14). Determinismo
+     * (regla de oro 4): el orden de conversión sale del {@link Random} del
+     * intento, nunca de {@code Math.random()}.
+     *
+     * @param g   la cuadrícula en construcción (mitad izquierda y espejos)
+     * @param rnd el {@link Random} del intento
+     */
+    private static void convertBlocksToBarrels(char[][] g, Random rnd) {
+        List<int[]> blockCells = new ArrayList<>();
+        for (int row = 1; row <= MapTemplate.HEIGHT - 2; row++) {
+            for (int col = 1; col <= MapTemplate.CORE_COL; col++) {
+                if (g[row][col] == '+') {
+                    blockCells.add(new int[]{row, col});
+                }
+            }
+        }
+        Collections.shuffle(blockCells, rnd);
+        int barrels = 0;
+        for (int[] cell : blockCells) {
+            int row = cell[0];
+            int col = cell[1];
+            if (g[row][col] != '+') {
+                continue; // ya convertido (como espejo de otra celda)
+            }
+            int mirrorCol = MapTemplate.WIDTH - 1 - col;
+            // Par completo o nada: la conversión no puede dejar el espejo
+            // atrás (la simetría izquierda/derecha del mapa es invariante
+            // de los tests del generador).
+            boolean emparejado = mirrorCol != col && g[row][mirrorCol] == '+';
+            int costo = emparejado ? 2 : 1;
+            if (barrels + costo > BARREL_MAX) {
+                continue;
+            }
+            g[row][col] = 'B';
+            barrels++;
+            if (emparejado) {
+                g[row][mirrorCol] = 'B';
+                barrels++;
+            }
+        }
+    }
+
+    /**
+     * Coloca cámaras de seguridad en muros (F4 M7, doc 16 §M7): casillas de
+     * muro interior ({@code 'K'}, las conserva {@link MapLoader} como muro)
+     * con al menos un vecino ortogonal de piso — el cono necesita algo que
+     * mirar—. Va al final de la colocación (después de bloques y guardias)
+     * por su dificultad de validación: la casilla ya era muro, así que la
+     * transitabilidad y ninguna regla de validación cambian.
+     *
+     * <p>La colocación es <b>simétrica</b> (invariante de los tests del
+     * generador): o un par espejo —la casilla y su reflejo
+     * {@code WIDTH - 1 - col}, que por la simetría del mapa también es muro
+     * con vecino de piso— o una sola casilla de la columna central (su
+     * propio espejo). El sorteo pide entre {@value #CAMERA_MIN} y {@value
+     * #CAMERA_MAX} cámaras; si el grupo simétrico preferido no existe, se
+     * usa el otro, y si no hay ninguno, el mapa queda sin cámaras
+     * (degenerado). Determinismo (regla de oro 4): los sorteos usan el
+     * {@link Random} del intento.</p>
+     *
+     * @param g   la cuadrícula en construcción
+     * @param rnd el {@link Random} del intento
+     */
+    private static void placeCameras(char[][] g, Random rnd) {
+        List<int[]> pairs = new ArrayList<>();
+        List<int[]> singles = new ArrayList<>();
+        for (int row = 1; row <= MapTemplate.HEIGHT - 2; row++) {
+            for (int col = 1; col <= MapTemplate.WIDTH / 2; col++) {
+                if (g[row][col] != '#' || !looksAtFloor(g, row, col)) {
+                    continue;
+                }
+                int mirrorCol = MapTemplate.WIDTH - 1 - col;
+                if (col == mirrorCol) {
+                    singles.add(new int[]{row, col});
+                } else if (g[row][mirrorCol] == '#' && looksAtFloor(g, row, mirrorCol)) {
+                    pairs.add(new int[]{row, col});
+                }
+            }
+        }
+        if (pairs.isEmpty() && singles.isEmpty()) {
+            return; // mapa sin muros interiores: sin cámaras (degenerado)
+        }
+        Collections.shuffle(pairs, rnd);
+        Collections.shuffle(singles, rnd);
+        int wanted = rnd.nextInt(CAMERA_MIN, CAMERA_MAX + 1);
+        if (wanted == 1 && !singles.isEmpty()) {
+            int[] cell = singles.get(0);
+            g[cell[0]][cell[1]] = 'K';
+            return;
+        }
+        if (!pairs.isEmpty()) {
+            int[] cell = pairs.get(0);
+            g[cell[0]][cell[1]] = 'K';
+            g[cell[0]][MapTemplate.WIDTH - 1 - cell[1]] = 'K';
+            return;
+        }
+        int[] cell = singles.get(0); // par imposible y hay central: una sola
+        g[cell[0]][cell[1]] = 'K';
+    }
+
+    /** @return true si la casilla de muro mira al menos un piso ortogonal. */
+    private static boolean looksAtFloor(char[][] g, int row, int col) {
+        return MapTemplate.isFloor(g, row + 1, col)
+                || MapTemplate.isFloor(g, row - 1, col)
+                || MapTemplate.isFloor(g, row, col + 1)
+                || MapTemplate.isFloor(g, row, col - 1);
     }
 
     /**
@@ -289,7 +417,11 @@ public final class RuleBasedMapGenerator implements MapGenerator {
             changed = false;
             for (int r = 1; r <= MapTemplate.HEIGHT - 2; r++) {
                 for (int c = 1; c <= MapTemplate.WIDTH - 2; c++) {
-                    if (prot[r][c] || !MapTemplate.isFloor(g, r, c)) {
+                    // El barril (F4 M6) nunca se mura: es un bloque
+                    // destructible, no piso — si lo contara como callejón
+                    // sin salida, la conversión a barriles perdería casillas
+                    // en silencio (bug cazado por el test de 2 a 4 barriles).
+                    if (prot[r][c] || g[r][c] == 'B' || !MapTemplate.isFloor(g, r, c)) {
                         continue;
                     }
                     int freeNeighbors = 0;

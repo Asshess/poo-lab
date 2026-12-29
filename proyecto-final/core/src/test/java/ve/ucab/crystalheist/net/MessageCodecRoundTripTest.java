@@ -243,7 +243,9 @@ class MessageCodecRoundTripTest {
                 // Fase 3: guardias (uno vivo en Persecución mirando al oeste,
                 // uno muerto con hp=0) y trampas activas. Valores distintivos
                 // en todos los campos para cazar cualquier desorden del codec.
-                List.of(new Snapshot.SnapshotGuard(1, (short) 310, (short) 190, (short) 80, GuardStateType.CHASE, (short) -10, (short) 0),
+                // V9 (F4 M7): el primero viaja como sabueso (kind=1) y el
+                // segundo como guardia común (constructor de conveniencia).
+                List.of(new Snapshot.SnapshotGuard(1, (short) 310, (short) 190, (short) 80, GuardStateType.CHASE, (short) -10, (short) 0, 1),
                         new Snapshot.SnapshotGuard(2, (short) 100, (short) 200, (short) 0, GuardStateType.PATROL, (short) 0, (short) 10)),
                 List.of(new Snapshot.SnapshotTrap(3, (short) 5, (short) 6),
                         new Snapshot.SnapshotTrap(4, (short) 12, (short) 30)),
@@ -251,7 +253,11 @@ class MessageCodecRoundTripTest {
                 List.of(new Snapshot.SnapshotBonus(5, (short) 100, (short) 200, Bonus.CODE_HEALTH),
                         new Snapshot.SnapshotBonus(6, (short) 310, (short) 190, Bonus.CODE_BOOSTER),
                         new Snapshot.SnapshotBonus(7, (short) 50, (short) 50, Bonus.CODE_SUPERCHARGER),
-                        new Snapshot.SnapshotBonus(8, (short) 255, (short) 130, Bonus.CODE_CAMOUFLAGE)));
+                        new Snapshot.SnapshotBonus(8, (short) 255, (short) 130, Bonus.CODE_CAMOUFLAGE)),
+                // V9 (F4 M7, doc 16 §M7): cámaras de seguridad fijas en su
+                // muro, con el ángulo actual de su cono en décimas de grado.
+                List.of(new Snapshot.SnapshotCamera(10, (short) 65, (short) 35, (short) 2700),
+                        new Snapshot.SnapshotCamera(11, (short) 120, (short) 90, (short) 45)));
         roundTrip(original);
         // constructores de conveniencia (fases 2 y 3): misma forma de alambre
         roundTrip(new Snapshot(0L, List.of(), List.of(), List.of()));

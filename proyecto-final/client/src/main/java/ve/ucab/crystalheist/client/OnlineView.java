@@ -21,6 +21,7 @@ import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.ArtificialWall;
 import ve.ucab.crystalheist.map.DestructibleBlock;
+import ve.ucab.crystalheist.map.ExplosiveBarrel;
 import ve.ucab.crystalheist.map.FloorTile;
 import ve.ucab.crystalheist.map.IndestructibleWall;
 import ve.ucab.crystalheist.map.Tile;
@@ -1138,6 +1139,10 @@ public final class OnlineView {
             }
             switch (e.kind()) {
                 case BLOCK_DESTROYED -> grid.setTile(e.col(), e.row(), FloorTile.INSTANCE);
+                // Barril detonado (F4 M6): su casilla queda piso en la
+                // retícula local, igual que un bloque roto (dibujo y
+                // predicción lo ven; la detonación la decidió el servidor).
+                case BARREL_EXPLODED -> grid.setTile(e.col(), e.row(), FloorTile.INSTANCE);
                 // El muro artificial se marca en la retícula local: dibujo y
                 // predicción lo ven (F3 fase 3; sin esto el muro del
                 // Saboteador sería invisible en modo online).
@@ -1238,6 +1243,9 @@ public final class OnlineView {
                 }
             }
             case TRAP_EXPLODED -> effects.onTrapExploded(e.col(), e.row());
+            // Barril (F4 M6, doc 16 §M6): misma sacudida y estallido que la
+            // trampa — es la misma explosión de radio 1.5 con más daño.
+            case BARREL_EXPLODED -> effects.onTrapExploded(e.col(), e.row());
             case BLOCK_DESTROYED -> effects.onBlockDestroyed(e.col(), e.row());
             case CRYSTAL_PICKED -> {
                 if (local) {
@@ -1415,6 +1423,9 @@ public final class OnlineView {
                     color = GameView.Palette.WALL;
                 } else if (tileObj instanceof DestructibleBlock) {
                     color = GameView.Palette.CRATE;
+                } else if (tileObj instanceof ExplosiveBarrel) {
+                    // barril explosivo (F4 M6): rojo óxido + banda oscura
+                    color = GameView.Palette.BARREL;
                 } else if (tileObj instanceof ArtificialWall) {
                     // muro del Saboteador: color de su clase (F3 fase 3)
                     color = GameView.claseColor(HeroClass.SABOTEUR);
@@ -1430,6 +1441,11 @@ public final class OnlineView {
                 if (tileObj instanceof IndestructibleWall || tileObj instanceof ArtificialWall) {
                     batch.setColor(GameView.Palette.WALL_TOP);
                     batch.draw(whiteSprite, sx, sy + tile - 5, tile, 5);
+                }
+                // banda del barril (F4 M6): placeholder del arte final
+                if (tileObj instanceof ExplosiveBarrel) {
+                    batch.setColor(GameView.Palette.BLACK);
+                    batch.draw(whiteSprite, sx, sy + tile / 2f - 1.5f, tile, 3f);
                 }
             }
         }
@@ -1451,6 +1467,7 @@ public final class OnlineView {
             // guía visual: la detección la decide el servidor (VisionSensor,
             // RF-08); aquí solo se refleja la mirada del guardia.
             drawGuardsAndCones(sample, tile, cols, rows, worldH, camX, camY);
+            drawCameras(sample, tile, cols, rows, worldH, camX, camY);
             drawTraps(sample, tile, worldH, camX, camY);
             drawBonuses(sample, tile, worldH, camX, camY);
             // proyectiles interpolados
@@ -2111,6 +2128,11 @@ public final class OnlineView {
      * ±{@link GameConfig#GUARD_VISION_HALF_ANGLE_DEGREES} de la mirada, con
      * línea de vista por la retícula local (no atraviesa muros). Los guardias
      * muertos ({@code hp == 0}) se ocultan hasta su reaparición (05 §5).
+     *
+     * <p>El sabueso (F4 M7, {@code kind == 1}) <b>no tiene cono</b>: no ve —
+     * detecta por ruido y brillo (doc 16 §M7)—, así que se pinta solo su
+     * cuerpo, en violeta. Los signos «!»/«?» sí aplican: también reacciona a
+     * ruidos y detecciones.</p>
      */
     private void drawGuardsAndCones(SnapshotBuffer.Sample sample, int tile, int cols, int rows,
             float worldH, float camX, float camY) {
@@ -2125,41 +2147,46 @@ public final class OnlineView {
             if (g.hp() <= 0) {
                 continue; // muerto: se oculta hasta reaparecer
             }
-            int gcol = (int) Math.floor(g.x());
-            int grow = (int) Math.floor(g.y());
-            for (int row = Math.max(0, grow - span); row <= Math.min(rows - 1, grow + span); row++) {
-                for (int col = Math.max(0, gcol - span); col <= Math.min(cols - 1, gcol + span); col++) {
-                    float ox = col + 0.5f - g.x();
-                    float oy = row + 0.5f - g.y();
-                    float dist = (float) Math.sqrt(ox * ox + oy * oy);
-                    if (dist > range) {
-                        continue;
-                    }
-                    if (dist > 0.01f) {
-                        float cos = (ox * g.facingX() + oy * g.facingY()) / dist;
-                        if (cos < coneCos) {
-                            continue; // fuera del cono de 90°
+            if (g.kind() == 0) {
+                // Cono de visión: solo el guardia común — el sabueso no ve
+                // (F4 M7): detecta por ruido y brillo, sin cono que dibujar.
+                int gcol = (int) Math.floor(g.x());
+                int grow = (int) Math.floor(g.y());
+                for (int row = Math.max(0, grow - span); row <= Math.min(rows - 1, grow + span); row++) {
+                    for (int col = Math.max(0, gcol - span); col <= Math.min(cols - 1, gcol + span); col++) {
+                        float ox = col + 0.5f - g.x();
+                        float oy = row + 0.5f - g.y();
+                        float dist = (float) Math.sqrt(ox * ox + oy * oy);
+                        if (dist > range) {
+                            continue;
                         }
+                        if (dist > 0.01f) {
+                            float cos = (ox * g.facingX() + oy * g.facingY()) / dist;
+                            if (cos < coneCos) {
+                                continue; // fuera del cono de 90°
+                            }
+                        }
+                        if (!hasLineOfSight(gcol, grow, col, row)) {
+                            continue; // muro entre medias: el cono no atraviesa
+                        }
+                        float sx = col * tile - camX;
+                        float sy = worldH - (row + 1) * tile - camY;
+                        if (sx < -tile || sx > screenW || sy < -tile || sy > screenH) {
+                            continue;
+                        }
+                        batch.setColor(GameView.Palette.GUARD.r, GameView.Palette.GUARD.g,
+                                GameView.Palette.GUARD.b, 0.16f);
+                        batch.draw(whiteSprite, sx, sy, tile, tile);
                     }
-                    if (!hasLineOfSight(gcol, grow, col, row)) {
-                        continue; // muro entre medias: el cono no atraviesa
-                    }
-                    float sx = col * tile - camX;
-                    float sy = worldH - (row + 1) * tile - camY;
-                    if (sx < -tile || sx > screenW || sy < -tile || sy > screenH) {
-                        continue;
-                    }
-                    batch.setColor(GameView.Palette.GUARD.r, GameView.Palette.GUARD.g,
-                            GameView.Palette.GUARD.b, 0.16f);
-                    batch.draw(whiteSprite, sx, sy, tile, tile);
                 }
             }
             float gx = g.x() * tile - camX;
             float gy = worldH - g.y() * tile - camY;
+            Color body = g.kind() == 1 ? GameView.Palette.SABUESO : GameView.Palette.GUARD;
             batch.setColor(GameView.Palette.BLACK);
             batch.draw(whiteSprite, gx - guardSize / 2f - 2f, gy - guardSize / 2f - 2f,
                     guardSize + 4f, guardSize + 4f);
-            batch.setColor(GameView.Palette.GUARD);
+            batch.setColor(body);
             batch.draw(whiteSprite, gx - guardSize / 2f, gy - guardSize / 2f,
                     guardSize, guardSize);
             // Signo de alerta (S9 de 07, F4 fase 2 con rebote): «!» en
@@ -2175,6 +2202,81 @@ public final class OnlineView {
                 font.draw(batch, String.valueOf(alerta), gx - 3f,
                         gy + guardSize / 2f + 10f - hop);
             }
+        }
+    }
+
+    /**
+     * Dibuja las cámaras de seguridad y su cono giratorio (F4 M7, doc 16
+     * §M7). El cono es guía visual —la detección autoritativa la decide el
+     * servidor ({@link ve.ucab.crystalheist.guard.Camera})—: celdas blancas
+     * translúcidas a ≤ {@link GameConfig#CAMERA_RANGE} casillas y dentro de
+     * ±{@link GameConfig#CAMERA_CONE_HALF_ANGLE_DEGREES}° del eje, con línea
+     * de vista por la retícula local. El ángulo del eje viaja en el snapshot
+     * ({@code angleTenths}, décimas de grado); las cámaras no se interpolan
+     * (están fijas en su muro y el giro es lento).
+     *
+     * @param sample muestra interpolada (el cono y el cuerpo salen del
+     *               snapshot de referencia)
+     * @param tile   tamaño de casilla en píxeles
+     * @param cols   columnas de la retícula
+     * @param rows   filas de la retícula
+     * @param worldH alto del mundo en píxeles
+     * @param camX   offset de cámara X (píxeles)
+     * @param camY   offset de cámara Y (píxeles)
+     */
+    private void drawCameras(SnapshotBuffer.Sample sample, int tile, int cols, int rows,
+            float worldH, float camX, float camY) {
+        float range = GameConfig.CAMERA_RANGE;
+        float coneCos = (float) Math.cos(
+                Math.toRadians(GameConfig.CAMERA_CONE_HALF_ANGLE_DEGREES));
+        int span = (int) Math.ceil(range);
+        int screenW = Gdx.graphics.getWidth();
+        int screenH = Gdx.graphics.getHeight();
+        for (Snapshot.SnapshotCamera c : sample.reference().cameras()) {
+            float cx = c.xTenths() / 10f;
+            float cy = c.yTenths() / 10f;
+            double rad = Math.toRadians(c.angleTenths() / 10f);
+            float facingX = (float) Math.cos(rad);
+            float facingY = (float) Math.sin(rad);
+            int ccol = (int) Math.floor(cx);
+            int crow = (int) Math.floor(cy);
+            for (int row = Math.max(0, crow - span); row <= Math.min(rows - 1, crow + span); row++) {
+                for (int col = Math.max(0, ccol - span); col <= Math.min(cols - 1, ccol + span); col++) {
+                    float ox = col + 0.5f - cx;
+                    float oy = row + 0.5f - cy;
+                    float dist = (float) Math.sqrt(ox * ox + oy * oy);
+                    if (dist > range) {
+                        continue;
+                    }
+                    if (dist > 0.01f) {
+                        float cos = (ox * facingX + oy * facingY) / dist;
+                        if (cos < coneCos) {
+                            continue; // fuera del cono de 120°
+                        }
+                    }
+                    if (!hasLineOfSight(ccol, crow, col, row)) {
+                        continue; // muro entre medias: el cono no atraviesa
+                    }
+                    float sx = col * tile - camX;
+                    float sy = worldH - (row + 1) * tile - camY;
+                    if (sx < -tile || sx > screenW || sy < -tile || sy > screenH) {
+                        continue;
+                    }
+                    batch.setColor(GameView.Palette.WHITE.r, GameView.Palette.WHITE.g,
+                            GameView.Palette.WHITE.b, 0.12f);
+                    batch.draw(whiteSprite, sx, sy, tile, tile);
+                }
+            }
+            // Cuerpo sobre el muro: caja blanca con lente negra (placeholder
+            // del arte final).
+            float bx = cx * tile - camX;
+            float by = worldH - cy * tile - camY;
+            float size = GameConfig.GUARD_SIZE * tile * 0.8f;
+            batch.setColor(GameView.Palette.WHITE);
+            batch.draw(whiteSprite, bx - size / 2f, by - size / 2f, size, size);
+            batch.setColor(GameView.Palette.BLACK);
+            float lens = size * 0.4f;
+            batch.draw(whiteSprite, bx - lens / 2f, by - lens / 2f, lens, lens);
         }
     }
 

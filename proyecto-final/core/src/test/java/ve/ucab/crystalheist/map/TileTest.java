@@ -78,8 +78,13 @@ class TileTest {
         assertEquals(GameConfig.CRATE_HP,
                 ((DestructibleBlock) Tile.fromChar('+')).hp(),
                 "el loader debe crear los bloques con el HP de GameConfig");
+        // Barril explosivo (F4 M6, doc 16 §M6): es un tile, no un marcador.
+        assertTrue(Tile.fromChar('B') instanceof ExplosiveBarrel);
+        assertEquals(GameConfig.BARREL_HP,
+                ((ExplosiveBarrel) Tile.fromChar('B')).hp(),
+                "el loader debe crear los barriles con el HP de GameConfig");
         // Marcadores de posición (no son tiles)
-        for (char c : "C123abcG".toCharArray()) {
+        for (char c : "C123abcGK".toCharArray()) {
             org.junit.jupiter.api.Assertions.assertNull(Tile.fromChar(c),
                     "'" + c + "' es un marcador de posición, no un tile");
         }
@@ -93,13 +98,15 @@ class TileTest {
         assertEquals(1, IndestructibleWall.INSTANCE.code());
         assertEquals(2, new DestructibleBlock(GameConfig.CRATE_HP).code());
         assertEquals(3, ArtificialWall.INSTANCE.code());
+        // Código 4 reservado al barril explosivo desde F4 M6 (V9).
+        assertEquals(4, new ExplosiveBarrel(GameConfig.BARREL_HP).code());
     }
 
     // Caso que cumple: fromCode reconstruye el mismo subtipo.
 
     @Test
     void fromCodeReconstruyeElMismoSubtipo() {
-        for (byte c = 0; c <= 3; c++) {
+        for (byte c = 0; c <= 4; c++) {
             Tile tile = Tile.fromCode(c);
             assertEquals(c, tile.code(), "code() y fromCode() deben ser inversos para " + c);
         }
@@ -107,15 +114,17 @@ class TileTest {
         assertTrue(Tile.fromCode((byte) 1) instanceof IndestructibleWall);
         assertTrue(Tile.fromCode((byte) 2) instanceof DestructibleBlock);
         assertTrue(Tile.fromCode((byte) 3) instanceof ArtificialWall);
+        assertTrue(Tile.fromCode((byte) 4) instanceof ExplosiveBarrel);
         // El bloque reconstruido sale con su HP completo.
         assertEquals(GameConfig.CRATE_HP, ((DestructibleBlock) Tile.fromCode((byte) 2)).hp());
+        assertEquals(GameConfig.BARREL_HP, ((ExplosiveBarrel) Tile.fromCode((byte) 4)).hp());
     }
 
     // Caso que viola: un código fuera de rango no existe.
 
     @Test
     void fromCodeRechazaUnCodigoInexistente() {
-        assertThrows(IllegalArgumentException.class, () -> Tile.fromCode((byte) 4));
+        assertThrows(IllegalArgumentException.class, () -> Tile.fromCode((byte) 5));
         assertThrows(IllegalArgumentException.class, () -> Tile.fromCode((byte) -1));
     }
 }

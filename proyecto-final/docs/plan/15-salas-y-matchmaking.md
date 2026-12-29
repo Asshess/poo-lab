@@ -175,6 +175,8 @@ En modo LAN (ver `13`) el anfitrión arranca el **mismo** `GameServer` con `maxR
 
 > **Estado implementado (F4 fase 8, `Protocol.VERSION = 8`):** un único mensaje nuevo por M9 (doc 16 §M9): `DashIntent` (apéndice ordinal 25, sin payload) — el cliente lo manda al pulsar Shift y el servidor valida todo antes de ejecutar (`World.dash`: interruptor `dash`, héroe vivo, clase ≠ Tanque, cooldown vencido), difundiendo `DASH_USED` solo si ejecutó. Con el flag `dash` apagado (default de `Features.DEFAULT` hasta playtest) el mensaje se ignora y el juego es el exacto del PDF. Los premios M8 no cambiaron el protocolo: `AWARDS_COMPUTED` ya viajaba definido desde V6; la fase 8 lo emite al cerrar la partida (gateado por `features.awards()`, justo antes del `MatchEnd`). Detalle en `04` §4.
 
+> **Estado implementado (F4 fase 9, `Protocol.VERSION = 9`):** sin tipos nuevos (los 26 ordinales V8 quedan intactos). M6 (doc 16 §M6): el código de tile **4 = barril explosivo** entra en la cuadrícula de `MatchStart`; con `barrels` apagado (`Features.DEFAULT`) el servidor los convierte a bloques destructibles antes de anunciar el mapa, así el grid de una partida PDF-exacta nunca muestra un 4. M7 (doc 16 §M7): `SnapshotGuard` += `kind` al final (0 = común, 1 = sabueso; el codec rechaza `kind > 1`) y `Snapshot` += `cameras[]` como noveno componente (`SnapshotCamera(id, xTenths, yTenths, angleTenths)`, no se interpola); con `guardVariety` apagado la lista viaja vacía. Las cámaras nacen en el arranque de la partida (`Room` las siembra desde `WorldMap.cameraSpawns()` cuando el interruptor está prendido). Detalle en `04` §4/§5.
+
 **Saludo (primer mensaje de toda conexión):**
 
 | Mensaje | Campos | Uso |
