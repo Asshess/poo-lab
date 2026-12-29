@@ -25,6 +25,11 @@ public final class TankShield implements SpecialAbility {
         hero.setShield(new Shield(GameConfig.SHIELD_ABSORB,
                 GameConfig.SHIELD_DURATION_SECONDS));
         hero.setCharge(GameConfig.CHARGE_DURATION_SECONDS);
+        // M1 (F4, doc 16 §M1): la embestida hace ruido (7 casillas por
+        // camino). Los bloques que atraviesa suman su propio ruido (5, fuente
+        // bloque) al romperse. Interruptor noise.
+        world.emitNoise(hero.id(), hero.position(), GameConfig.NOISE_RADIUS_CHARGE,
+                GameConfig.NOISE_SOURCE_CHARGE);
         return true;
     }
 }

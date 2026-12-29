@@ -2,6 +2,7 @@ package ve.ucab.crystalheist;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -22,6 +23,7 @@ import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
+import ve.ucab.crystalheist.event.NoiseEmitted;
 import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.guard.Guard;
@@ -41,6 +43,7 @@ import ve.ucab.crystalheist.model.Projectile;
 import ve.ucab.crystalheist.model.Rect;
 import ve.ucab.crystalheist.model.Vec2;
 import ve.ucab.crystalheist.rules.ExtractionVictory;
+import ve.ucab.crystalheist.rules.Features;
 import ve.ucab.crystalheist.rules.GameConfig;
 import ve.ucab.crystalheist.rules.MatchRules;
 import ve.ucab.crystalheist.rules.Mutator;
@@ -80,6 +83,14 @@ public final class World {
      * con {@link Mutator#NONE} reproduce {@code GameConfig} exacto.
      */
     private final MatchRules rules;
+    /**
+     * Interruptores de mecánicas extra (F4, doc 16 §2): con {@code noise}
+     * encendido los ruidos atraen guardias (M1) y con {@code surge} el Núcleo
+     * se sobrecarga (M2). Lo inyecta la sala del servidor ({@code Room} los
+     * conserva entre revanchas); el modo solo y los tests de dominio usan
+     * {@link Features#NONE} (comportamiento exacto del PDF).
+     */
+    private final Features features;
     private final List<GameEvent> pendingEvents = new ArrayList<>();
     private final List<Projectile> projectiles = new ArrayList<>();
     private final List<Crystal> crystals = new ArrayList<>();
@@ -166,8 +177,30 @@ public final class World {
      * @throws NullPointerException si {@code rules} es null
      */
     public World(WorldMap map, Random random, MatchRules rules) {
+        this(map, random, rules, Features.NONE);
+    }
+
+    /**
+     * @param map mapa cargado (el {@code World} copia su retícula y la hace
+     *            suya: los bloques rotos y los muros del Saboteador viven en
+     *            la copia)
+     * @param random generador con semilla inyectada (determinismo)
+     * @param rules reglas de balance de la partida (Strategy, doc 16 §M3): de
+     *            dónde leen el balance el {@code World} y sus subsistemas
+     *            ({@code EnergyCore}, {@code ExtractionVictory}, guardias,
+     *            héroes) en vez de {@link GameConfig} directo
+     * @param features interruptores de mecánicas extra (F4, doc 16 §2): con
+     *            {@code noise} apagado no hay ruidos (M1) y con {@code surge}
+     *            apagado no hay sobrecargas (M2) — el juego exacto del PDF
+     * @throws NullPointerException si {@code rules} o {@code features} son
+     *                              null
+     */
+    public World(WorldMap map, Random random, MatchRules rules, Features features) {
         if (rules == null) {
             throw new NullPointerException("rules no puede ser null");
+        }
+        if (features == null) {
+            throw new NullPointerException("features no puede ser null");
         }
         this.map = map;
         // map.grid() ya devuelve una copia privada (ver WorldMap): esta es la
@@ -176,6 +209,7 @@ public final class World {
         this.heroes = new ArrayList<>();
         this.random = random;
         this.rules = rules;
+        this.features = features;
         this.energyCore = map.core() == null ? null : new EnergyCore(map.core());
     }
 
@@ -186,6 +220,15 @@ public final class World {
      */
     public MatchRules rules() {
         return rules;
+    }
+
+    /**
+     * @return los interruptores de mecánicas extra de la partida (F4, doc 16
+     *         §2): los consultan {@code EnergyCore} (sobrecarga, M2) y las
+     *         fuentes de ruido (M1) antes de actuar.
+     */
+    public Features features() {
+        return features;
     }
 
     /** @return el mapa de origen (metadatos: Núcleo, spawns, zonas). */
@@ -570,6 +613,118 @@ public final class World {
     }
 
     // ------------------------------------------------------------------
+    // Ruido (F4 M1, doc 16 §M1): disparos, embestidas, trampas y bloques
+    // rotos hacen ruido que atrae a los guardias. Detrás del interruptor
+    // noise de Features: apagado, nada de esto corre (PDF exacto).
+    // ------------------------------------------------------------------
+
+    /**
+     * Emite un ruido en un punto (F4 M1): publica el evento
+     * {@link NoiseEmitted} (el cliente dibuja ondas tenues —solo display—) y
+     * lleva a <b>Búsqueda</b> a los guardias vivos que estén a
+     * {@code baseRadius * rules.noiseMul()} casillas <b>por camino</b> (un
+     * BFS; los muros bloquean el sonido, así que un disparo al otro lado de
+     * una pared no alerta a nadie). El mutador OIDO_FINE duplica el radio
+     * ({@link ve.ucab.crystalheist.rules.MatchRules#noiseMul()}).
+     *
+     * <p>Cada guardia reacciona como máximo cada
+     * {@value GameConfig#GUARD_NOISE_REACTION_COOLDOWN_SECONDS} s (lo aplica
+     * {@link Guard#hearNoise}); el orden de reacción es el de registro
+     * (determinista, regla de oro 4).</p>
+     *
+     * @param heroId     héroe autor del ruido ({@code 0} = entorno)
+     * @param point      punto del ruido (posición en casillas flotantes)
+     * @param baseRadius radio base en casillas por camino (tabla doc 16 §M1)
+     * @param source     código de fuente ({@link GameConfig#NOISE_SOURCE_SHOT}
+     *                   …{@link GameConfig#NOISE_SOURCE_BLOCK})
+     */
+    public void emitNoise(int heroId, Vec2 point, int baseRadius, int source) {
+        if (!features.noise()) {
+            return; // interruptor apagado: el juego es el exacto del PDF
+        }
+        int col = (int) Math.floor(point.x());
+        int row = (int) Math.floor(point.y());
+        float radius = baseRadius * rules.noiseMul();
+        emitEvent(new NoiseEmitted(heroId, col, row, Math.round(radius), source));
+        if (guards.isEmpty()) {
+            return; // el modo solo no tiene guardias: el ruido no llega a nadie
+        }
+        boolean[][] reached = noiseReachable(col, row, radius);
+        for (Guard guard : guards) {
+            int gcol = (int) Math.floor(guard.position().x());
+            int grow = (int) Math.floor(guard.position().y());
+            if (map.inBounds(gcol, grow) && reached[grow][gcol]) {
+                guard.hearNoise(point); // el «?» del cliente nace del snapshot
+            }
+        }
+    }
+
+    /**
+     * BFS de oídos (F4 M1): casillas a las que llega el sonido desde
+     * {@code (col, row)} en {@code radius} pasos por camino. La casilla del
+     * ruido siempre se alcanza (aunque no fuera transitable —degenerado:
+     * una trampa bajo un muro); la expansión solo avanza por casillas
+     * transitables de la retícula <b>viva</b> (un bloque ya roto deja pasar
+     * el sonido). Vecinos en orden fijo N→E→S→O (determinismo).
+     *
+     * @param col    columna de la casilla del ruido
+     * @param row    fila de la casilla del ruido
+     * @param radius radio en casillas por camino (puede ser fraccional)
+     * @return {@code reached[fila][columna]}: true si la casilla oye el ruido
+     */
+    private boolean[][] noiseReachable(int col, int row, float radius) {
+        int rows = grid.length;
+        int cols = grid[0].length;
+        boolean[][] reached = new boolean[rows][cols];
+        if (col < 0 || col >= cols || row < 0 || row >= rows) {
+            return reached;
+        }
+        int[][] dist = new int[rows][cols];
+        for (int[] fila : dist) {
+            Arrays.fill(fila, -1);
+        }
+        ArrayDeque<int[]> queue = new ArrayDeque<>();
+        dist[row][col] = 0;
+        queue.add(new int[] {col, row});
+        int[] dc = {0, 1, 0, -1}; // N, E, S, O (orden fijo)
+        int[] dr = {-1, 0, 1, 0};
+        while (!queue.isEmpty()) {
+            int[] actual = queue.poll();
+            for (int k = 0; k < 4; k++) {
+                int nc = actual[0] + dc[k];
+                int nr = actual[1] + dr[k];
+                if (!map.inBounds(nc, nr) || dist[nr][nc] >= 0
+                        || dist[actual[1]][actual[0]] + 1 > radius) {
+                    continue;
+                }
+                if (!isWalkable(nc, nr)) {
+                    continue; // el muro bloquea el sonido (doc 16 §M1)
+                }
+                dist[nr][nc] = dist[actual[1]][actual[0]] + 1;
+                reached[nr][nc] = true;
+                queue.add(new int[] {nc, nr});
+            }
+        }
+        reached[row][col] = true; // la casilla del ruido siempre se oye
+        return reached;
+    }
+
+    /**
+     * Alerta forzada a todos los guardias vivos hacia un punto (F4 M2, doc
+     * 16 §M2): la sobrecarga del Núcleo los manda a <b>Búsqueda</b> hacia el
+     * centro ignorando la espera de ruidos (alarma global de la partida).
+     *
+     * @param point punto hacia el que buscar (el centro del Núcleo)
+     */
+    public void alertGuardsToPoint(Vec2 point) {
+        for (Guard guard : guards) {
+            if (guard.isAlive()) {
+                guard.alertTo(point);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Trampas explosivas del Saboteador (RF-06c, RF-16, ambig. 4 de 01 §3)
     // ------------------------------------------------------------------
 
@@ -644,6 +799,10 @@ public final class World {
     private void explodeTrap(Trap trap) {
         traps.remove(trap);
         emitEvent(new TrapExploded(trap.col(), trap.row()));
+        // M1 (F4, doc 16 §M1): la explosión es el ruido más fuerte (radio
+        // 10 casillas por camino); el autor es el dueño de la trampa.
+        emitNoise(trap.ownerHeroId(), trap.center(), GameConfig.NOISE_RADIUS_TRAP,
+                GameConfig.NOISE_SOURCE_TRAP);
         Vec2 center = trap.center();
         for (Hero hero : heroes) {
             if (hero.id() == trap.ownerHeroId() || !hero.isAlive()) {
@@ -729,6 +888,11 @@ public final class World {
             return false;
         }
         spawnProjectile(hero, direction, hero.heroClass().primaryDamage(), 0);
+        // M1 (F4, doc 16 §M1): el disparo hace ruido —los guardias a ≤6
+        // casillas por camino lo oyen (los muros bloquean) y pasan a
+        // Búsqueda hacia el punto. Interruptor noise de Features.
+        emitNoise(hero.id(), hero.position(), GameConfig.NOISE_RADIUS_SHOT,
+                GameConfig.NOISE_SOURCE_SHOT);
         return true;
     }
 
@@ -763,7 +927,29 @@ public final class World {
      * @return el cristal creado
      */
     public Crystal spawnCrystal(Vec2 position) {
+        return addCrystal(position, false);
+    }
+
+    /**
+     * Crea un cristal de sobrecarga (F4 M2, doc 16 §M2): igual que
+     * {@link #spawnCrystal} pero marcado con {@link Crystal#markSurge()} —
+     * <b>no cuenta para el tope de cristales sueltos</b>
+     * ({@link #looseCrystalCountExcludingSurge()}), así la ráfaga nunca tapa
+     * al generador normal del Núcleo. Lo usa {@link EnergyCore} al disparar
+     * la sobrecarga.
+     *
+     * @param position posición de nacimiento en casillas flotantes
+     * @return el cristal creado (marcado como de sobrecarga)
+     */
+    public Crystal spawnSurgeCrystal(Vec2 position) {
+        return addCrystal(position, true);
+    }
+
+    private Crystal addCrystal(Vec2 position, boolean surge) {
         Crystal crystal = new Crystal(nextCrystalId++, position);
+        if (surge) {
+            crystal.markSurge();
+        }
         crystals.add(crystal);
         emitEvent(new CrystalSpawned(crystal.id()));
         return crystal;
@@ -779,6 +965,25 @@ public final class World {
         int count = 0;
         for (Crystal crystal : crystals) {
             if (crystal.isLoose()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Cristales sueltos que <b>ocupan plaza</b> del tope del Núcleo (F4 M2):
+     * los normales, sin los de la ráfaga de sobrecarga (doc 16 §M2: «no
+     * cuentan para el tope de cristales sueltos»). Lo usa el check de tope
+     * de {@link EnergyCore}; {@link #looseCrystalCount()} sigue contando
+     * todos (el snapshot y los tests ven la realidad completa).
+     *
+     * @return cristales sueltos no-de-sobrecarga en el mapa
+     */
+    public int looseCrystalCountExcludingSurge() {
+        int count = 0;
+        for (Crystal crystal : crystals) {
+            if (crystal.isLoose() && !crystal.isSurge()) {
                 count++;
             }
         }
@@ -903,6 +1108,10 @@ public final class World {
         }
         grid[row][col] = FloorTile.INSTANCE;
         emitEvent(new BlockDestroyed(col, row));
+        // M1 (F4, doc 16 §M1): romper el bloque también hace ruido (radio
+        // 5 casillas por camino); el autor es quien lo rompió (0 = entorno).
+        emitNoise(breakerId, new Vec2(col + 0.5f, row + 0.5f),
+                GameConfig.NOISE_RADIUS_BLOCK, GameConfig.NOISE_SOURCE_BLOCK);
         Hero breaker = findHero(breakerId);
         if (breaker != null) {
             breaker.addBlockBroken();

@@ -23,7 +23,10 @@ import ve.ucab.crystalheist.event.GuardLostTarget;
 import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
+import ve.ucab.crystalheist.event.NoiseEmitted;
 import ve.ucab.crystalheist.event.SuddenDeathStarted;
+import ve.ucab.crystalheist.event.SurgeFired;
+import ve.ucab.crystalheist.event.SurgeWarning;
 import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
 import ve.ucab.crystalheist.event.WallPlaced;
@@ -468,6 +471,19 @@ public final class MatchSession {
             // Sin payload: la muerte súbita es un estado global de la
             // partida (F3 fase 6); la duración la conoce GameConfig.
             return GameEventMsg.suddenDeath();
+        }
+        // F4 M1 (doc 16 §M1): el ruido viaja con su radio (ya escalado por
+        // el mutador) y su fuente para las ondas del cliente y el SFX.
+        if (event instanceof NoiseEmitted noise) {
+            return GameEventMsg.noiseEmitted(noise.heroId(), noise.col(),
+                    noise.row(), noise.radius(), noise.source());
+        }
+        // F4 M2 (doc 16 §M2): aviso y disparo de la sobrecarga del Núcleo.
+        if (event instanceof SurgeWarning warning) {
+            return GameEventMsg.surgeWarning(warning.seconds());
+        }
+        if (event instanceof SurgeFired) {
+            return GameEventMsg.surgeFired();
         }
         throw new IllegalArgumentException("evento sin mensaje de protocolo: " + event);
     }

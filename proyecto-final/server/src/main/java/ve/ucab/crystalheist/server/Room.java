@@ -560,7 +560,10 @@ public final class Room {
         // las reglas de balance que consume el mundo (Strategy). Con
         // Mutator.NONE los valores son idénticos a GameConfig.
         MatchRules rules = MatchRules.of(mutator);
-        World world = new World(map, new Random(seed), rules);
+        // F4 (doc 16 §2): los interruptores elegidos en el lobby (panel
+        // --dev) se inyectan en el mundo: M1 ruido y M2 sobrecarga corren
+        // solo con sus flags encendidos (Features.DEFAULT los trae prendidos).
+        World world = new World(map, new Random(seed), rules, features);
         List<MatchSession.MatchPlayer> players = new ArrayList<>(seats.size());
         for (int i = 0; i < seats.size(); i++) {
             Seat seat = seats.get(i);

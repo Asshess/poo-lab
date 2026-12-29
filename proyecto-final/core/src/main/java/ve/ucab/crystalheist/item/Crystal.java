@@ -21,6 +21,13 @@ public final class Crystal {
     private final int id;
     private Vec2 position;
     private int carrierId = LOOSE;
+    /**
+     * {@code true} si nació de la ráfaga de una sobrecarga del Núcleo (F4
+     * M2, doc 16 §M2): <b>no cuenta para el tope de cristales sueltos</b>
+     * ({@link ve.ucab.crystalheist.rules.GameConfig#MAX_LOOSE_CRYSTALS}),
+     * así la ráfaga nunca tapa al generador normal del Núcleo.
+     */
+    private boolean surge;
 
     /**
      * @param id identificador único dentro de la partida
@@ -77,5 +84,19 @@ public final class Crystal {
      */
     public void setPosition(Vec2 position) {
         this.position = position;
+    }
+
+    /**
+     * Marca el cristal como de sobrecarga (F4 M2). Lo llama el
+     * {@link ve.ucab.crystalheist.World} al crearlo para la ráfaga; los
+     * cristales normales nacen con {@code false}.
+     */
+    public void markSurge() {
+        this.surge = true;
+    }
+
+    /** @return {@code true} si nació de la ráfaga de una sobrecarga (F4 M2). */
+    public boolean isSurge() {
+        return surge;
     }
 }

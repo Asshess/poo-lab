@@ -21,6 +21,10 @@ public final class PiercingShot implements SpecialAbility {
     public boolean activate(Hero hero, World world) {
         world.spawnProjectile(hero, hero.facing(), GameConfig.PIERCE_DAMAGE,
                 GameConfig.PIERCE_MAX_BLOCKS);
+        // M1 (F4, doc 16 §M1): el disparo perforante hace más ruido que el
+        // primario (9 casillas por camino vs 6). Interruptor noise.
+        world.emitNoise(hero.id(), hero.position(), GameConfig.NOISE_RADIUS_PIERCE,
+                GameConfig.NOISE_SOURCE_PIERCE);
         return true;
     }
 }

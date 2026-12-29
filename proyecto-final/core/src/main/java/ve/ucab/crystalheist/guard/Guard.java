@@ -48,6 +48,12 @@ public final class Guard extends Character {
     private float secondsWithoutSight;
     private float searchRotateTimer;
     private float hitCooldown;
+    /**
+     * Espera mínima entre reacciones a ruidos (F4 M1, doc 16 §M1: «reacciona
+     * a un ruido como máximo cada 3 s»): evita que una ráfaga de disparos lo
+     * tenga re-apuntando cada tick. Lo baja {@link #tickTimers}.
+     */
+    private float noiseCooldown;
     private boolean dead;
     private float respawnSecondsLeft;
 
@@ -134,6 +140,7 @@ public final class Guard extends Character {
         dead = false;
         respawnSecondsLeft = 0f;
         hitCooldown = 0f;
+        noiseCooldown = 0f;
         secondsWithoutSight = 0f;
         searchRotateTimer = 0f;
         lastKnownTarget = null;
@@ -153,10 +160,50 @@ public final class Guard extends Character {
         return new Rect(position().x() - s / 2f, position().y() - s / 2f, s, s);
     }
 
+    /**
+     * Reacciona a un ruido (F4 M1, doc 16 §M1): pasa a <b>Búsqueda</b> hacia
+     * el punto del ruido —no a Persecución (tiene que ver al jugador para
+     * perseguirlo)— y arranca la espera de
+     * {@value GameConfig#GUARD_NOISE_REACTION_COOLDOWN_SECONDS} s antes de
+     * reaccionar a otro ruido. Un guardia muerto no reacciona.
+     *
+     * <p>El signo «?» del cliente nace de esta transición (viaja en el
+     * {@code Snapshot}); el {@link ve.ucab.crystalheist.World} decide qué
+     * guardias oyen (BFS por camino, los muros bloquean el sonido).</p>
+     *
+     * @param point punto del ruido (posición en casillas flotantes)
+     * @return true si reaccionó (no estaba en espera ni muerto)
+     */
+    public boolean hearNoise(Vec2 point) {
+        if (dead || !isAlive() || noiseCooldown > 0f) {
+            return false;
+        }
+        alertTo(point);
+        noiseCooldown = GameConfig.GUARD_NOISE_REACTION_COOLDOWN_SECONDS;
+        return true;
+    }
+
+    /**
+     * Alerta forzada a un punto (F4 M2, doc 16 §M1/§M2): pasa a Búsqueda
+     * hacia el punto ignorando la espera de ruidos. La usa la sobrecarga del
+     * Núcleo («todos los guardias pasan a Búsqueda hacia el Núcleo»): es una
+     * alarma global de la partida, no un ruido del que cada guardia pueda
+     * «estar cansado».
+     *
+     * @param point punto hacia el que buscar (posición en casillas flotantes)
+     */
+    public void alertTo(Vec2 point) {
+        setState(SearchState.INSTANCE);
+        lastKnownTarget = point;
+        secondsWithoutSight = 0f;
+        invalidatePath();
+    }
+
     @Override
     public void tickTimers(float dt) {
         super.tickTimers(dt);
         hitCooldown = Math.max(0f, hitCooldown - dt);
+        noiseCooldown = Math.max(0f, noiseCooldown - dt);
         if (dead) {
             respawnSecondsLeft = Math.max(0f, respawnSecondsLeft - dt);
         }

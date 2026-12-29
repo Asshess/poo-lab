@@ -133,6 +133,20 @@ public final class OnlineView {
     private NetSession.State lastAudioState;
     /** Último segundo pintado de la cuenta final (tic-tac de F4, solo display). */
     private int lastCountdownSeg = -1;
+    /**
+     * Olas de ruido (F4 M1, doc 16 §M1): registro puro de los
+     * {@code NOISE_EMITTED} que van llegando; se dibujan como círculos
+     * concéntricos tenues que se expanden y apagan. Se limpia en cada
+     * {@link #iniciarPartida} (revancha nueva, olas de la partida anterior).
+     */
+    private final NoiseWaves noiseWaves = new NoiseWaves();
+    /**
+     * Epoch (ms) del aviso de sobrecarga del Núcleo (F4 M2, doc 16 §M2):
+     * arranca con el {@code SURGE_WARNING} y se limpia con el
+     * {@code SURGE_FIRED} (o con la revancha). Solo display: el reloj del
+     * banner es el local, igual que la muerte súbita. {@code -1} = sin aviso.
+     */
+    private long surgeWarningMillis = -1;
 
     // lobby
     private int classCursor = 0;
@@ -803,6 +817,9 @@ public final class OnlineView {
         countdownStartMillis = -1;
         suddenDeathStartMillis = -1;
         abilitySentMillis = -1;
+        // Olas de ruido y aviso de sobrecarga (F4 M1/M2): partida anterior.
+        noiseWaves.clear();
+        surgeWarningMillis = -1;
         lastCountdownSeg = -1;
         if (audio != null) {
             audio.setCountdownDucking(false);
@@ -882,6 +899,9 @@ public final class OnlineView {
         countdownStartMillis = -1;
         suddenDeathStartMillis = -1;
         abilitySentMillis = -1;
+        // Olas de ruido y aviso de sobrecarga de la partida anterior (F4 M1/M2).
+        noiseWaves.clear();
+        surgeWarningMillis = -1;
         // Audio de la cuenta anterior (F4): una revancha empieza sin
         // ducking ni tic-tac pendiente.
         lastCountdownSeg = -1;
@@ -971,6 +991,20 @@ public final class OnlineView {
             }
         }
         procesarEventos(sample);
+        // Olas de ruido (F4 M1): el reloj de las olas es monotono (ns del
+        // arranque del view), así que un salto del reloj de pared no las
+        // borra ni las congela.
+        noiseWaves.update(relojSegundos());
+    }
+
+    /**
+     * Reloj monotono del cliente en segundos (epoch del view): lo usan las
+     * olas de ruido (F4 M1), que expiran por edad y no por reloj de pared.
+     *
+     * @return segundos desde el arranque del view
+     */
+    private float relojSegundos() {
+        return (System.nanoTime() - renderEpochNano) / 1_000_000_000f;
     }
 
     /**
@@ -1018,6 +1052,15 @@ public final class OnlineView {
                         audio.setCountdownDucking(true);
                     }
                 }
+                // Ruido (F4 M1, doc 16 §M1): la ola es solo display (el
+                // cliente dibuja ondas tenues en el punto); la reacción de los
+                // guardias la decidió el servidor y viaja en el snapshot.
+                case NOISE_EMITTED -> noiseWaves.spawn(e.col() + 0.5f, e.row() + 0.5f,
+                        e.radius(), relojSegundos());
+                // Sobrecarga (F4 M2, doc 16 §M2): banner con reloj local y
+                // luz roja pulsante en el Núcleo; el SURGE_FIRED la apaga.
+                case SURGE_WARNING -> surgeWarningMillis = System.currentTimeMillis();
+                case SURGE_FIRED -> surgeWarningMillis = -1;
                 default -> { /* resto de tipos: el sonido lo da SfxMap; el cliente no decide lógica */ }
             }
         }
@@ -1410,6 +1453,7 @@ public final class OnlineView {
         dibujarMinimap(sample, cols, rows);
         dibujarBannerCuentaFinal();
         dibujarBannerMuerteSubita();
+        dibujarBannerSobrecarga();
         if (paused) {
             overlayPausa();
         }
@@ -1418,6 +1462,12 @@ public final class OnlineView {
         // ShapeRenderer separado (tras batch.end() para no mezclar shaders);
         // en pausa no se dibuja.
         dibujarFlechaZona(tile, cols, rows, worldH, camX, camY);
+        // olas de ruido (F4 M1, doc 16 §M1): círculos concéntricos tenues que
+        // se expanden y apagan; mismo pase ShapeRenderer que la flecha.
+        dibujarOlasRuido(tile, worldH, camX, camY);
+        // luz roja pulsante del aviso de sobrecarga (F4 M2, doc 16 §M2):
+        // sobre la niebla para que se vea desde lejos («ir o no ir al Núcleo»).
+        dibujarLuzSobrecarga(tile, worldH, camX, camY);
     }
 
     /**
@@ -1607,6 +1657,79 @@ public final class OnlineView {
     }
 
     /**
+     * Olas de ruido (F4 M1, doc 16 §M1): círculos concéntricos tenues en el
+     * punto de cada {@code NOISE_EMITTED} que se expanden hasta el radio del
+     * ruido y se apagan. Solo display —la reacción de los guardias la decidió
+     * el servidor— y van tras {@code batch.end()} (pase {@link ShapeRenderer}
+     * como la flecha de zona). El color es {@link GameView.Palette#GLOW}
+     * (el del Núcleo: «el sonido viaja», no «peligro»: eso es el «?» del
+     * guardia).
+     *
+     * @param tile   tamaño de casilla en píxeles
+     * @param worldH alto del mapa en píxeles (para voltear Y)
+     * @param camX   desplazamiento X de la cámara en píxeles
+     * @param camY   desplazamiento Y de la cámara en píxeles
+     */
+    private void dibujarOlasRuido(int tile, float worldH, float camX, float camY) {
+        if (noiseWaves.isEmpty()) {
+            return;
+        }
+        shape.setProjectionMatrix(batch.getProjectionMatrix());
+        shape.begin(ShapeRenderer.ShapeType.Line);
+        for (NoiseWaves.Wave w : noiseWaves.active(relojSegundos())) {
+            float cx = w.x() * tile - camX;
+            float cy = worldH - w.y() * tile - camY;
+            float maxRadioPx = w.radius() * tile;
+            // Tres anillos desfasados: el más viejo va de fuera hacia dentro
+            // y todos se desvanecen con el progreso de la ola.
+            for (int anillo = 0; anillo < NoiseWaves.RINGS; anillo++) {
+                float fase = anillo / (float) NoiseWaves.RINGS;
+                float progreso = Math.max(0f, w.progress() - fase * 0.25f);
+                float radioPx = maxRadioPx * (0.25f + 0.75f * progreso);
+                float alpha = (1f - w.progress()) * 0.45f;
+                if (alpha <= 0.01f || radioPx <= 1f) {
+                    continue;
+                }
+                Color glow = GameView.Palette.GLOW;
+                shape.setColor(glow.r, glow.g, glow.b, alpha);
+                shape.circle(cx, cy, radioPx);
+            }
+        }
+        shape.end();
+    }
+
+    /**
+     * Luz roja pulsante del aviso de sobrecarga (F4 M2, doc 16 §M2): un
+     * círculo rojo translúcido sobre el Núcleo que late mientras dura el
+     * aviso ({@code SURGE_WARNING} → {@code SURGE_FIRED}). Solo display: la
+     * programación la lleva el servidor. Va tras {@code batch.end()} para
+     * verse por encima de la niebla («elegir ir o no ir al Núcleo» es la
+     * decisión del aviso).
+     *
+     * @param tile   tamaño de casilla en píxeles
+     * @param worldH alto del mapa en píxeles (para voltear Y)
+     * @param camX   desplazamiento X de la cámara en píxeles
+     * @param camY   desplazamiento Y de la cámara en píxeles
+     */
+    private void dibujarLuzSobrecarga(int tile, float worldH, float camX, float camY) {
+        if (surgeWarningMillis < 0 || matchStart == null || paused) {
+            return;
+        }
+        float cx = (matchStart.core().col() + 0.5f) * tile - camX;
+        float cy = worldH - (matchStart.core().row() + 0.5f) * tile - camY;
+        // Latido de ~1.5 Hz sobre el mismo epoch del pulso del resplandor.
+        float t = relojSegundos();
+        float pulso = 0.5f + 0.5f * (float) Math.sin(t * Math.PI * 3f);
+        float radioPx = tile * (1.2f + 0.5f * pulso);
+        shape.setProjectionMatrix(batch.getProjectionMatrix());
+        shape.begin(ShapeRenderer.ShapeType.Filled);
+        Color rojo = GameView.Palette.GUARD;
+        shape.setColor(rojo.r, rojo.g, rojo.b, 0.25f + 0.25f * pulso);
+        shape.circle(cx, cy, radioPx);
+        shape.end();
+    }
+
+    /**
      * Puntos de los efectos de bonus activos (F3 fase 6, diferidos de la
      * fase 4): uno por efecto en el orden fijo de {@link HeroEffects},
      * sobre la cabeza del héroe (encima del nombre). Color del bonus
@@ -1704,6 +1827,36 @@ public final class OnlineView {
         font.setColor(GameView.Palette.GLOW);
         String texto = "¡MUERTE SÚBITA!  " + (int) Math.ceil(restante) + "…";
         font.draw(batch, texto, w / 2f - texto.length() * 4f, h - 26);
+    }
+
+    /**
+     * Banner del aviso de sobrecarga del Núcleo (F4 M2, doc 16 §M2):
+     * «⚠ SOBRECARGA DEL NÚCLEO — N…» mientras dura el aviso. Solo display:
+     * el restante se calcula con el reloj local desde la llegada del
+     * {@code SURGE_WARNING} (igual que la muerte súbita) y la programación
+     * real la lleva el servidor —el {@code SURGE_FIRED} apaga el banner—.
+     * El aviso dura {@value ve.ucab.crystalheist.rules.GameConfig#
+     * SURGE_WARNING_SECONDS} s; si la latencia lo alarga, se muestra el
+     * último segundo entero sin mentir con «0».
+     */
+    private void dibujarBannerSobrecarga() {
+        if (surgeWarningMillis < 0) {
+            return;
+        }
+        float restante = ve.ucab.crystalheist.rules.GameConfig.SURGE_WARNING_SECONDS
+                - (System.currentTimeMillis() - surgeWarningMillis) / 1000f;
+        if (restante <= 0) {
+            return; // el SURGE_FIRED aún no llegó (latencia): no pintar «0»
+        }
+        int w = Gdx.graphics.getWidth();
+        int h = Gdx.graphics.getHeight();
+        // Sin símbolos fuera del alfabeto de la bitmap font (¡ y … sí están):
+        // la alerta la sostiene el color rojo y la luz pulsante del Núcleo.
+        String texto = "¡SOBRECARGA DEL NÚCLEO!  " + (int) Math.ceil(restante) + "…";
+        font.setColor(GameView.Palette.GUARD);
+        // Un peldaño bajo el de la muerte súbita (h−26): si coinciden los dos
+        // avisos, se leen sin solaparse.
+        font.draw(batch, texto, w / 2f - texto.length() * 4f, h - 44);
     }
 
     /**

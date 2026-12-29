@@ -209,6 +209,56 @@ public final class GameConfig {
     /** Distancia mínima (pasos) de un guardia al Núcleo (R8). */
     public static final int MAP_GUARD_MIN_CORE_DISTANCE = 6;
 
+    // ------------------------------------------------------------------
+    // Mecánicas extra de F4 (doc 16; detrás de los interruptores de
+    // Features — con el flag apagado nada de esto corre y el juego es el
+    // exacto del PDF). Constantes nuevas documentadas: el balance existente
+    // de GameConfig no se toca (decisión de F4 fase 1).
+    // ------------------------------------------------------------------
+
+    /**
+     * Radio de ruido del disparo primario, en casillas por camino (doc 16
+     * §M1): los guardias que estén a esta distancia de camino (muros
+     * bloquean) pasan a Búsqueda hacia el punto del disparo.
+     */
+    public static final int NOISE_RADIUS_SHOT = 6;
+    /** Radio de ruido del disparo perforante del Tirador (doc 16 §M1). */
+    public static final int NOISE_RADIUS_PIERCE = 9;
+    /** Radio de ruido de la embestida del Tanque (doc 16 §M1). */
+    public static final int NOISE_RADIUS_CHARGE = 7;
+    /** Radio de ruido de la explosión de una trampa (doc 16 §M1). */
+    public static final int NOISE_RADIUS_TRAP = 10;
+    /** Radio de ruido de un bloque destruido (doc 16 §M1). */
+    public static final int NOISE_RADIUS_BLOCK = 5;
+    /**
+     * Segundos mínimos entre reacciones de un mismo guardia a ruidos (doc
+     * 16 §M1: «reacciona a un ruido como máximo cada 3 s»). Evita que una
+     * ráfaga de disparos lo tenga re-apuntando cada tick.
+     */
+    public static final float GUARD_NOISE_REACTION_COOLDOWN_SECONDS = 3f;
+    /** Código de fuente del disparo primario (vía en {@code GameEventMsg}). */
+    public static final int NOISE_SOURCE_SHOT = 1;
+    /** Código de fuente del disparo perforante (vía en {@code GameEventMsg}). */
+    public static final int NOISE_SOURCE_PIERCE = 2;
+    /** Código de fuente de la embestida del Tanque (vía en {@code GameEventMsg}). */
+    public static final int NOISE_SOURCE_CHARGE = 3;
+    /** Código de fuente de la explosión de trampa (vía en {@code GameEventMsg}). */
+    public static final int NOISE_SOURCE_TRAP = 4;
+    /** Código de fuente de un bloque destruido (vía en {@code GameEventMsg}). */
+    public static final int NOISE_SOURCE_BLOCK = 5;
+
+    /** Segundos de reloj de mundo hasta la primera sobrecarga (doc 16 §M2). */
+    public static final float SURGE_FIRST_SECONDS = 60f;
+    /** Intervalo entre sobrecargas sucesivas (doc 16 §M2). */
+    public static final float SURGE_INTERVAL_SECONDS = 75f;
+    /** Máximo de sobrecargas por partida (doc 16 §M2). */
+    public static final int SURGE_MAX_PER_MATCH = 4;
+    /** Segundos de aviso previo (banner + luz roja + sirena, doc 16 §M2). */
+    public static final float SURGE_WARNING_SECONDS = 5f;
+    /** Cristales de la ráfaga de una sobrecarga (doc 16 §M2: no cuentan
+     *  para el tope de cristales sueltos — {@code Crystal.isSurge()}). */
+    public static final int SURGE_BURST_CRYSTALS = 4;
+
     /**
      * Velocidad efectiva de un héroe con cristales en el inventario:
      * {@code base / (1 + coef * n)}. Con 10 cristales queda al 40 %.
