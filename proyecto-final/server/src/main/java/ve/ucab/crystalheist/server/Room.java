@@ -390,6 +390,12 @@ public final class Room {
             if (state == RoomState.IN_MATCH) {
                 session.applyAbility(ability.playerId());
             }
+        } else if (command instanceof RoomCommand.DashMsg dash) {
+            // F4 M9 (V8, doc 16 §M9): esquiva — el World valida todo
+            // (interruptor, clase, peso, cooldown); la sala solo reenvía.
+            if (state == RoomState.IN_MATCH) {
+                session.applyDash(dash.playerId());
+            }
         } else if (command instanceof RoomCommand.LeaveMsg leave) {
             if (state == RoomState.IN_MATCH) {
                 session.markDormant(leave.playerId());

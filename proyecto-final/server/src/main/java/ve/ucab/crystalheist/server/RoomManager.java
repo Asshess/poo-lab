@@ -20,6 +20,7 @@ import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.net.AbilityIntent;
 import ve.ucab.crystalheist.net.ChooseClass;
 import ve.ucab.crystalheist.net.ConfigureMatch;
+import ve.ucab.crystalheist.net.DashIntent;
 import ve.ucab.crystalheist.net.SetMatchOptions;
 import ve.ucab.crystalheist.net.CreateRoom;
 import ve.ucab.crystalheist.net.JoinRoom;
@@ -233,6 +234,10 @@ public final class RoomManager {
             // La dirección del mensaje se ignora (el mundo resuelve la
             // habilidad por la mirada del héroe, F1): solo importa el id.
             target.submit(new RoomCommand.AbilityMsg(id));
+        } else if (message instanceof DashIntent) {
+            // F4 M9 (V8, doc 16 §M9): esquiva sin payload — el mundo valida
+            // interruptor, clase, peso y cooldown; la sala solo reenvía.
+            target.submit(new RoomCommand.DashMsg(id));
         } else if (message instanceof Leave) {
             target.submit(new RoomCommand.LeaveMsg(id));
             if (!singleRoom && target.state() != RoomState.IN_MATCH) {

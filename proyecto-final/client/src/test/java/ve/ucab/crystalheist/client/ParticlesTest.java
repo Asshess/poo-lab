@@ -151,6 +151,24 @@ class ParticlesTest {
         assertTrue(sigueViva, "dt negativo no mata partículas");
     }
 
+    /** M9 (doc 16 §M9): burstDash siembra 8 partículas KIND_DASH con
+     *  tamaño y vida visibles (el polvo de la esquiva). */
+    @Test
+    void burstDashSiembraOchoPolvos() {
+        Particles p = new Particles(64, 1);
+        p.burstDash(3.5f, 4.5f);
+        int vivas = 0;
+        for (int i = 0; i < p.size(); i++) {
+            if (p.alive(i)) {
+                vivas++;
+                assertEquals(Particles.KIND_DASH, p.kind(i), "todo el polvo es KIND_DASH");
+                assertTrue(p.alpha(i) > 0f && p.alpha(i) <= 1f);
+                assertTrue(p.sizeTiles(i) > 0f, "el polvo tiene tamaño visible");
+            }
+        }
+        assertEquals(8, vivas, "burstDash siembra 8 partículas");
+    }
+
     @Test
     void resetVaciaElPool() {
         Particles p = new Particles(64, 8);

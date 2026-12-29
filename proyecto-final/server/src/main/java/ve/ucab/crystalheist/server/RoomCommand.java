@@ -57,6 +57,13 @@ public sealed interface RoomCommand {
     record AbilityMsg(int playerId) implements RoomCommand {
     }
 
+    /**
+     * Esquiva (F4 M9, doc 16 §M9; V8): el {@link ve.ucab.crystalheist.World}
+     * valida interruptor, clase, peso y cooldown — la sala solo la reenvía.
+     */
+    record DashMsg(int playerId) implements RoomCommand {
+    }
+
     /** Salida voluntaria (lobby: libera el puesto; partida: héroe dormido). */
     record LeaveMsg(int playerId) implements RoomCommand {
     }

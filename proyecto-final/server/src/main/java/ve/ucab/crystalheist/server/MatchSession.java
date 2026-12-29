@@ -17,6 +17,7 @@ import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.CountdownCancelled;
 import ve.ucab.crystalheist.event.CountdownStarted;
+import ve.ucab.crystalheist.event.DashUsed;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.GuardAlerted;
 import ve.ucab.crystalheist.event.GuardLostTarget;
@@ -49,6 +50,7 @@ import ve.ucab.crystalheist.net.MatchStart;
 import ve.ucab.crystalheist.net.Message;
 import ve.ucab.crystalheist.net.MoveIntent;
 import ve.ucab.crystalheist.net.Snapshot;
+import ve.ucab.crystalheist.rules.AwardsComputer;
 import ve.ucab.crystalheist.rules.Features;
 import ve.ucab.crystalheist.rules.GameConfig;
 import ve.ucab.crystalheist.rules.Mutator;
@@ -88,14 +90,26 @@ public final class MatchSession {
      */
     private boolean matchOver;
     /**
-     * Stats ({@code [kills, deposited, deaths, blocksBroken, damageDealt]})
-     * de los héroes retirados por dormidos (F3 fase 5): {@link
+     * Stats de los héroes retirados por dormidos (F3 fase 5): {@link
      * #buildMatchEnd} las usa cuando el héroe ya no está en el mundo, para
      * que la pantalla final refleje lo que el jugador hizo antes de irse en
-     * vez de ceros. Desde el contrato V6 (F4 fase 5, S10) incluye también
-     * las stats ampliadas.
+     * vez de ceros. Desde el contrato V6 (F4 fase 5, S10) incluye las stats
+     * ampliadas; desde F4 M8 (fase 8) también las cuatro estadísticas de
+     * premios (peso máximo, camuflaje, guardias atraídos y daño de
+     * trampas), para que un retirado también compita en {@link
+     * #buildAwards()}.
      */
-    private final Map<Integer, int[]> retiredStats = new TreeMap<>();
+    private final Map<Integer, RetiredStats> retiredStats = new TreeMap<>();
+
+    /**
+     * Instantánea de stats de un héroe retirado (F3 fase 5 + F4 M8): los
+     * cinco campos del {@code MatchEnd.PlayerResult} más los cuatro de los
+     * premios ({@link AwardsComputer.Stats}).
+     */
+    private record RetiredStats(int kills, int deposited, int deaths,
+            int blocksBroken, int damageDealt, int maxWeightUnits,
+            float camouflageSeconds, int guardsAttracted, int trapDamage) {
+    }
 
     /**
      * @param world mundo de la partida (ya creado por la sala)
@@ -179,7 +193,62 @@ public final class MatchSession {
             return;
         }
         matchOver = true;
+        // F4 M8 (doc 16 §M8): los premios se calculan y difunden ANTES del
+        // MatchEnd (mismo broadcaster, orden TCP): así el cliente ya tiene
+        // los títulos cuando pinta la pantalla de fin. Gateado por el
+        // interruptor awards: con él apagado el cierre es el exacto del PDF.
+        if (features.awards()) {
+            broadcaster.accept(GameEventMsg.awardsComputed(buildAwards()));
+        }
         broadcaster.accept(buildMatchEnd(winnerId));
+    }
+
+    /**
+     * Calcula los premios de cierre (F4 M8, doc 16 §M8): lee las estadísticas
+     * M8 de cada jugador —del {@link World} si su héroe sigue en la partida o
+     * de la instantánea de retirado si ya se fue— y las pasa a {@link
+     * AwardsComputer} (puro y determinista). Convierte el resultado al
+     * {@code Award} de red (código de título del doc 16 §M8).
+     *
+     * @return un premio por jugador como máximo, en orden de jugadores
+     */
+    private List<GameEventMsg.Award> buildAwards() {
+        List<AwardsComputer.Stats> stats = new ArrayList<>(players.size());
+        for (MatchPlayer player : players) {
+            stats.add(statsOf(player.playerId()));
+        }
+        List<AwardsComputer.Award> awards = AwardsComputer.compute(stats);
+        List<GameEventMsg.Award> out = new ArrayList<>(awards.size());
+        for (AwardsComputer.Award award : awards) {
+            out.add(new GameEventMsg.Award(award.heroId(), award.title().code()));
+        }
+        return out;
+    }
+
+    /**
+     * Estadísticas M8 de un jugador para los premios: las del héroe vivo o
+     * las archivadas si se retiró dormido; ceros si nunca registró en el
+     * mundo (entró y se fue antes del primer tick).
+     *
+     * @param playerId id del jugador
+     * @return sus {@link AwardsComputer.Stats}
+     */
+    private AwardsComputer.Stats statsOf(int playerId) {
+        for (Hero hero : world.heroes()) {
+            if (hero.id() == playerId) {
+                return new AwardsComputer.Stats(hero.id(), hero.maxWeightUnits(),
+                        hero.camouflageSeconds(), hero.guardsAttractedCount(),
+                        hero.blocksBrokenCount(), hero.trapDamageCount(),
+                        hero.deathCount());
+            }
+        }
+        RetiredStats archived = retiredStats.get(playerId);
+        if (archived == null) {
+            return new AwardsComputer.Stats(playerId, 0, 0f, 0, 0, 0, 0);
+        }
+        return new AwardsComputer.Stats(playerId, archived.maxWeightUnits(),
+                archived.camouflageSeconds(), archived.guardsAttracted(),
+                archived.blocksBroken(), archived.trapDamage(), archived.deaths());
     }
 
     /**
@@ -214,13 +283,13 @@ public final class MatchSession {
                 }
             }
             if (!encontrado) {
-                int[] archivadas = retiredStats.get(player.playerId());
+                RetiredStats archivadas = retiredStats.get(player.playerId());
                 if (archivadas != null) {
-                    kills = archivadas[0];
-                    crystals = archivadas[1];
-                    deaths = archivadas[2];
-                    blocks = archivadas[3];
-                    damage = archivadas[4];
+                    kills = archivadas.kills();
+                    crystals = archivadas.deposited();
+                    deaths = archivadas.deaths();
+                    blocks = archivadas.blocksBroken();
+                    damage = archivadas.damageDealt();
                 }
             }
             results.add(new MatchEnd.PlayerResult(player.playerId(), kills, crystals,
@@ -264,6 +333,16 @@ public final class MatchSession {
      *  el mundo la resuelve por la mirada del héroe, F1). */
     public void applyAbility(int playerId) {
         world.activateAbility(playerId);
+    }
+
+    /**
+     * Aplica la intención de esquiva (F4 M9, doc 16 §M9; V8): el {@link
+     * World} valida el interruptor {@code dash}, la clase (el Tanque no la
+     * tiene), el peso y el cooldown — la sesión solo reenvía (regla 1 de
+     * {@code AGENTS.md}).
+     */
+    public void applyDash(int playerId) {
+        world.dash(playerId);
     }
 
     /** Emite el snapshot actual a todos los jugadores vivos de la sala (20 Hz). */
@@ -502,6 +581,11 @@ public final class MatchSession {
         if (event instanceof LeaderCleared) {
             return GameEventMsg.leaderCleared();
         }
+        // F4 M9 (doc 16 §M9): esquiva — el cliente suena el SFX y pinta el
+        // polvo; la posición del salto la manda el snapshot.
+        if (event instanceof DashUsed used) {
+            return GameEventMsg.dashUsed(used.heroId());
+        }
         throw new IllegalArgumentException("evento sin mensaje de protocolo: " + event);
     }
 
@@ -566,8 +650,11 @@ public final class MatchSession {
     private void snapshotRetiredStats(int heroId) {
         for (Hero hero : world.heroes()) {
             if (hero.id() == heroId) {
-                retiredStats.put(heroId, new int[]{hero.killCount(), hero.depositedCount(),
-                        hero.deathCount(), hero.blocksBrokenCount(), hero.damageDealtCount()});
+                retiredStats.put(heroId, new RetiredStats(
+                        hero.killCount(), hero.depositedCount(), hero.deathCount(),
+                        hero.blocksBrokenCount(), hero.damageDealtCount(),
+                        hero.maxWeightUnits(), hero.camouflageSeconds(),
+                        hero.guardsAttractedCount(), hero.trapDamageCount()));
                 return;
             }
         }

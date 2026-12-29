@@ -18,6 +18,7 @@ import ve.ucab.crystalheist.event.CrystalPicked;
 import ve.ucab.crystalheist.event.CrystalSpawned;
 import ve.ucab.crystalheist.event.CountdownCancelled;
 import ve.ucab.crystalheist.event.CountdownStarted;
+import ve.ucab.crystalheist.event.DashUsed;
 import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.GuardAlerted;
 import ve.ucab.crystalheist.event.GuardLostTarget;
@@ -33,15 +34,18 @@ import ve.ucab.crystalheist.hero.Hero;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.hero.HeroFactory;
 import ve.ucab.crystalheist.item.Bonus;
+import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.ability.AbilityType;
 import ve.ucab.crystalheist.map.MapLoader;
 import ve.ucab.crystalheist.map.WorldMap;
 import ve.ucab.crystalheist.model.Vec2;
+import ve.ucab.crystalheist.net.EventKind;
 import ve.ucab.crystalheist.net.GameEventMsg;
 import ve.ucab.crystalheist.net.HeroState;
 import ve.ucab.crystalheist.net.MapStyle;
 import ve.ucab.crystalheist.net.Message;
 import ve.ucab.crystalheist.net.MoveIntent;
+import ve.ucab.crystalheist.rules.AwardTitle;
 import ve.ucab.crystalheist.rules.GameConfig;
 import org.junit.jupiter.api.Test;
 
@@ -439,5 +443,205 @@ class MatchSessionTest {
         ve.ucab.crystalheist.net.MatchEnd.PlayerResult ana = fin.results().stream()
                 .filter(r -> r.playerId() == 1).findFirst().orElseThrow();
         assertEquals(GameConfig.CRYSTALS_TO_WIN, ana.crystals());
+    }
+
+    // ------------------------------------------------------------------
+    // F4 fase 8 (M9): la intención de esquiva se reenvía al World, que
+    // valida todo (interruptor, clase, peso y cooldown). La sesión no
+    // decide nada — regla 1 de AGENTS.md.
+    // ------------------------------------------------------------------
+
+    /** World con el interruptor {@code dash} encendido (bit 8) y dos
+     *  héroes (Tirador + Tanque): el mundo y la sesión comparten features
+     *  igual que en la sala real ({@code Room} los construye con el mismo
+     *  {@link ve.ucab.crystalheist.rules.Features}). */
+    private static World worldConDash() {
+        WorldMap map = TestMaps.vault01();
+        World world = new World(map, new Random(7L),
+                ve.ucab.crystalheist.rules.MatchRules.of(ve.ucab.crystalheist.rules.Mutator.NONE),
+                ve.ucab.crystalheist.rules.Features.fromMask(1 << 8));
+        world.addHero(HeroFactory.create(1, "A", HeroClass.SHOOTER, new Vec2(14f, 1.5f)), 1);
+        world.addHero(HeroFactory.create(2, "B", HeroClass.TANK, new Vec2(15f, 1.5f)), 2);
+        return world;
+    }
+
+    /** Sesión con solo el interruptor {@code dash} encendido (bit 8). */
+    private static MatchSession sesionConDash(World world, int dormantTicks,
+            java.util.function.Consumer<Message> broadcaster) {
+        return new MatchSession(world, 12345L, MapStyle.LABERINTO,
+                ve.ucab.crystalheist.rules.Features.fromMask(1 << 8),
+                ve.ucab.crystalheist.rules.Mutator.NONE,
+                List.of(new MatchSession.MatchPlayer(1, "A", HeroClass.SHOOTER, 0),
+                        new MatchSession.MatchPlayer(2, "B", HeroClass.TANK, 1)),
+                broadcaster, dormantTicks);
+    }
+
+    /** Caso que cumple: con el flag encendido la sesión reenvía y el
+     *  Tirador esquiva; el Tanque no (doc 16 §M9). */
+    @Test
+    void applyDashReenviaAlMundoYElTanqueNoLoTiene() {
+        World world = worldConDash();
+        MatchSession session = sesionConDash(world, 5, message -> { });
+
+        session.applyDash(1);
+        assertTrue(world.hero(1).isDashing(), "la esquiva del Tirador se ejecuta");
+        session.applyDash(2);
+        assertFalse(world.hero(2).isDashing(), "el Tanque no esquiva (doc 16 §M9)");
+    }
+
+    /** Caso que la viola: con el interruptor apagado (Features.DEFAULT no
+     *  lleva dash) no hay esquiva — el PDF exacto. */
+    @Test
+    void applyDashConInterruptorApagadoNoHaceNada() {
+        World world = worldConDosHeroes();
+        MatchSession session = sesion(world, 5); // Features.DEFAULT: dash apagado
+        session.applyDash(1);
+        assertFalse(world.hero(1).isDashing(),
+                "con el flag apagado no hay esquiva (PDF exacto)");
+    }
+
+    /** Caso que la viola: un jugador fuera de la partida lanza desde el
+     *  World; la sala lo captura por comando y el hilo sigue vivo. */
+    @Test
+    void applyDashAUnJugadorFueraDeLaPartidaLanza() {
+        World world = worldConDash();
+        MatchSession session = sesionConDash(world, 5, message -> { });
+        assertThrows(IllegalArgumentException.class, () -> session.applyDash(99));
+    }
+
+    /** El evento {@link DashUsed} del mundo se convierte en su mensaje de
+     *  protocolo (V8): el cliente suena el SFX y pinta el polvo. */
+    @Test
+    void elDashSeConvierteEnMensajeDashUsed() {
+        GameEventMsg msg = MatchSession.toMessage(new DashUsed(1));
+        assertEquals(EventKind.DASH_USED, msg.kind());
+        assertEquals(1, msg.heroId());
+    }
+
+    // ------------------------------------------------------------------
+    // F4 fase 8 (M8): los premios se calculan y difunden ANTES del
+    // MatchEnd, gateados por el interruptor awards. Caso que la viola: el
+    // cliente pinta la pantalla de fin sin títulos, o con el flag apagado
+    // aparecen títulos donde el PDF los prohíbe.
+    // ------------------------------------------------------------------
+
+    /** Caso que cumple: con {@code awards} encendido (Features.DEFAULT) el
+     *  mensaje de premios viaja ANTES del MatchEnd y lleva el título que
+     *  corresponde a las stats del mundo. */
+    @Test
+    void losPremiosSeDifundanAntesDelMatchEndCuandoElInterruptorEstáEncendido() {
+        World world = worldConDosHeroes();
+        List<Message> difundidos = new java.util.ArrayList<>();
+        MatchSession session = new MatchSession(world, 12345L, MapStyle.LABERINTO,
+                ve.ucab.crystalheist.rules.Features.DEFAULT, // awards encendido
+                ve.ucab.crystalheist.rules.Mutator.NONE,
+                List.of(new MatchSession.MatchPlayer(1, "A", HeroClass.SHOOTER, 0),
+                        new MatchSession.MatchPlayer(2, "B", HeroClass.TANK, 1)),
+                difundidos::add, 5);
+        // Ana carga 3 cristales (El Codicioso); Beto no carga nada.
+        Hero ana = world.hero(1);
+        ana.pickUp(new Crystal(10, ana.position()));
+        ana.pickUp(new Crystal(11, ana.position()));
+        ana.pickUp(new Crystal(12, ana.position()));
+        assertEquals(3, ana.maxWeightUnits());
+
+        session.markDormant(1);
+        session.markDormant(2);
+        for (int i = 0; i < 8; i++) {
+            session.tick();
+        }
+        assertTrue(session.matchEnded());
+
+        int indicePremios = -1;
+        int indiceFin = -1;
+        GameEventMsg premios = null;
+        for (int i = 0; i < difundidos.size(); i++) {
+            Message m = difundidos.get(i);
+            if (m instanceof GameEventMsg gem && gem.kind() == EventKind.AWARDS_COMPUTED) {
+                indicePremios = i;
+                premios = gem;
+            } else if (m instanceof ve.ucab.crystalheist.net.MatchEnd) {
+                indiceFin = i;
+            }
+        }
+        assertTrue(indicePremios >= 0, "se difundió el mensaje de premios");
+        assertTrue(indiceFin >= 0, "se difundió el MatchEnd");
+        assertTrue(indicePremios < indiceFin,
+                "los premios viajan ANTES del MatchEnd (orden TCP del broadcaster)");
+        assertEquals(1, premios.awards().size(),
+                "un solo título: Ana destaca en peso y nadie más en nada");
+        assertEquals(1, premios.awards().get(0).heroId());
+        assertEquals(AwardTitle.CODICIOSO.code(), premios.awards().get(0).titleCode(),
+                "Ana cargó 3 cristales y Beto 0: «El Codicioso» es suyo");
+    }
+
+    /** Caso que la viola: con {@code awards} apagado (Features.NONE) no se
+     *  difunde mensaje de premios — el cierre es el exacto del PDF. */
+    @Test
+    void sinInterruptorAwardsNoSeDifundenPremios() {
+        World world = worldConDosHeroes();
+        List<Message> difundidos = new java.util.ArrayList<>();
+        MatchSession session = new MatchSession(world, 12345L, MapStyle.LABERINTO,
+                ve.ucab.crystalheist.rules.Features.NONE, // awards apagado
+                ve.ucab.crystalheist.rules.Mutator.NONE,
+                List.of(new MatchSession.MatchPlayer(1, "A", HeroClass.SHOOTER, 0),
+                        new MatchSession.MatchPlayer(2, "B", HeroClass.TANK, 1)),
+                difundidos::add, 5);
+        Hero ana = world.hero(1);
+        ana.pickUp(new Crystal(10, ana.position()));
+
+        session.markDormant(1);
+        session.markDormant(2);
+        for (int i = 0; i < 8; i++) {
+            session.tick();
+        }
+        assertTrue(session.matchEnded());
+        assertTrue(difundidos.stream().noneMatch(m -> m instanceof GameEventMsg gem
+                && gem.kind() == EventKind.AWARDS_COMPUTED),
+                "con el flag apagado no hay mensaje de premios");
+        assertTrue(difundidos.stream()
+                .anyMatch(m -> m instanceof ve.ucab.crystalheist.net.MatchEnd),
+                "el MatchEnd sí se difunde");
+    }
+
+    /** Caso que cumple: el héroe que se retira dormido deja sus stats
+     *  archivadas, y los premios las leen aunque ya no esté en el mundo
+     *  (sin la instantánea, Ana aparecería con 0 y perdería el título). */
+    @Test
+    void lasStatsDelHéroeRetiradoAlimentanLosPremios() {
+        World world = worldConDosHeroes();
+        List<Message> difundidos = new java.util.ArrayList<>();
+        MatchSession session = new MatchSession(world, 12345L, MapStyle.LABERINTO,
+                ve.ucab.crystalheist.rules.Features.DEFAULT,
+                ve.ucab.crystalheist.rules.Mutator.NONE,
+                List.of(new MatchSession.MatchPlayer(1, "A", HeroClass.SHOOTER, 0),
+                        new MatchSession.MatchPlayer(2, "B", HeroClass.TANK, 1)),
+                difundidos::add, 5);
+        // Ana carga 2 cristales ANTES de retirarse.
+        Hero ana = world.hero(1);
+        ana.pickUp(new Crystal(10, ana.position()));
+        ana.pickUp(new Crystal(11, ana.position()));
+        assertEquals(2, ana.maxWeightUnits());
+
+        session.markDormant(1);
+        for (int i = 0; i < 6; i++) {
+            session.tick(); // Ana se retira a los 5 ticks
+        }
+        assertEquals(1, world.heroes().size(), "Ana ya se retiró; Beto sigue");
+
+        session.markDormant(2);
+        for (int i = 0; i < 6; i++) {
+            session.tick(); // Beto se retira: todos fuera, fin de la partida
+        }
+        assertTrue(session.matchEnded());
+
+        GameEventMsg premios = difundidos.stream()
+                .filter(m -> m instanceof GameEventMsg gem
+                        && gem.kind() == EventKind.AWARDS_COMPUTED)
+                .map(m -> (GameEventMsg) m).findFirst().orElseThrow();
+        assertEquals(1, premios.awards().size());
+        assertEquals(1, premios.awards().get(0).heroId(),
+                "el peso archivado de Ana gana el premio aunque ya no esté en el mundo");
+        assertEquals(AwardTitle.CODICIOSO.code(), premios.awards().get(0).titleCode());
     }
 }

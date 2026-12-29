@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -28,6 +29,7 @@ import ve.ucab.crystalheist.net.AbilityIntent;
 import ve.ucab.crystalheist.net.ChooseClass;
 import ve.ucab.crystalheist.net.ConfigureMatch;
 import ve.ucab.crystalheist.net.ConnectionTarget;
+import ve.ucab.crystalheist.net.DashIntent;
 import ve.ucab.crystalheist.net.EventKind;
 import ve.ucab.crystalheist.net.GameEventMsg;
 import ve.ucab.crystalheist.net.GameMode;
@@ -42,6 +44,7 @@ import ve.ucab.crystalheist.net.RoomVisibility;
 import ve.ucab.crystalheist.net.SetMatchOptions;
 import ve.ucab.crystalheist.net.ShootIntent;
 import ve.ucab.crystalheist.net.Snapshot;
+import ve.ucab.crystalheist.rules.AwardTitle;
 import ve.ucab.crystalheist.rules.Features;
 import ve.ucab.crystalheist.rules.GameConfig;
 import ve.ucab.crystalheist.rules.MatchRules;
@@ -121,6 +124,20 @@ public final class OnlineView {
      * igual (persisten aunque no suene nada).
      */
     private AudioMixer audioMixer;
+    /**
+     * Perfil local (F4 M8, doc 16 §M8): partidas, victorias, cristales y
+     * rango con nombre. Lo carga y pasa {@link MainView} (mismo patrón que
+     * la mezcla de audio); {@code null} = sin perfil (los tests): la
+     * pantalla de fin omite el rango y no se registra nada.
+     */
+    private ProfileStore profile;
+    /**
+     * Guard de identidad del registro de perfil (F4 M8): el {@code
+     * MatchEnd} ya registrado. {@link #renderGameOver} se llama cada
+     * fotograma; solo se registra cuando llega un {@code MatchEnd} nuevo
+     * (identidad, no {@code equals}: dos partidas pueden empatar stats).
+     */
+    private MatchEnd profiledEnd;
     /**
      * Caja de jugos de la partida (F4 fase 2): destello, sacudida,
      * partículas, números flotantes, barra con retraso, viñeta y rebotes.
@@ -290,6 +307,17 @@ public final class OnlineView {
      */
     public void setAudioMixer(AudioMixer audioMixer) {
         this.audioMixer = audioMixer;
+    }
+
+    /**
+     * Inyecta el perfil local (F4 M8, doc 16 §M8). {@link MainView} lo pasa
+     * porque es quien lo carga de {@code profile.json} y lo guarda; sin él
+     * la pantalla de fin no pinta rango y no se registra nada.
+     *
+     * @param profile perfil vivo del cliente (o {@code null})
+     */
+    public void setProfile(ProfileStore profile) {
+        this.profile = profile;
     }
 
     /** La ventana no es redimensionable (768×448); no hay que hacer nada. */
@@ -614,6 +642,12 @@ public final class OnlineView {
      */
     private void renderGameOver() {
         MatchEnd end = session.matchEnd();
+        // F4 M8 (doc 16 §M8): el perfil local se registra una sola vez por
+        // MatchEnd (guard de identidad: esto se llama cada fotograma).
+        if (end != null && end != profiledEnd) {
+            profiledEnd = end;
+            registrarPerfil(end);
+        }
         int w = Gdx.graphics.getWidth();
         int h = Gdx.graphics.getHeight();
         batch.begin();
@@ -628,13 +662,16 @@ public final class OnlineView {
         if (end != null) {
             // S10 (F4 fase 5, doc 07 §2): stats ampliadas del contrato V6 —
             // además de bajas y cristales, muertes, bloques rotos y daño a
-            // rivales.
+            // rivales. F4 M8 (doc 16 §M8): columna de título ganada (el
+            // AWARDS_COMPUTED que el servidor difundió antes del MatchEnd).
             font.setColor(GameView.Palette.WHITE);
-            font.draw(batch, "Jugador            Bajas   Cristales  Muertes  Bloques  Daño", 40, y);
+            font.draw(batch, String.format("%-16s  %-16s  %4s   %6s   %6s   %6s   %5s",
+                    "Jugador", "Título", "Bajas", "Cristales", "Muertes", "Bloques",
+                    "Daño"), 40, y);
             for (MatchEnd.PlayerResult r : end.results()) {
-                String linea = String.format("%-18s  %4d   %6d   %6d   %6d   %5d",
-                        nombreDe(r.playerId()), r.kills(), r.crystals(),
-                        r.deaths(), r.blocksBroken(), r.damageDealt());
+                String linea = String.format("%-16s  %-16s  %4d   %6d   %6d   %6d   %5d",
+                        nombreDe(r.playerId()), tituloDe(r.playerId()), r.kills(),
+                        r.crystals(), r.deaths(), r.blocksBroken(), r.damageDealt());
                 font.draw(batch, linea, 40, y - 24);
                 y -= 24;
             }
@@ -643,6 +680,14 @@ public final class OnlineView {
         if (start != null) {
             font.setColor(GameView.Palette.WALL_TOP);
             font.draw(batch, "Semilla: " + start.seed(), 40, y - 30);
+            y -= 30;
+        }
+        // F4 M8 (doc 16 §M8): rango local con nombre (profile.json); sin
+        // perfil inyectado (tests) la línea se omite.
+        if (profile != null) {
+            font.setColor(GameView.Palette.BONUS_BOOSTER);
+            font.draw(batch, "Rango: " + profile.rankName() + "   victorias "
+                    + profile.wins() + "   partidas " + profile.matches(), 40, y - 24);
         }
         font.setColor(GameView.Palette.GLOW);
         // Revancha (F3 fase 7): R/ENTER/SPACE vuelve al lobby ya listo (el
@@ -658,6 +703,54 @@ public final class OnlineView {
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             session.leaveRoom();
+        }
+    }
+
+    /**
+     * Título que ganó un jugador (F4 M8, doc 16 §M8): del evento
+     * {@code AWARDS_COMPUTED} que el servidor difundió antes del {@code
+     * MatchEnd}. Sin premio (interruptor {@code awards} apagado, servidor
+     * que no lo envió o código desconocido) va un guion ASCII — la fuente
+     * bitmap no tiene glifo de raya larga.
+     *
+     * @param playerId id del jugador
+     * @return nombre del título ({@link AwardTitle#displayName()}) o "-"
+     */
+    private String tituloDe(int playerId) {
+        for (GameEventMsg.Award a : session.awards()) {
+            if (a.heroId() == playerId) {
+                AwardTitle titulo = AwardTitle.fromCode(a.titleCode());
+                return titulo != null ? titulo.displayName() : "-";
+            }
+        }
+        return "-";
+    }
+
+    /**
+     * Registra la partida en el perfil local (F4 M8, doc 16 §M8): una
+     * partida, una victoria si el jugador local ganó y los cristales que
+     * depositó. Un fallo de disco no corta el juego (queda en el log): el
+     * perfil es cosmetología local, no estado de partida.
+     *
+     * @param end el {@code MatchEnd} recién recibido
+     */
+    private void registrarPerfil(MatchEnd end) {
+        if (profile == null) {
+            return; // sin perfil inyectado (tests): no se registra nada
+        }
+        int cristales = 0;
+        for (MatchEnd.PlayerResult r : end.results()) {
+            if (r.playerId() == session.localId()) {
+                cristales = r.crystals();
+                break;
+            }
+        }
+        profile.recordMatch(end.winnerId() == session.localId(), cristales);
+        try {
+            profile.save();
+        } catch (IOException e) {
+            Gdx.app.log(OnlineView.class.getName(),
+                    "profile.json no se pudo guardar: " + e);
         }
     }
 
@@ -987,6 +1080,16 @@ public final class OnlineView {
                 // desde esta pulsación (F3 fase 6); el servidor manda.
                 abilitySentMillis = System.currentTimeMillis();
             }
+            // M9 (doc 16 §M9): esquiva con Shift — tecla FIJA documentada en
+            // ControlsHelp (el doc pide tecla fija, no configurable). Sin
+            // predicción de SFX/polvo: nacen del evento DASH_USED del
+            // servidor, así un dash rechazado (Tanque, cooldown, flag apagado)
+            // no suena en el cliente. La dirección la resuelve el servidor
+            // con la mirada del héroe.
+            if (Gdx.input.isKeyJustPressed(Input.Keys.SHIFT_LEFT)
+                    || Gdx.input.isKeyJustPressed(Input.Keys.SHIFT_RIGHT)) {
+                session.send(new DashIntent());
+            }
             prediction.advance(dt, grid);
             // reconciliación con el snapshot más reciente (el buffer guarda el retardo)
             Snapshot latest = session.snapshotBuffer().latest();
@@ -1142,6 +1245,15 @@ public final class OnlineView {
                     if (pos != null) {
                         effects.onCrystalPicked(pos[0], pos[1]);
                     }
+                }
+            }
+            // M9 (doc 16 §M9): polvo del salto corto en la posición del
+            // héroe (local o remoto). El SFX (dash_whoosh) ya lo pone
+            // SfxMap; aquí solo el gesto visual.
+            case DASH_USED -> {
+                float[] pos = heroPos(e.heroId(), sample);
+                if (pos != null) {
+                    effects.onDash(pos[0], pos[1]);
                 }
             }
             default -> { /* el resto los cubre el sonido de SfxMap */ }

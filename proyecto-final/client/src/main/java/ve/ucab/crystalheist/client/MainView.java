@@ -73,6 +73,13 @@ public final class MainView implements ApplicationListener {
      * tenga una mezcla que editar y guardar.
      */
     private AudioMixer audioMixer;
+    /**
+     * Perfil local (F4 M8, doc 16 §M8): partidas, victorias, cristales y
+     * rango. Se carga de {@code profile.json} en {@link #create()} (ceros si
+     * falta o está roto) y lo recibe {@link OnlineView} por {@code
+     * setProfile}; se sobrescribe al terminar cada partida.
+     */
+    private ProfileStore profile;
     private int menuCursor;
     private int pendingMode = -1;
     /**
@@ -103,6 +110,9 @@ public final class MainView implements ApplicationListener {
             Gdx.app.log(MainView.class.getName(), "audio no disponible: " + e);
             this.audio = null;
         }
+        // Perfil local (F4 M8): igual que la mezcla, de profile.json (ceros
+        // si falta o está roto — es editable a mano y nunca rompe el cliente).
+        this.profile = ProfileStore.load(Path.of(ProfileStore.FILE_NAME));
         if (config.isSolo()) {
             this.soloView = new GameView(config);
             soloView.setAudio(audio);
@@ -451,6 +461,9 @@ public final class MainView implements ApplicationListener {
         // F4 fase 4 (A4): la mezcla para el menú de ajustes local (ESC en
         // partida). MainView la carga y guarda; se pasa aunque audio sea null.
         onlineView.setAudioMixer(audioMixer);
+        // F4 M8 (doc 16 §M8): el perfil local lo registra y muestra la
+        // pantalla de fin (rango con nombre); lo carga MainView.
+        onlineView.setProfile(profile);
         onlineView.create();
     }
 

@@ -173,6 +173,8 @@ En modo LAN (ver `13`) el anfitrión arranca el **mismo** `GameServer` con `maxR
 >
 > **Estado implementado (F4 fase 7, `Protocol.VERSION = 7`):** el snapshot cambia por M5 (doc 16 §M5): `SnapshotCrystal` += `kind` (1 = normal, 3 = mayor de la sobrecarga; el codec lo valida al decodificar) y el `carried` del `SnapshotHero` pasa a ser **unidades de peso** (suma de kinds: el cristal mayor cuenta 3, así el halo del cliente «brilla como tres» sin lógica extra). Con el flag `bigCrystal` apagado ambos campos quedan idénticos al V6 (juego exacto del PDF). Detalle en `04` §4/§5.
 
+> **Estado implementado (F4 fase 8, `Protocol.VERSION = 8`):** un único mensaje nuevo por M9 (doc 16 §M9): `DashIntent` (apéndice ordinal 25, sin payload) — el cliente lo manda al pulsar Shift y el servidor valida todo antes de ejecutar (`World.dash`: interruptor `dash`, héroe vivo, clase ≠ Tanque, cooldown vencido), difundiendo `DASH_USED` solo si ejecutó. Con el flag `dash` apagado (default de `Features.DEFAULT` hasta playtest) el mensaje se ignora y el juego es el exacto del PDF. Los premios M8 no cambiaron el protocolo: `AWARDS_COMPUTED` ya viajaba definido desde V6; la fase 8 lo emite al cerrar la partida (gateado por `features.awards()`, justo antes del `MatchEnd`). Detalle en `04` §4.
+
 **Saludo (primer mensaje de toda conexión):**
 
 | Mensaje | Campos | Uso |

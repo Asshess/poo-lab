@@ -27,11 +27,15 @@ public final class Particles {
     public static final int KIND_IMPACT = 2;
     /** Estallido de la explosión de trampa (ámbar TRAP). */
     public static final int KIND_EXPLOSION = 3;
+    /** Polvo del salto corto (F4 M9; gris camuflaje en la vista). */
+    public static final int KIND_DASH = 4;
 
     /** Gravedad de los escombros (casillas/s²); el resto cae menos o nada. */
     private static final float GRAVITY_BLOCK = 6f;
     private static final float GRAVITY_IMPACT = 2f;
     private static final float GRAVITY_EXPLOSION = 3f;
+    /** Gravedad del polvo del dash: se asienta despacio (es tierra, no chispa). */
+    private static final float GRAVITY_DASH = 1f;
 
     /** Rozamiento lineal de la velocidad (1/s). */
     private static final float DRAG = 1.5f;
@@ -98,6 +102,17 @@ public final class Particles {
     }
 
     /**
+     * Nube de polvo del salto corto (F4 M9, doc 16 §M9) en {@code (x, y)}
+     * (casillas): ráfaga radial corta y baja — tierra levantada, no chispa.
+     * Lo dispara {@code MatchEffects.onDash} desde el evento {@code
+     * DASH_USED} (solo display: la posición real la manda el snapshot).
+     */
+    public void burstDash(float x, float y) {
+        burst(x, y, KIND_DASH, 8, 0.8f, 2.2f, GRAVITY_DASH, 0.15f, 0.3f,
+                0.05f, 0.11f, 2f * (float) Math.PI);
+    }
+
+    /**
      * Avanza el mundo de partículas: integrate, gravedad, rozamiento y
      * muerte de las que agotaron su vida.
      *
@@ -154,7 +169,7 @@ public final class Particles {
         return sizeTiles[i];
     }
 
-    /** @return {@link #KIND_BLOCK}, {@link #KIND_SHOT}, {@link #KIND_IMPACT} o {@link #KIND_EXPLOSION}. */
+    /** @return {@link #KIND_BLOCK}, {@link #KIND_SHOT}, {@link #KIND_IMPACT}, {@link #KIND_EXPLOSION} o {@link #KIND_DASH}. */
     public int kind(int i) {
         return kind[i];
     }

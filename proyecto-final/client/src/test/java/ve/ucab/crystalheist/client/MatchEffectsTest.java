@@ -174,6 +174,17 @@ class MatchEffectsTest {
                 "daño + trampa saturan el trauma (tope 1)");
     }
 
+    /** M9 (doc 16 §M9): la esquiva pinta polvo (KIND_DASH) en la posición
+     *  del salto; el servidor manda el evento DASH_USED, la vista solo
+     *  dibuja. */
+    @Test
+    void elDashSiembraPolvoDeSuTipo() {
+        MatchEffects fx = new MatchEffects(4);
+        fx.onDash(3f, 4f);
+        assertTrue(hayParticulasDeTipo(fx, Particles.KIND_DASH),
+                "el dash siembra partículas KIND_DASH");
+    }
+
     private static boolean hayParticulasDeTipo(MatchEffects fx, int kind) {
         for (int i = 0; i < fx.particles().size(); i++) {
             if (fx.particles().alive(i) && fx.particles().kind(i) == kind) {

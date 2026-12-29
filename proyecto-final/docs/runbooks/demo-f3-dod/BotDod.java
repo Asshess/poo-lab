@@ -3,6 +3,7 @@ import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.model.Direction;
 import ve.ucab.crystalheist.net.ChooseClass;
 import ve.ucab.crystalheist.net.CreateRoom;
+import ve.ucab.crystalheist.net.DashIntent;
 import ve.ucab.crystalheist.net.ErrorMsg;
 import ve.ucab.crystalheist.net.EventKind;
 import ve.ucab.crystalheist.net.GameEventMsg;
@@ -57,11 +58,21 @@ import java.util.concurrent.TimeUnit;
  * cristales, bonus y guardias sin depender de la suerte visual. La lógica
  * de juego (BFS a cristales, depósito, disparo a guardias) es la misma.</p>
  *
+ * <p>Interruptores de runbook (propiedades JVM, todas opcionales):
+ * {@code -Dbot.big=true} y {@code -Dbot.dash=true} encienden bigCrystal
+ * (bit 4) y dash (bit 8) vía {@code SetMatchOptions} —solo el anfitrión,
+ * acción {@code create}— e imprimen {@code OPCIONES big=… dash=…};
+ * {@code -Dbot.dashplay=true} manda un {@link DashIntent} cada 5 s
+ * durante la partida (M9: el servidor responde con {@code DASH_USED} si
+ * el cooldown venció). Los premios de cierre (M8) se imprimen como
+ * {@code PREMIOS hero=código …} al llegar {@code AWARDS_COMPUTED}.</p>
+ *
  * <p>Marcas que lee el runbook (una por línea, con flush):
  * {@code ID=n}, {@code PEDIDO quick}, {@code SALA code=… slot=…},
+ * {@code OPCIONES big=… dash=…},
  * {@code LISTO}, {@code MATCHSTART seed=… host=… …},
  * {@code DEPOSITADO=n}, {@code EV <KIND> hero=… t=…},
- * {@code EVENTO COUNTDOWN leader=…},
+ * {@code EVENTO COUNTDOWN leader=…}, {@code PREMIOS hero=código …},
  * {@code MATCHEND room=CODE winner=… ids=…}, {@code HB … guards=N …}
  * (latido cada 10 s con el nº de guardias del snapshot),
  * {@code ERROREMSG code=…} (sale con código 2), {@code TIMEOUT_BOT},
@@ -83,6 +94,10 @@ public final class BotDod {
     private static final long TICK_MILLIS = 100;
     private static final long PING_MILLIS = 2_000;
     private static final long SHOOT_INTERVAL_MILLIS = 350;
+    /** Intervalo de esquiva del bot con {@code -Dbot.dashplay} (M9): el
+     *  cooldown del dash son 4 s, así cada envío tiene probabilidad alta
+     *  de ejecutar (el servidor manda DASH_USED solo cuando pasa). */
+    private static final long DASH_PLAY_INTERVAL_MILLIS = 5_000;
     /** Con un cristal a esta distancia o menos, el bot lo recoge antes de depositar. */
     private static final double GREED_RADIUS = 2.5;
     /** Distancia a la que el bot dispara a un guardia (celdas). */
@@ -189,6 +204,8 @@ public final class BotDod {
         }
         long inicio = System.currentTimeMillis();
         long ultimoPing = 0;
+        long ultimoDash = 0;
+        boolean dashPlay = Boolean.getBoolean("bot.dashplay");
         long ultimoLatido = 0;
         int ticks = 0;
         int mismaCelda = 0;
@@ -205,6 +222,13 @@ public final class BotDod {
             if (ahora - ultimoPing >= PING_MILLIS) {
                 send(new Ping(ahora));
                 ultimoPing = ahora;
+            }
+            // M9 (runbook fase 8): con -Dbot.dashplay el bot esquiva cada
+            // 5 s; el servidor valida (interruptor, clase, cooldown) y
+            // responde con DASH_USED — evidencia en vivo de la esquiva.
+            if (dashPlay && ahora - ultimoDash >= DASH_PLAY_INTERVAL_MILLIS) {
+                send(new DashIntent());
+                ultimoDash = ahora;
             }
             Snapshot s = lastSnapshot;
             if (s == null) {
@@ -566,16 +590,21 @@ public final class BotDod {
             mySlot = joined.slot();
             roomCode = joined.code();
             print("SALA code=" + roomCode + " slot=" + mySlot);
-            // F4 M5 (runbook fase 7): con -Dbot.big y siendo el anfitrión
-            // (acción create), se enciende bigCrystal vía SetMatchOptions
-            // ANTES de listarse — el servidor procesa la cola en orden, así
-            // la opción llega antes del arranque (Room.allReady). El resto
-            // de interruptores queda como Features.DEFAULT.
-            if (Boolean.getBoolean("bot.big") && roomAction.equals("create")) {
+            // F4 runbooks fase 7/8: con -Dbot.big y/o -Dbot.dash y siendo
+            // el anfitrión (acción create) se encienden bigCrystal (bit 4)
+            // y/o dash (bit 8) vía SetMatchOptions ANTES de listarse — el
+            // servidor procesa la cola en orden, así la opción llega antes
+            // del arranque (Room.allReady). El resto de interruptores queda
+            // como Features.DEFAULT. OJO: hace falta el =true —
+            // Boolean.getBoolean parsea el valor de la propiedad y
+            // -Dbot.big a secas lo deja como cadena vacía (false).
+            boolean big = Boolean.getBoolean("bot.big");
+            boolean dash = Boolean.getBoolean("bot.dash");
+            if ((big || dash) && roomAction.equals("create")) {
                 send(new SetMatchOptions(
-                        new Features(true, true, true, true, true, false, false, true, false),
+                        new Features(true, true, true, true, big, false, false, true, dash),
                         Mutator.NONE));
-                print("OPCIONES big=true");
+                print("OPCIONES big=" + big + " dash=" + dash);
             }
             // Ya con sala: elegir clase y listarse (la partida arranca
             // cuando las 3 plazas están llenas y listas, Room.allReady).
@@ -593,6 +622,18 @@ public final class BotDod {
                 print("EVENTO COUNTDOWN leader=" + evento.heroId());
             } else if (evento.kind() == EventKind.COUNTDOWN_CANCELLED) {
                 print("EVENTO CANCELADA stealer=" + evento.heroId());
+            } else if (evento.kind() == EventKind.AWARDS_COMPUTED
+                    && evento.awards() != null) {
+                // F4 M8 (runbook fase 8): los premios viajan justo antes
+                // del MatchEnd (mismo broadcaster, orden TCP). Se reportan
+                // como «PREMIOS heroId=códigoTítulo …»: código 0..5 del
+                // apéndice del doc 16 §M8 (AwardTitle).
+                StringBuilder sb = new StringBuilder("PREMIOS");
+                for (GameEventMsg.Award a : evento.awards()) {
+                    sb.append(' ').append(a.heroId()).append('=')
+                            .append(a.titleCode());
+                }
+                print(sb + " t=" + (System.currentTimeMillis() - INICIO_MS) / 1000);
             } else {
                 // DoD F3: evidencia de que la partida ocurre — cristales,
                 // bonus, guardias, daño… El runbook cuenta estas marcas.

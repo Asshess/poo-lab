@@ -33,6 +33,7 @@ import ve.ucab.crystalheist.guard.GuardSpawner;
 import ve.ucab.crystalheist.guard.PatrolRoute;
 import ve.ucab.crystalheist.guard.PathFinder;
 import ve.ucab.crystalheist.hero.Hero;
+import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.item.Bonus;
 import ve.ucab.crystalheist.item.BonusFactory;
 import ve.ucab.crystalheist.item.Crystal;
@@ -902,6 +903,10 @@ public final class World {
         emitNoise(trap.ownerHeroId(), trap.center(), GameConfig.NOISE_RADIUS_TRAP,
                 GameConfig.NOISE_SOURCE_TRAP);
         Vec2 center = trap.center();
+        // M8 (doc 16 §M8): el daño con trampas se acredita aparte al dueño
+        // («El Artificiero», distinto del damageDealt general). Los barriles
+        // explosivos (M6, fase 9) acreditarán el mismo contador.
+        Hero owner = findHero(trap.ownerHeroId());
         for (Hero hero : heroes) {
             if (hero.id() == trap.ownerHeroId() || !hero.isAlive()) {
                 continue;
@@ -917,6 +922,9 @@ public final class World {
                 // de arriba: se conta el golpe que alcanza, no la
                 // mitigación (escudo o invulnerabilidad).
                 creditDamage(trap.ownerHeroId(), GameConfig.TRAP_DAMAGE);
+                if (owner != null) {
+                    owner.addTrapDamage(GameConfig.TRAP_DAMAGE);
+                }
             }
         }
         for (Guard guard : guards) {
@@ -1133,6 +1141,28 @@ public final class World {
     }
 
     /**
+     * Salto corto (F4 M9, doc 16 §M9): ejecuta la esquiva del héroe. El
+     * servidor valida todo (regla 1 de {@code AGENTS.md}): el interruptor
+     * {@code dash} encendido, el héroe vivo, que <b>no sea Tanque</b> (su
+     * embestida es su versión del dash) y que el cooldown del héroe haya
+     * vencido ({@link Hero#tryDash}). No otorga invulnerabilidad (doc 16
+     * §M9) y la distancia se acorta con el peso ({@code Hero#tryDash}).
+     *
+     * @param heroId id del héroe
+     * @return true si el dash se ejecutó
+     */
+    public boolean dash(int heroId) {
+        if (!features.dash()) {
+            return false; // interruptor apagado: el juego es el exacto del PDF
+        }
+        Hero hero = hero(heroId);
+        if (hero.heroClass() == HeroClass.TANK) {
+            return false; // doc 16 §M9: el Tanque no lo tiene
+        }
+        return hero.tryDash(this);
+    }
+
+    /**
      * Devuelve y vacía los eventos emitidos desde el último drenado
      * (mecanismo de eventos, doc 02 §6): un solo consumidor, orden
      * determinista de emisión.
@@ -1288,6 +1318,12 @@ public final class World {
             if (hero == null) {
                 it.remove(); // el héroe se fue: el efecto se pierde sin estado
                 continue;
+            }
+            // M8 (doc 16 §M8): el tiempo con Camuflaje activo se acumula al
+            // héroe («El Fantasma»). Cuenta el tick completo: el bonus
+            // caduca al final del tick (expire justo abajo).
+            if (active.bonus.typeCode() == Bonus.CODE_CAMOUFLAGE) {
+                hero.addCamoSeconds(dt);
             }
             if (active.secondsLeft <= 0f) {
                 active.bonus.expire(hero);

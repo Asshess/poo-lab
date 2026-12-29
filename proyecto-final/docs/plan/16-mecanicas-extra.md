@@ -225,10 +225,10 @@ F4 dura 3 días (13 a 15/12) y es también el día de arte y sonido, así que **
 | 2 | **M1 Ruido** | P2 | S | F3 terminada | ✅ F4 fase 6 |
 | 3 | **M2 Sobrecarga** | P2 | S | F3 terminada | ✅ F4 fase 6 |
 | 4 | **M4 Líder marcado** | P1 | S | F3 terminada | ✅ F4 fase 7 |
-| 5 | **M8 Cierre de partida** | P1 + P3 | S a M | F3 terminada | ⬜ F4 fase 8 |
+| 5 | **M8 Cierre de partida** | P1 + P3 | S a M | F3 terminada | ✅ F4 fase 8 (premios on en DEFAULT) |
 | 6 | M5 Cristal mayor | P2 | S a M | Solo si 1 a 5 pasaron la prueba arcade | ✅ F4 fase 7 (flag apagado en DEFAULT hasta playtest) |
 | 7 | M6 Barriles | P2 | M | Idem | ⬜ F4 fase 9 |
-| 8 | M9 Esquiva | P2 | S | Idem | ⬜ F4 fase 8 |
+| 8 | M9 Esquiva | P2 | S | Idem | ✅ F4 fase 8 (flag apagado en DEFAULT hasta playtest) |
 | 9 | M7 Guardias con variedad | P2 | M a L | Solo si sobra tiempo real | ⬜ F4 fase 9 |
 
 - **Si F3 termina después del 12/12**, se cortan de la 6 a la 9 sin discutirlo, y se hacen solo 1 a 5 (o menos).

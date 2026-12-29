@@ -174,6 +174,18 @@ public final class MatchEffects {
     }
 
     /**
+     * Salto corto (F4 M9, doc 16 §M9): nube de polvo en la posición del
+     * héroe. Solo display — lo dispara el evento {@code DASH_USED} del
+     * servidor (la posición real la manda el snapshot).
+     *
+     * @param x columna del héroe (casillas)
+     * @param y fila del héroe (casillas)
+     */
+    public void onDash(float x, float y) {
+        particles.burstDash(x, y);
+    }
+
+    /**
      * Estado de un guardia (S9): en la transición a Persecución o Búsqueda
      * dispara el rebote de su signo. Los estados repetidos no lo reinician.
      *
@@ -340,6 +352,7 @@ public final class MatchEffects {
             case Particles.KIND_BLOCK -> GameView.Palette.CRATE;
             case Particles.KIND_SHOT -> GameView.Palette.WHITE;
             case Particles.KIND_IMPACT -> GameView.Palette.GLOW;
+            case Particles.KIND_DASH -> GameView.Palette.BONUS_CAMOUFLAGE;
             default -> GameView.Palette.TRAP;
         };
     }

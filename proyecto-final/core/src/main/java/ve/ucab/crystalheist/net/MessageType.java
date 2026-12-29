@@ -78,7 +78,15 @@ public enum MessageType {
      * de mapa y el modo siguen viajando en {@link
      * MessageType#CONFIGURE_MATCH}.
      */
-    SET_MATCH_OPTIONS;
+    SET_MATCH_OPTIONS,
+
+    /**
+     * Cliente → Servidor: esquiva (F4 M9, doc 16 §M9; contrato V8) — salto
+     * corto en la dirección de la mirada del héroe. Sin payload: el servidor
+     * valida interruptor {@code dash}, clase (el Tanque no lo tiene), peso y
+     * cooldown. Ordinal 25, apéndiceado al final (V8).
+     */
+    DASH_INTENT;
 
     /**
      * Devuelve el tipo que corresponde a un byte de red.

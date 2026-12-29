@@ -154,6 +154,11 @@ public final class MessageCodec {
                 d.writeShort(s.features().mask());
                 d.writeByte(s.mutator().ordinal());
             }
+            // F4 fase 8 (V8, apéndice): esquiva — sin payload (el servidor
+            // resuelve dirección y valida cooldown/peso/clase).
+            case DashIntent ignored -> {
+                // sin payload
+            }
         }
         return bos.toByteArray();
     }
@@ -444,6 +449,8 @@ public final class MessageCodec {
                 case SET_MATCH_OPTIONS -> new SetMatchOptions(
                         Features.fromMask(d.readUnsignedShort()),
                         enumAt(Mutator.class, d.readUnsignedByte(), "mutador"));
+                // F4 fase 8 (V8, apéndice): esquiva (M9) — sin payload.
+                case DASH_INTENT -> new DashIntent();
             };
         } catch (EOFException e) {
             throw new ProtocolException("payload truncado de " + type, e);

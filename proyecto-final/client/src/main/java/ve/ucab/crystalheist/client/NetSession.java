@@ -10,6 +10,7 @@ import ve.ucab.crystalheist.net.ConnectionTarget;
 import ve.ucab.crystalheist.net.CreateRoom;
 import ve.ucab.crystalheist.net.ErrorCode;
 import ve.ucab.crystalheist.net.ErrorMsg;
+import ve.ucab.crystalheist.net.EventKind;
 import ve.ucab.crystalheist.net.GameEventMsg;
 import ve.ucab.crystalheist.net.Hello;
 import ve.ucab.crystalheist.net.HelloAccepted;
@@ -130,6 +131,14 @@ public final class NetSession implements AutoCloseable {
     private volatile List<RoomInfo> roomList = List.of();
     private volatile MatchStart matchStart;
     private volatile MatchEnd matchEnd;
+    /**
+     * Premios de cierre (F4 M8, doc 16 §M8): el evento {@code
+     * AWARDS_COMPUTED} llega justo antes del {@code MatchEnd} (mismo
+     * broadcaster, orden TCP). Se guarda aquí —no solo en la cola de
+     * eventos— porque la vista pasa a {@code GAME_OVER} antes de drenarlos
+     * y la pantalla de fin los necesita.
+     */
+    private volatile List<GameEventMsg.Award> awards = List.of();
     private volatile long pingMillis = -1;
     private volatile String errorMessage;
 
@@ -293,10 +302,22 @@ public final class NetSession implements AutoCloseable {
             }
             case MatchStart m -> {
                 matchStart = m;
+                // F4 M8: los premios de la partida anterior se descartan —
+                // si esta los trae apagados, la pantalla de fin no debe
+                // pintar títulos rancios.
+                awards = List.of();
                 transition(State.MATCH);
             }
             case Snapshot s -> snapshotBuffer.add(s, clock.getAsLong());
-            case GameEventMsg e -> events.add(e);
+            case GameEventMsg e -> {
+                events.add(e);
+                // F4 M8: los premios se guardan aparte — la pantalla de fin
+                // los lee de aquí (la cola de eventos se drena en MATCH y
+                // este evento puede llegar justo antes del GAME_OVER).
+                if (e.kind() == EventKind.AWARDS_COMPUTED && e.awards() != null) {
+                    awards = e.awards();
+                }
+            }
             case Pong p -> pingMillis = clock.getAsLong() - p.timestamp();
             case MatchEnd me -> {
                 // F3 fase 5 (RF-21): el servidor decidió el final; el cliente
@@ -539,6 +560,21 @@ public final class NetSession implements AutoCloseable {
     /** @return el {@code MatchEnd} recibido (F3), o {@code null}. */
     public MatchEnd matchEnd() {
         return matchEnd;
+    }
+
+    /**
+     * Premios de cierre recibidos (F4 M8, doc 16 §M8): el {@code
+     * AWARDS_COMPUTED} que el servidor difundió justo antes del {@code
+     * MatchEnd}. La pantalla de fin pinta el título de cada jugador con
+     * {@link ve.ucab.crystalheist.rules.AwardTitle#fromCode(int)}.
+     *
+     * @return premios (lista vacía si la partida no los envió: interruptor
+     *         {@code awards} apagado o servidor anterior)
+     */
+    public List<GameEventMsg.Award> awards() {
+        // Copia defensiva: el campo es un List mutable y la vista solo lo
+        // lee (SpotBugs EI_EXPOSE_REP); se llama una vez por pantalla.
+        return List.copyOf(awards);
     }
 
     /** @return buffer de snapshots para la interpolación. */

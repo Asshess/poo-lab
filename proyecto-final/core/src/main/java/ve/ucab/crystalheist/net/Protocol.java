@@ -35,9 +35,13 @@ public final class Protocol {
      * viaja con {@code kind} (1 = normal, 3 = mayor de la sobrecarga) y el
      * {@code carried} del {@code SnapshotHero} pasa a ser <b>unidades de
      * peso</b> (el cristal mayor cuenta 3, así el halo «brilla como tres»
-     * sin lógica en el cliente).
+     * sin lógica en el cliente); 8 en la fase 8 de F4 (M9, doc {@code 16}
+     * §M9): el mensaje {@code DashIntent} (salto corto, sin payload — el
+     * servidor valida clase, peso y cooldown). Los eventos {@code
+     * DASH_USED} y {@code AWARDS_COMPUTED} ya viajaban definidos desde V6;
+     * esta versión solo añade el mensaje de esquiva.
      */
-    public static final int VERSION = 7;
+    public static final int VERSION = 8;
 
     /** Límite de tamaño por mensaje (64 KB, doc 04 §4). */
     public static final int MAX_MESSAGE_BYTES = 64 * 1024;

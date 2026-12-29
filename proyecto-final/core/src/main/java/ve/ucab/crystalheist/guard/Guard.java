@@ -283,6 +283,11 @@ public final class Guard extends Character {
         lastKnownTarget = hero.position();
         secondsWithoutSight = 0f;
         invalidatePath();
+        // M8 (doc 16 §M8): cada detección acredita al héroe con «guardias
+        // atraídos» — la estadística de «El Cebo» (más es mejor) y el
+        // desempate de «El Fantasma» (menos es mejor). Mismo evento que el
+        // signo «!» del cliente: una fuente, dos lecturas.
+        hero.addGuardAttracted();
         world.emitEvent(new GuardAlerted(id(), hero.id()));
     }
 

@@ -5,6 +5,7 @@ import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.ability.Cooldown;
 import ve.ucab.crystalheist.ability.SpecialAbility;
 import ve.ucab.crystalheist.event.AbilityUsed;
+import ve.ucab.crystalheist.event.DashUsed;
 import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.item.Inventory;
 import ve.ucab.crystalheist.model.Character;
@@ -94,6 +95,51 @@ public abstract class Hero extends Character {
      * {@link World}.
      */
     private boolean supercharged;
+    /**
+     * Unidades de peso máximas cargadas a la vez (F4 M8, doc 16 §M8): la
+     * actualiza {@link #pickUp} tras cada recogida (depurar y morir solo
+     * bajan el peso, así que el máximo solo puede subir al recoger). Es la
+     * estadística de «El Codicioso»; viaja a las stats del cierre de
+     * partida.
+     */
+    private int maxWeightUnits;
+    /**
+     * Segundos con Camuflaje activo acumulados (F4 M8, doc 16 §M8): los
+     * suma el {@link World} en {@code updateActiveBonuses} mientras el
+     * bonus activo es CAMOUFLAGE. Es la estadística de «El Fantasma»
+     * (desempate: menos guardias atraídos).
+     */
+    private float camouflageSeconds;
+    /**
+     * Veces que un guardia pasó a Persecución contra este héroe (F4 M8, doc
+     * 16 §M8): las acredita {@code Guard.startChase} al emitir
+     * {@link ve.ucab.crystalheist.event.GuardAlerted}. Es la estadística de
+     * «El Cebo» (más es mejor) y el desempate de «El Fantasma» (menos es
+     * mejor).
+     */
+    private int guardsAttracted;
+    /**
+     * Daño con trampas acreditado al dueño (F4 M8, doc 16 §M8): lo suma el
+     * {@link World} en {@code explodeTrap} al dueño de cada trampa que
+     * golpea a un rival (el daño nominal que alcanzó, mismo criterio que
+     * {@code damageDealt}). Es la estadística de «El Artificiero»; los
+     * barriles (M6, fase 9) acreditarán el mismo contador.
+     */
+    private int trapDamage;
+    /**
+     * Enfriamiento del salto corto (F4 M9, doc 16 §M9): {@value
+     * GameConfig#DASH_COOLDOWN_SECONDS} s multiplicados por el
+     * {@code cooldownMul()} del mutador (TURBO lo acorta, igual que el
+     * disparo y la habilidad). El {@link World} lo consulta en
+     * {@link #tryDash}.
+     */
+    private final Cooldown dashCooldown;
+    /** Segundos de salto restantes (> 0 mientras el dash dura). */
+    private float dashSecondsLeft;
+    /** Distancia total del dash en curso (casillas; ya escalada por peso). */
+    private float dashDistance;
+    /** Dirección del dash en curso (la mirada al inicio; no gira a mitad). */
+    private Vec2 dashDirection = Vec2.ZERO;
 
     protected Hero(int id, String name, HeroClass heroClass, Vec2 position,
             SpecialAbility ability) {
@@ -119,6 +165,10 @@ public abstract class Hero extends Character {
                 new Cooldown((1f / heroClass.fireRate()) * rules.cooldownMul());
         this.abilityCooldown =
                 new Cooldown(heroClass.abilityCooldownSeconds() * rules.cooldownMul());
+        // M9 (doc 16 §M9): el dash también se acorta con el cooldownMul del
+        // mutador (TURBO acorta «cadencia y cooldowns»); con NONE son 4 s.
+        this.dashCooldown =
+                new Cooldown(GameConfig.DASH_COOLDOWN_SECONDS * rules.cooldownMul());
     }
 
     /** @return la clase del héroe (Tirador, Tanque o Saboteador). */
@@ -170,6 +220,10 @@ public abstract class Hero extends Character {
      */
     public void pickUp(Crystal crystal) {
         inventory.add(crystal);
+        // M8 (doc 16 §M8): el peso máximo cargado a la vez solo puede subir
+        // al recoger (depurar y morir bajan el peso), así que basta con
+        // actualizarlo aquí — «El Codicioso» gana el que más cargó.
+        maxWeightUnits = Math.max(maxWeightUnits, weightUnits());
     }
 
     /** @return cristales en el inventario. */
@@ -271,6 +325,57 @@ public abstract class Hero extends Character {
         this.damageDealt += amount;
     }
 
+    /** @return unidades de peso máximas cargadas a la vez (M8, «El Codicioso»). */
+    public int maxWeightUnits() {
+        return maxWeightUnits;
+    }
+
+    /** @return segundos con Camuflaje activo acumulados (M8, «El Fantasma»). */
+    public float camouflageSeconds() {
+        return camouflageSeconds;
+    }
+
+    /**
+     * Suma segundos de camuflaje (lo llama el {@link World} en
+     * {@code updateActiveBonuses} mientras el bonus activo es CAMOUFLAGE;
+     * F4 M8, doc 16 §M8).
+     *
+     * @param seconds delta del tick en segundos
+     */
+    public void addCamoSeconds(float seconds) {
+        this.camouflageSeconds += seconds;
+    }
+
+    /** @return guardias que pasaron a Persecución contra el héroe (M8, «El Cebo»). */
+    public int guardsAttractedCount() {
+        return guardsAttracted;
+    }
+
+    /**
+     * Suma un guardia atraído (lo llama {@code Guard.startChase} al pasar a
+     * Persecución contra este héroe; F4 M8, doc 16 §M8). También es el
+     * desempate de «El Fantasma» (ahí menos es mejor).
+     */
+    public void addGuardAttracted() {
+        this.guardsAttracted++;
+    }
+
+    /** @return daño con trampas acreditado al héroe como dueño (M8). */
+    public int trapDamageCount() {
+        return trapDamage;
+    }
+
+    /**
+     * Suma daño de trampa acreditado (lo llama el {@link World} en
+     * {@code explodeTrap} al dueño de la trampa cuando golpea a un rival;
+     * F4 M8, doc 16 §M8). Los barriles (M6) usarán el mismo contador.
+     *
+     * @param amount daño nominal del golpe que alcanzó
+     */
+    public void addTrapDamage(int amount) {
+        this.trapDamage += amount;
+    }
+
     /** @return true si el héroe murió y espera el respawn (fase 2, RF-17). */
     public boolean isDead() {
         return dead;
@@ -289,6 +394,10 @@ public abstract class Hero extends Character {
     public void beginDeath() {
         this.dead = true;
         this.respawnSecondsLeft = GameConfig.RESPAWN_SECONDS;
+        // M9: el dash en curso se cancela al morir — si no, el respawn
+        // heredaría el movimiento pendiente y el héroe saldría volando.
+        this.dashSecondsLeft = 0f;
+        this.dashDirection = Vec2.ZERO;
     }
 
     /**
@@ -468,6 +577,50 @@ public abstract class Hero extends Character {
         return ok;
     }
 
+    /**
+     * Salto corto (F4 M9, doc 16 §M9): arranca el dash en la dirección de
+     * movimiento actual (o la mirada si está quieto) si el cooldown venció.
+     * El cooldown se consume al ejecutar; el {@link World} valida antes el
+     * interruptor {@code dash} y la clase (el Tanque no lo tiene).
+     *
+     * <p>«Más corto cuanto más peso lleves»: la distancia es {@link
+     * GameConfig#DASH_DISTANCE_TILES} multiplicada por el factor de
+     * velocidad con peso ({@code 1 / (1 + coef * n)}); el coeficiente es el
+     * vigente ({@link #weightCoefficient()}, con Propulsor baja a 0,075 y
+     * con PLOMO sube). <b>Sin invulnerabilidad</b> (doc 16 §M9): el dash no
+     * toca el estado de invulnerabilidad.</p>
+     *
+     * @param world el mundo (reloj y emisión del evento)
+     * @return true si el dash se ejecutó
+     */
+    public boolean tryDash(World world) {
+        if (!isAlive() || !dashCooldown.isReady(world.now())) {
+            return false;
+        }
+        dashCooldown.start(world.now());
+        float factor = GameConfig.effectiveSpeed(1f, weightUnits(), weightCoefficient());
+        dashDistance = GameConfig.DASH_DISTANCE_TILES * factor;
+        dashSecondsLeft = GameConfig.DASH_DURATION_SECONDS;
+        Vec2 direction = moveIntent();
+        dashDirection = direction.length() > 0f ? direction.normalized() : facing();
+        world.emitEvent(new DashUsed(id()));
+        return true;
+    }
+
+    /** @return true si el salto corto está en curso (M9). */
+    public boolean isDashing() {
+        return dashSecondsLeft > 0f;
+    }
+
+    /**
+     * Segundos restantes del dash en curso (0 si no hay dash). Los usan los
+     * tests para verificar la duración exacta; es solo display (la posición
+     * la manda el snapshot).
+     */
+    public float dashSecondsLeft() {
+        return dashSecondsLeft;
+    }
+
     @Override
     public Rect bounds() {
         float s = GameConfig.HERO_SIZE;
@@ -489,6 +642,22 @@ public abstract class Hero extends Character {
     @Override
     public void update(float dt, World world) {
         if (!isAlive()) {
+            return;
+        }
+        // M9 (doc 16 §M9): el dash es un movimiento comprometido — la
+        // dirección se fijó al inicio (tryDash) y el héroe se desliza a la
+        // velocidad del salto hasta agotar los 0,15 s, con colisión por eje
+        // (resolveMovement). Durante el dash la intención del jugador no se
+        // aplica: el salto no gira a mitad. El último tick recorre solo la
+        // fracción restante (min(dt, restante)): así la distancia total es
+        // exactamente dashDistance aunque el tick no caiga en la frontera.
+        if (dashSecondsLeft > 0f) {
+            float stepTime = Math.min(dt, dashSecondsLeft);
+            float speed = dashDistance / GameConfig.DASH_DURATION_SECONDS;
+            dashSecondsLeft -= stepTime;
+            Vec2 step = dashDirection.times(speed * stepTime);
+            setPosition(world.resolveMovement(position(), step));
+            setVelocity(dashDirection.times(speed));
             return;
         }
         Vec2 direction = moveIntent();

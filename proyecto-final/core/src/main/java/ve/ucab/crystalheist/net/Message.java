@@ -14,7 +14,7 @@ public sealed interface Message
                 ShootIntent, AbilityIntent, Snapshot, GameEventMsg, MatchEnd,
                 Ping, Pong, Leave, ErrorMsg,
                 QuickPlay, CreateRoom, JoinRoom, ListRooms, Rematch, RoomList,
-                SetMatchOptions {
+                SetMatchOptions, DashIntent {
 
     /** @return el tipo de red de este mensaje (byte de framing). */
     MessageType type();

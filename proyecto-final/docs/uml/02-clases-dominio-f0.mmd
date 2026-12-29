@@ -1,4 +1,4 @@
-%% UML v14 (F4 fase 7, 29/12) — Clases del dominio (core) + mapas procedurales
+%% UML v15 (F4 fase 8, 29/12) — Clases del dominio (core) + mapas procedurales
 %% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
 %% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
 %% + cliente de red (menú Solo/Online-LAN/Alojar, ConnectionTarget, ConnectForm,
@@ -25,6 +25,11 @@
 %%   eventos LeaderMarked/LeaderCleared) y M5 cristal mayor (Crystal.kind
 %%   NORMAL=1/MAYOR=3, Hero.weightUnits, EnergyCore.burstCrystals suelta uno
 %%   grande; el SnapshotCrystal viaja con kind y carried son unidades de peso).
+%%   F4 fase 8 agrega M8 premios (Hero: contadores M8 —maxWeightUnits,
+%%   camouflageSeconds, guardsAttracted, trapDamage—; AwardsComputer/AwardTitle
+%%   puros en rules; evento DashUsed; World.dash valida flag+clase) y M9 esquiva
+%%   (Hero.tryDash/update: dash con distancia exacta y cooldown, sin
+%%   invulnerabilidad; beginDeath lo cancela).
 %%   Los mensajes de red/protocolo tienen diagrama propio:
 %%   13-clases-red-protocolo.mmd; los estados, 03 (partida), 09 (guardia) y
 %%   12 (héroe).
@@ -435,6 +440,14 @@ classDiagram
         -boolean camouflaged «F3 fase 4»
         -boolean boosterActive «F3 fase 4»
         -boolean supercharged «F3 fase 4»
+        -int maxWeightUnits «F4 F8 M8: peso máximo cargado a la vez (solo sube al recoger)»
+        -float camouflageSeconds «F4 F8 M8: segundos con Camuflaje activo («El Fantasma»)»
+        -int guardsAttracted «F4 F8 M8: detecciones de guardias («El Cebo» / desempate del Fantasma)»
+        -int trapDamage «F4 F8 M8: daño con trampas acreditado («El Artificiero», distinto del daño general)»
+        -Cooldown dashCooldown «F4 F8 M9: DASH_COOLDOWN_SECONDS × cooldownMul»
+        -float dashSecondsLeft «F4 F8 M9: > 0 mientras el salto dura»
+        -float dashDistance «F4 F8 M9: casillas totales (ya escalada por peso)»
+        -Vec2 dashDirection «F4 F8 M9: fija al inicio (no gira a mitad)»
         +heroClass() HeroClass
         +name() String
         +facing() Vec2
@@ -450,7 +463,7 @@ classDiagram
         +addKill()
         +isDead() boolean «F3 fase 2»
         +respawnSecondsLeft() float
-        +beginDeath() / finishDeath() «F3 fase 2: los orquesta World»
+        +beginDeath() / finishDeath() «F3 fase 2: los orquesta World; F4 F8: beginDeath cancela el dash en curso»
         +glowRadius() float «F3 fase 1: crece con los cristales; F4 5a: × glowMul; F4 F7: n = weightUnits»
         +detectRadius() float «F4 F7: n = weightUnits (el mayor se detecta como 3)»
         +isCamouflaged() / setCamouflaged(b) «F3 fase 4: RF-20»
@@ -464,6 +477,16 @@ classDiagram
         +abilityCooldown() Cooldown
         +tryBeginAttack(now) boolean
         +useAbility(world) boolean
+        +maxWeightUnits() int «F4 F8 M8: solo sube al recoger (pickUp hace max)»
+        +camouflageSeconds() float «F4 F8 M8: los acumula World.updateActiveBonuses»
+        +addCamoSeconds(dt) «F4 F8 M8»
+        +guardsAttractedCount() int «F4 F8 M8: acredita Guard.startChase»
+        +addGuardAttracted() «F4 F8 M8»
+        +trapDamageCount() int «F4 F8 M8: acredita World.explodeTrap al dueño»
+        +addTrapDamage(amount) «F4 F8 M8»
+        +tryDash(world) boolean «F4 F8 M9: vida+cooldown; consume el cooldown; distancia = DASH_DISTANCE_TILES × factor de peso; emite DashUsed»
+        +isDashing() boolean «F4 F8 M9»
+        +dashSecondsLeft() float «F4 F8 M9: display (la posición la manda el snapshot)»
         +tickTimers(dt)
         +bounds() Rect
         +update(dt, world)
@@ -669,6 +692,11 @@ classDiagram
         «F4 F7 M4: SIN payload — el cliente limpia flecha e ícono»
     }
 
+    class DashUsed {
+        «F4 F8 M9: el cliente suena el SFX y pinta el polvo; la posición del salto la manda el Snapshot»
+        -int heroId
+    }
+
     %% --- F3 fases 1-5: cristales, Núcleo, bonus, trampas, guardias y victoria ---
 
     class Crystal {
@@ -844,6 +872,25 @@ classDiagram
         +MapStyle style
     }
 
+    class AwardTitle {
+        <<enumeration: títulos de cierre M8 (doc 16 §M8) — F4 fase 8; el code() viaja por la red (moverlos sería cambio de protocolo)>>
+        CODICIOSO «code 0: más peso cargado a la vez»
+        FANTASMA «code 1: más camuflaje; a igual, menos guardias atraídos»
+        DEMOLEDOR «code 2: más bloques rotos»
+        ARTIFICIERO «code 3: más daño con trampas»
+        CEBO «code 4: más guardias atraídos»
+        SUPERVIVIENTE «code 5: menos muertes»
+        +code() int
+        +fromCode(int) AwardTitle «null si desconocido (defensivo)»
+    }
+
+    class AwardsComputer {
+        <<pura y determinista (doc 16 §M8) — F4 fase 8; sin libGDX ni estado>>
+        +Stats(heroId, maxWeightUnits, camouflageSeconds, guardsAttracted, blocksBroken, trapDamage, deaths) «record de entrada»
+        +Award(heroId, title) «record de salida»
+        +compute(List~Stats~)$ List~Award~ «un título por jugador (mayor margen); empate → id menor; margen ≤ 0 no premia; < 2 jugadores → vacía»
+    }
+
     class Guard {
         <<extiende Character (F3 fase 3): patrulla, persigue y golpea>>
         -GuardState state «Strategy/State: singletones sin datos»
@@ -956,6 +1003,7 @@ classDiagram
         +emitNoise(heroId, point, baseRadius, source) «F4 F6 M1: evento + BFS por camino → hearNoise»
         +alertGuardsToPoint(point) «F4 F6 M2: alarma global de la sobrecarga»
         +markedLeaderId() int «F4 F7 M4: id del líder marcado, -1 si nadie (flag leaderMark)»
+        +dash(heroId) boolean «F4 F8 M9: valida flag dash + clase (Tanque no) + delega en Hero.tryDash (regla 1: el servidor manda)»
         +activateAbility(heroId) boolean
         +drainEvents() List~GameEvent~
         +emitEvent(event)
@@ -2119,6 +2167,16 @@ classDiagram
     EnergyCore ..> World : rules().crystalSpawnSeconds() / maxLooseCrystals()
     ExtractionVictory ..> World : rules().matchSeconds()
     VisionSensor ..> World : rules().guardVisionRange()
+
+    %% Relaciones F4 fase 8 — M8 premios + M9 esquiva (doc 16 §M8/§M9):
+    %% los contadores M8 viven en Hero (los acumulan World y Guard);
+    %% AwardsComputer es puro y lo usa el servidor al cerrar (MatchSession,
+    %% diagrama 13 para el mensaje de red).
+    Guard ..> Hero : startChase acredita guardsAttracted (M8)
+    World ..> Hero : explodeTrap acredita trapDamage al dueño y updateActiveBonuses acumula camouflageSeconds (M8)
+    AwardsComputer ..> AwardTitle : compute devuelve un título por jugador
+    World ..> DashUsed : tryDash emite el evento (M9) y dash() valida flag+clase
+    Hero ..> DashUsed : tryDash lo emite con el reloj del mundo
 
     %% --- Capa servidor (F2: salas, game loop, sesiones de red) ---
 

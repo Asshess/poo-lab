@@ -586,4 +586,52 @@ class NetSessionTest {
         assertNull(session.errorMessage(), "clearError borra el error viejo");
         session.close();
     }
+
+    // F4 fase 8 (M8): el cliente captura AWARDS_COMPUTED en un campo aparte
+    // —la cola de eventos se drena en MATCH y este evento puede llegar justo
+    // antes del GAME_OVER— y lo descarga al empezar otra partida (sin
+    // títulos rancios en la pantalla de fin).
+
+    /** Caso que cumple: el premio llega antes del MatchEnd y sigue
+     *  disponible cuando la vista pinta GAME_OVER. */
+    @Test
+    void losPremiosSeCapturanAntesDelMatchEndYPersistenEnGameOver() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = sesionEnMatch(canal);
+        assertTrue(session.awards().isEmpty(), "sin premios al empezar la partida");
+        canal.enqueue(GameEventMsg.awardsComputed(List.of(new GameEventMsg.Award(1, 0))));
+        canal.enqueue(new MatchEnd(1, List.of(new MatchEnd.PlayerResult(1, 0, 10, 0, 0, 0))));
+        await(() -> session.state() == NetSession.State.GAME_OVER);
+        assertEquals(1, session.awards().size(),
+                "el premio capturado sigue disponible en la pantalla de fin");
+        assertEquals(1, session.awards().get(0).heroId());
+        assertEquals(0, session.awards().get(0).titleCode());
+        session.close();
+    }
+
+    /** Caso que la viola: sin captura aparte el evento se perdería al pasar
+     *  a GAME_OVER (la cola de eventos solo se drena en MATCH); y sin
+     *  descarga al reiniciar, la otra partida pintaría títulos rancios. */
+    @Test
+    void losPremiosSeDescartanAlEmpezarOtraPartida() {
+        FakeConnection canal = new FakeConnection();
+        NetSession session = sesionEnMatch(canal);
+        canal.enqueue(GameEventMsg.awardsComputed(List.of(new GameEventMsg.Award(1, 0))));
+        await(() -> !session.awards().isEmpty());
+        // Rematch: un MatchStart nuevo descarta los títulos de la partida
+        // anterior aunque el servidor traiga awards apagado. Se espera por
+        // la semilla nueva (la sesión ya estaba en MATCH: esperar por el
+        // estado pasaría antes de procesar el mensaje).
+        canal.enqueue(new MatchStart(54321L, MapStyle.LABERINTO, 4, 2,
+                new byte[] {0, 1, 2, 0, 0, 0, 1, 0},
+                new MatchStart.Cell(1, 0), List.of(), List.of(), 1,
+                Features.DEFAULT, Mutator.NONE));
+        await(() -> {
+            MatchStart ms = session.matchStart();
+            return ms != null && ms.seed() == 54321L;
+        });
+        assertTrue(session.awards().isEmpty(),
+                "la pantalla de fin de otra partida no pinta títulos rancios");
+        session.close();
+    }
 }

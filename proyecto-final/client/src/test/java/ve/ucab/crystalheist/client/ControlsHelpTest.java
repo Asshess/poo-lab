@@ -36,6 +36,9 @@ class ControlsHelpTest {
         assertTrue(all.contains("J"), "debe listar J (disparar)");
         assertTrue(all.contains("K"), "debe listar K (habilidad)");
         assertTrue(all.contains("ESC"), "debe listar ESC (pausa/menú)");
+        // M9 (doc 16 §M9): la esquiva es tecla fija documentada — la lista
+        // debe incluirla (la envía OnlineView con Shift).
+        assertTrue(all.contains("SHIFT"), "debe listar SHIFT (esquiva, M9)");
     }
 
     @Test
@@ -45,6 +48,8 @@ class ControlsHelpTest {
         assertTrue(one.contains("disparar"));
         assertTrue(one.contains("habilidad"));
         assertTrue(one.contains("menú") || one.contains("menu"));
+        // M9: la versión compacta también menciona la esquiva.
+        assertTrue(one.contains("esquiva"), "la compacta debe mencionar la esquiva");
     }
 
     @Test

@@ -2,6 +2,7 @@ package ve.ucab.crystalheist.net;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.ByteArrayInputStream;
@@ -313,6 +314,27 @@ class MessageCodecRoundTripTest {
         roundTrip(new SetMatchOptions(Features.DEFAULT, Mutator.NONE));
         roundTrip(new SetMatchOptions(Features.NONE, Mutator.TURBO));
         roundTrip(new SetMatchOptions(Features.fromMask(0b1_0101_0101), Mutator.PLOMO));
+    }
+
+    /**
+     * F4 fase 8 (V8): {@code DashIntent} — el mensaje nuevo del apéndice
+     * ordinal 25 — no lleva payload: el wire debe medir exactamente el
+     * prefijo (4) + el byte de tipo (1), y la ida y vuelta devuelve un
+     * {@code DashIntent} idéntico.
+     */
+    @Test
+    void dashIntentIdaYVueltaSinPayload() throws Exception {
+        Message decoded = roundTrip(new DashIntent());
+        assertInstanceOf(DashIntent.class, decoded);
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bos);
+        MessageCodec.write(new DashIntent(), out);
+        out.flush();
+        byte[] wire = bos.toByteArray();
+        assertEquals(5, wire.length,
+                "DashIntent viaja sin payload: prefijo (4) + tipo (1)");
+        assertEquals((byte) MessageType.DASH_INTENT.ordinal(), wire[4],
+                "el byte de tipo es el ordinal 25 del apéndice V8");
     }
 
     @Test

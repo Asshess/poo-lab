@@ -268,6 +268,27 @@ public final class GameConfig {
     public static final int LEADER_MARK_TOTAL = 6;
 
     /**
+     * Distancia del salto corto (M9, doc 16 §M9), en casillas y <b>sin
+     * peso</b>: la distancia real es esta base multiplicada por el factor
+     * de velocidad con peso ({@code 1 / (1 + coef * n)}, «más corto cuanto
+     * más peso lleves»). Con el flag {@code dash} apagado no se usa.
+     */
+    public static final float DASH_DISTANCE_TILES = 2.5f;
+    /**
+     * Duración del salto corto (M9, doc 16 §M9): la velocidad del dash es
+     * {@link #DASH_DISTANCE_TILES} / esta duración casillas por segundo.
+     */
+    public static final float DASH_DURATION_SECONDS = 0.15f;
+    /**
+     * Enfriamiento del salto corto (M9, doc 16 §M9). El mutador TURBO lo
+     * acorta con su {@code cooldownMul()} (acorta «cadencia y cooldowns»,
+     * igual que el disparo y la habilidad); con {@code Mutator#NONE} vale
+     * 4 s exactos. El playtest puede subirlo a 6 s si escapar de los
+     * guardias se vuelve trivial (doc 16 §M9).
+     */
+    public static final float DASH_COOLDOWN_SECONDS = 4f;
+
+    /**
      * Velocidad efectiva de un héroe con cristales en el inventario:
      * {@code base / (1 + coef * n)}. Con 10 cristales queda al 40 %.
      *
