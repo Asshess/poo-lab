@@ -15,6 +15,7 @@ import ve.ucab.crystalheist.ability.AbilityType;
 import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
 import ve.ucab.crystalheist.item.Bonus;
+import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.RuleBasedMapGenerator;
 import ve.ucab.crystalheist.map.WorldMap;
 import ve.ucab.crystalheist.model.Direction;
@@ -231,8 +232,13 @@ class MessageCodecRoundTripTest {
                         new Snapshot.SnapshotHero(2, (short) 50, (short) 50, (short) 77, true, HeroState.DEAD, HeroClass.SABOTEUR, 10, 7, 150, false, (short) 0, (short) 95)),
                 List.of(new Snapshot.SnapshotProjectile(1, (short) 320, (short) 191, Direction.EAST),
                         new Snapshot.SnapshotProjectile(2, (short) 100, (short) 100, Direction.SOUTH)),
+                // V7 (F4 M5): el tercer cristal viaja con kind=3 (mayor de
+                // la sobrecarga); los dos primeros usan el constructor de
+                // conveniencia (kind normal = 1).
                 List.of(new Snapshot.SnapshotCrystal(7, (short) 155, (short) 260, -1),
-                        new Snapshot.SnapshotCrystal(8, (short) 310, (short) 190, 0)),
+                        new Snapshot.SnapshotCrystal(8, (short) 310, (short) 190, 0),
+                        new Snapshot.SnapshotCrystal(9, (short) 50, (short) 50, 1,
+                                Crystal.KIND_MAYOR)),
                 // Fase 3: guardias (uno vivo en Persecución mirando al oeste,
                 // uno muerto con hp=0) y trampas activas. Valores distintivos
                 // en todos los campos para cazar cualquier desorden del codec.

@@ -10,6 +10,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import ve.ucab.crystalheist.hero.HeroClass;
 
@@ -152,6 +153,44 @@ class MessageCodecRejectTest {
         ProtocolException e = readExpectingFailure(wire);
         assertTrue(e.getMessage().contains("bonus"),
                 "el mensaje debe nombrar el bonus inválido: " + e.getMessage());
+    }
+
+    // Caso que viola (F4 fase 7, V7): código de cristal (kind) fuera de
+    // {1, 3} en el snapshot — mismo criterio de validación que el bonus.
+    // El kind viaja tras el portador de cada cristal.
+
+    @Test
+    void cristalKindFueraDeRangoEsProtocolException() {
+        Message snapshot = new Snapshot(1L,
+                List.of(), List.of(),
+                List.of(new Snapshot.SnapshotCrystal(7, (short) 100, (short) 200, -1)),
+                List.of(), List.of(), List.of());
+        byte[] wire = wire(snapshot);
+        // Patrón exacto del cristal en el alambre: id(4) + x(2) + y(2) +
+        // carrierId(4) + kind(4). Se corrompe el kind a 2 (solo valen
+        // 1 = normal y 3 = mayor).
+        byte[] patron = {0, 0, 0, 7, 0, 100, 0, (byte) 0xC8,
+                (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 0, 0, 0, 1};
+        int idx = indexOf(wire, patron);
+        assertTrue(idx >= 0, "el cristal debe estar en el alambre con su kind=1");
+        wire[idx + patron.length - 1] = 2; // kind inválido
+        ProtocolException e = readExpectingFailure(wire);
+        assertTrue(e.getMessage().contains("cristal"),
+                "el mensaje debe nombrar el cristal inválido: " + e.getMessage());
+    }
+
+    /** @return la primera posición de {@code aguja} en {@code bytes}, o -1. */
+    private static int indexOf(byte[] bytes, byte[] aguja) {
+        outer:
+        for (int i = 0; i + aguja.length <= bytes.length; i++) {
+            for (int j = 0; j < aguja.length; j++) {
+                if (bytes[i + j] != aguja[j]) {
+                    continue outer;
+                }
+            }
+            return i;
+        }
+        return -1;
     }
 
     // Caso que cumple: un frame válido decodifica sin excepción.

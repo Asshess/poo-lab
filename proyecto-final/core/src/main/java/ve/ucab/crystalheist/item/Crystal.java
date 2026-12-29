@@ -18,6 +18,19 @@ public final class Crystal {
     /** Valor de {@code carrierId} de un cristal suelto (también en el snapshot). */
     public static final int LOOSE = -1;
 
+    /**
+     * Kind de un cristal normal (F4 M5, doc 16 §M5): vale y pesa
+     * {@code 1} unidad. Es el kind por defecto; viaja en el snapshot.
+     */
+    public static final int KIND_NORMAL = 1;
+
+    /**
+     * Kind del cristal mayor de la sobrecarga (F4 M5, doc 16 §M5): vale y
+     * pesa {@code 3} unidades (brilla como tres). Viaja en el snapshot para
+     * que el cliente lo pinte grande.
+     */
+    public static final int KIND_MAYOR = 3;
+
     private final int id;
     private Vec2 position;
     private int carrierId = LOOSE;
@@ -28,6 +41,13 @@ public final class Crystal {
      * así la ráfaga nunca tapa al generador normal del Núcleo.
      */
     private boolean surge;
+    /**
+     * Kind del cristal (F4 M5, doc 16 §M5): {@link #KIND_NORMAL} (1) o
+     * {@link #KIND_MAYOR} (3). Las unidades de peso del héroe suman este
+     * valor (con el flag {@code bigCrystal} apagado todos son normales y
+     * las fórmulas de {@code 01} §4.3 quedan idénticas al PDF).
+     */
+    private int kind = KIND_NORMAL;
 
     /**
      * @param id identificador único dentro de la partida
@@ -98,5 +118,29 @@ public final class Crystal {
     /** @return {@code true} si nació de la ráfaga de una sobrecarga (F4 M2). */
     public boolean isSurge() {
         return surge;
+    }
+
+    /**
+     * Marca el cristal como mayor (F4 M5, doc 16 §M5): vale y pesa 3
+     * unidades. Lo llama el {@link ve.ucab.crystalheist.EnergyCore} al
+     * disparar la sobrecarga con el flag {@code bigCrystal} prendido; los
+     * cristales normales nacen con {@link #KIND_NORMAL}.
+     */
+    public void markMayor() {
+        this.kind = KIND_MAYOR;
+    }
+
+    /** @return {@code true} si es el cristal mayor de la sobrecarga (F4 M5). */
+    public boolean isMayor() {
+        return kind == KIND_MAYOR;
+    }
+
+    /**
+     * @return el kind del cristal: {@link #KIND_NORMAL} (1) o
+     *         {@link #KIND_MAYOR} (3). Coincide con su valor en unidades de
+     *         peso (las fórmulas de {@code 01} §4.3 lo suman tal cual).
+     */
+    public int kind() {
+        return kind;
     }
 }

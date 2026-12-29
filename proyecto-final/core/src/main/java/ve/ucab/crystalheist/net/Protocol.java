@@ -30,9 +30,14 @@ public final class Protocol {
      * devMode} en {@code HelloAccepted}, las opciones (mutador e
      * interruptores) en {@code RoomUpdate} y {@code MatchStart}, el tipo de
      * bonus en {@code BONUS_PICKED}/{@code BONUS_SPAWNED} y las stats
-     * ampliadas (muertes, bloques rotos, daño) del {@code MatchEnd}.
+     * ampliadas (muertes, bloques rotos, daño) del {@code MatchEnd}; 7 en la
+     * fase 7 de F4 (M5, doc {@code 16} §M5): el {@code SnapshotCrystal}
+     * viaja con {@code kind} (1 = normal, 3 = mayor de la sobrecarga) y el
+     * {@code carried} del {@code SnapshotHero} pasa a ser <b>unidades de
+     * peso</b> (el cristal mayor cuenta 3, así el halo «brilla como tres»
+     * sin lógica en el cliente).
      */
-    public static final int VERSION = 6;
+    public static final int VERSION = 7;
 
     /** Límite de tamaño por mensaje (64 KB, doc 04 §4). */
     public static final int MAX_MESSAGE_BYTES = 64 * 1024;

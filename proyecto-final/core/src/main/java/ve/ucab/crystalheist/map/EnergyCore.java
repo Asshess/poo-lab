@@ -3,6 +3,7 @@ package ve.ucab.crystalheist.map;
 import ve.ucab.crystalheist.World;
 import ve.ucab.crystalheist.event.SurgeFired;
 import ve.ucab.crystalheist.event.SurgeWarning;
+import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.model.Vec2;
 import ve.ucab.crystalheist.rules.GameConfig;
 
@@ -131,11 +132,17 @@ public final class EnergyCore {
      * ({@link ve.ucab.crystalheist.item.Crystal#isSurge()}). Orden fijo
      * N→E→S→O (determinismo, regla de oro 4).
      *
+     * <p><b>M5 (F4, doc 16 §M5)</b>: con el flag {@code bigCrystal} prendido
+     * el <b>primer</b> cristal de la ráfaga es el mayor (vale y pesa 3,
+     * {@link Crystal#markMayor()}); el orden N→E→S→O lo hace determinista.
+     * Con el flag apagado la ráfaga es idéntica a la del PDF.</p>
+     *
      * @param world el mundo (registra los cristales y aporta el Random)
      */
     private void burstCrystals(World world) {
         int[][] offsets = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
         int placed = 0;
+        boolean mayorPendiente = world.features().bigCrystal();
         for (int[] offset : offsets) {
             if (placed >= GameConfig.SURGE_BURST_CRYSTALS) {
                 break;
@@ -143,14 +150,22 @@ public final class EnergyCore {
             int col = coreCol + offset[0];
             int row = coreRow + offset[1];
             if (world.isWalkable(col, row)) {
-                world.spawnSurgeCrystal(new Vec2(col + 0.5f, row + 0.5f));
+                Crystal crystal = world.spawnSurgeCrystal(new Vec2(col + 0.5f, row + 0.5f));
+                if (mayorPendiente) {
+                    crystal.markMayor();
+                    mayorPendiente = false;
+                }
                 placed++;
             }
         }
         // Si faltan casillas transitables, el resto sale en el centro del
         // Núcleo con dispersión (como el spawner normal: nunca en un muro).
         while (placed < GameConfig.SURGE_BURST_CRYSTALS) {
-            world.spawnSurgeCrystal(scatterPosition(world));
+            Crystal crystal = world.spawnSurgeCrystal(scatterPosition(world));
+            if (mayorPendiente) {
+                crystal.markMayor();
+                mayorPendiente = false;
+            }
             placed++;
         }
     }

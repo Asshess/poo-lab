@@ -258,6 +258,14 @@ public final class GameConfig {
     /** Cristales de la ráfaga de una sobrecarga (doc 16 §M2: no cuentan
      *  para el tope de cristales sueltos — {@code Crystal.isSurge()}). */
     public static final int SURGE_BURST_CRYSTALS = 4;
+    /**
+     * Total mínimo (depositados + unidades de peso cargadas) para que un
+     * héroe sea marcado como líder (F4 M4, doc 16 §M4): los demás ven una
+     * flecha pulsante hacia él y él el ícono «Marcado». El playtest puede
+     * subirlo a 8 si la partida se vuelve una persecución injusta (doc 16
+     * §M4); con el flag {@code leaderMark} apagado no se usa.
+     */
+    public static final int LEADER_MARK_TOTAL = 6;
 
     /**
      * Velocidad efectiva de un héroe con cristales en el inventario:

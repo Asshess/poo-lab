@@ -23,6 +23,8 @@ import ve.ucab.crystalheist.event.GameEvent;
 import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
+import ve.ucab.crystalheist.event.LeaderCleared;
+import ve.ucab.crystalheist.event.LeaderMarked;
 import ve.ucab.crystalheist.event.NoiseEmitted;
 import ve.ucab.crystalheist.event.TrapExploded;
 import ve.ucab.crystalheist.event.TrapPlaced;
@@ -150,6 +152,15 @@ public final class World {
      * guardias ni escalado.
      */
     private boolean guardsEnabled;
+    /**
+     * Id del héroe marcado como líder (F4 M4, doc 16 §M4), o {@code -1} si
+     * nadie lo está. Lo actualiza {@link #updateLeaderMark()} cada tick con
+     * el flag {@code leaderMark} prendido: mayor total (depositados +
+     * unidades de peso cargadas) por encima de
+     * {@link GameConfig#LEADER_MARK_TOTAL}; los empates dejan firme al
+     * vigente (determinismo, regla de oro 4).
+     */
+    private int markedLeaderId = -1;
 
     /**
      * Crea el mundo con las reglas por defecto ({@link Mutator#NONE}: balance
@@ -361,6 +372,10 @@ public final class World {
         updateBonuses();
         updateActiveBonuses(dt);
         updateDeposits();
+        // M4 (F4, doc 16 §M4): la marca de líder se recalcula con los totales
+        // del tick ya resueltos (recogidas y depósitos incluidos). Solo emite
+        // eventos; no cambia la simulación.
+        updateLeaderMark();
         if (energyCore != null) {
             energyCore.tick(dt, this);
         }
@@ -493,8 +508,91 @@ public final class World {
     private void deposit(Hero hero) {
         List<Crystal> deposited = hero.drainInventory();
         crystals.removeAll(deposited);
-        hero.addDeposited(deposited.size());
-        emitEvent(new CrystalDeposited(hero.id(), deposited.size()));
+        // M5 (F4, doc 16 §M5): el depósito suma UNIDADES DE PESO, no
+        // cristales — el cristal mayor vale 3. Con bigCrystal apagado todos
+        // son normales y la cuenta es idéntica a la del PDF (CRYSTALS_TO_WIN
+        // sigue contando 10 cristales normales).
+        int units = 0;
+        for (Crystal crystal : deposited) {
+            units += crystal.kind();
+        }
+        hero.addDeposited(units);
+        emitEvent(new CrystalDeposited(hero.id(), units));
+    }
+
+    // ------------------------------------------------------------------
+    // Marca de líder (F4 M4, doc 16 §M4)
+    // ------------------------------------------------------------------
+
+    /**
+     * Recalcula la marca de líder: el héroe con el mayor <b>total</b>
+     * (depositados + unidades de peso cargadas, {@link #totalOf}) si ese
+     * total es ≥ {@value GameConfig#LEADER_MARK_TOTAL}. Los demás ven una
+     * flecha pulsante hacia él y él el ícono «Marcado» (display del cliente;
+     * aquí solo se decide y se emite el evento — regla de oro 1).
+     *
+     * <p>Reglas (doc 16 §M4): se <b>mantiene</b> mientras nadie la supere de
+     * forma estricta (los empates dejan firme al vigente: determinismo,
+     * regla de oro 4) y su total siga en el umbral; se <b>cancela</b>
+     * ({@link LeaderCleared}) cuando baja del umbral —derramó cristales al
+     * morir— o se queda sin nadie que la cumpla. Si la marca pasa a otro en
+     * el mismo tick se emite {@code LeaderCleared} seguido del
+     * {@link LeaderMarked} del nuevo (el cliente sobrescribe el id). Si el
+     * líder se va de la partida (dormido retirado) se recalcula con los que
+     * quedan. Gateado por {@code features.leaderMark()}: con el flag apagado
+     * no hay marca ni eventos (PDF exacto).</p>
+     */
+    private void updateLeaderMark() {
+        if (!features.leaderMark()) {
+            return;
+        }
+        Hero current = markedLeaderId < 0 ? null : findHero(markedLeaderId);
+        if (current != null && totalOf(current) < GameConfig.LEADER_MARK_TOTAL) {
+            current = null; // bajó del umbral: la marca se cancela
+        }
+        // Candidato: el vigente (si sigue cumpliendo) o el de mayor total.
+        // Comparación estricta: un retador necesita superarlo de verdad.
+        Hero best = current;
+        int bestTotal = current == null ? -1 : totalOf(current);
+        for (Hero hero : heroes) {
+            int total = totalOf(hero);
+            if (total > bestTotal) {
+                best = hero;
+                bestTotal = total;
+            }
+        }
+        if (best == null || bestTotal < GameConfig.LEADER_MARK_TOTAL) {
+            if (markedLeaderId >= 0) {
+                emitEvent(new LeaderCleared());
+            }
+            markedLeaderId = -1;
+            return;
+        }
+        if (best.id() != markedLeaderId) {
+            boolean cambio = markedLeaderId >= 0;
+            markedLeaderId = best.id();
+            if (cambio) {
+                emitEvent(new LeaderCleared());
+            }
+            emitEvent(new LeaderMarked(best.id()));
+        }
+    }
+
+    /**
+     * Total de un héroe para la marca de líder (doc 16 §M4): cristales
+     * depositados + unidades de peso todavía cargadas.
+     */
+    private static int totalOf(Hero hero) {
+        return hero.depositedCount() + hero.weightUnits();
+    }
+
+    /**
+     * @return id del héroe marcado como líder (F4 M4), o {@code -1} si
+     *         nadie lo está (flag apagado, nadie en el umbral o partida sin
+     *         héroes que cumplir)
+     */
+    public int markedLeaderId() {
+        return markedLeaderId;
     }
 
     // ------------------------------------------------------------------

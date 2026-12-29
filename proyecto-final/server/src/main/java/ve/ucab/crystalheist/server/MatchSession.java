@@ -23,6 +23,8 @@ import ve.ucab.crystalheist.event.GuardLostTarget;
 import ve.ucab.crystalheist.event.HeroDamaged;
 import ve.ucab.crystalheist.event.HeroDied;
 import ve.ucab.crystalheist.event.HeroRespawned;
+import ve.ucab.crystalheist.event.LeaderCleared;
+import ve.ucab.crystalheist.event.LeaderMarked;
 import ve.ucab.crystalheist.event.NoiseEmitted;
 import ve.ucab.crystalheist.event.SuddenDeathStarted;
 import ve.ucab.crystalheist.event.SurgeFired;
@@ -289,7 +291,11 @@ public final class MatchSession {
                     hero.isAlive(),
                     heroState(hero),
                     hero.heroClass(),
-                    hero.crystalCount(),
+                    // V7 (F4 M5): carried son UNIDADES DE PESO (el cristal
+                    // mayor cuenta 3), no el número de cristales — así el
+                    // halo del cliente «brilla como tres» sin lógica extra.
+                    // Con bigCrystal apagado coincide con crystalCount().
+                    hero.weightUnits(),
                     hero.depositedCount(),
                     respawnTicks(hero),
                     hero.isCamouflaged(),
@@ -309,10 +315,13 @@ public final class MatchSession {
         List<Snapshot.SnapshotCrystal> crystals = new ArrayList<>(world.crystals().size());
         for (Crystal crystal : world.crystals()) {
             Vec2 pos = crystal.position();
+            // V7 (F4 M5): el cristal mayor de la sobrecarga viaja con su kind
+            // (3) para que el cliente lo pinte grande.
             crystals.add(new Snapshot.SnapshotCrystal(crystal.id(),
                     (short) Math.round(pos.x() * 10),
                     (short) Math.round(pos.y() * 10),
-                    crystal.carrierId()));
+                    crystal.carrierId(),
+                    crystal.kind()));
         }
         // Fase 3: guardias (los muertos viajan con hp=0 hasta reaparecer,
         // 05 §5) y trampas activas del Saboteador.
@@ -484,6 +493,14 @@ public final class MatchSession {
         }
         if (event instanceof SurgeFired) {
             return GameEventMsg.surgeFired();
+        }
+        // F4 M4 (doc 16 §M4): marca de líder (el cliente dibuja la flecha
+        // pulsante y el ícono «Marcado»; la decisión es del servidor).
+        if (event instanceof LeaderMarked marked) {
+            return GameEventMsg.leaderMarked(marked.heroId());
+        }
+        if (event instanceof LeaderCleared) {
+            return GameEventMsg.leaderCleared();
         }
         throw new IllegalArgumentException("evento sin mensaje de protocolo: " + event);
     }

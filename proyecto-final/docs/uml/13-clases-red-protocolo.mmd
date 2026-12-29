@@ -1,15 +1,17 @@
-%% UML v13 (F4 fase 5, 28/12) — Clases de red/protocolo (doc 02 §7,
+%% UML v14 (F4 fase 7, 29/12) — Clases de red/protocolo (doc 02 §7,
 %% responsabilidad F2; el diagrama de dominio 02 no incluye los mensajes).
 %% Protocolo binario con prefijo de longitud: [int longitud][byte tipo]
 %% [payload] sobre DataInputStream/DataOutputStream (prohibido
 %% ObjectOutputStream), máx. Protocol.MAX_MESSAGE_BYTES = 64 KB por mensaje.
-%% VERSION = 6 (F4 fase 5: contrato V6 — SetMatchOptions, devMode en
-%% HelloAccepted, mutator/features en RoomUpdate y MatchStart, GameEventMsg
-%% de 12 componentes con awards, PlayerResult con stats S10 y 8 EventKind
-%% nuevos para M1-M9). MessageType tiene 25 valores: los 18 ordinales de F2
-%% intactos + 6 apéndiceados en F3 (QUICK_PLAY..ROOM_LIST) + 1 en F4
-%% (SET_MATCH_OPTIONS); EventKind tiene 28 valores (20 + 8 de M1-M9), todos
-%% apéndiceados al final — compatibilidad de codec.
+%% VERSION = 7 (F4 fase 7, M5: SnapshotCrystal viaja con kind —1 normal,
+%% 3 mayor— y carried del SnapshotHero pasa a unidades de peso; el V6 —F4
+%% fase 5— trajo contrato V6: SetMatchOptions, devMode en HelloAccepted,
+%% mutator/features en RoomUpdate y MatchStart, GameEventMsg de 12 componentes
+%% con awards, PlayerResult con stats S10 y 8 EventKind nuevos para M1-M9).
+%% MessageType tiene 25 valores: los 18 ordinales de F2 intactos + 6
+%% apéndiceados en F3 (QUICK_PLAY..ROOM_LIST) + 1 en F4 (SET_MATCH_OPTIONS);
+%% EventKind tiene 28 valores (20 + 8 de M1-M9), todos apéndiceados al final —
+%% compatibilidad de codec.
 %% Cada mensaje es un record inmutable que implementa Message; los mensajes
 %% sin payload son singletones (INSTANCE). Test de ida y vuelta por mensaje
 %% en MessageCodecRoundTripTest; rechazos en MessageCodecRejectTest.
@@ -18,7 +20,7 @@ classDiagram
 
     class Protocol {
         <<constants>>
-        +int VERSION$ = 6
+        +int VERSION$ = 7 «F4 fase 7 (M5): SnapshotCrystal += kind, carried en unidades de peso»
         +int MAX_MESSAGE_BYTES$ = 65536
     }
 
@@ -205,7 +207,7 @@ classDiagram
         +long tick
         +List~SnapshotHero~ heroes
         +List~SnapshotProjectile~ projectiles
-        +List~SnapshotCrystal~ crystals «F3 fase 1»
+        +List~SnapshotCrystal~ crystals «F3 fase 1; V7 (F4 M5): cada cristal viaja con kind (1 normal, 3 mayor)»
         +List~SnapshotGuard~ guards «F3 fase 3»
         +List~SnapshotTrap~ traps «F3 fase 3»
         +List~SnapshotBonus~ bonuses «F3 fase 4»
@@ -218,12 +220,20 @@ classDiagram
         +Direction facing
         +int hp
         +HeroState state
-        +int carried «cristales llevados»
+        +int carried «unidades de peso desde V7 (F4 M5: mayor = 3); con bigCrystal apagado = nº de cristales»
         +int deposited
         +int respawnTicks
         +boolean camouflaged «F3 fase 4»
         +int boosterTicks «F3 fase 4»
         +int superchargeTicks «F3 fase 4»
+    }
+    class SnapshotCrystal {
+        <<record anidado — F3 fase 1; V7 añade kind>>
+        +int id
+        +float xTenths «décimas de casilla»
+        +float yTenths
+        +int carrierId «-1 = suelto»
+        +int kind «F4 F7 M5: 1 = normal, 3 = mayor de la sobrecarga; el codec lo valida al decodificar»
     }
     class GameEventMsg {
         <<record S→C — eventos de juego>>
@@ -346,6 +356,7 @@ classDiagram
     CreateRoom --> RoomVisibility
     RoomInfo --> RoomState
     Snapshot o-- SnapshotHero
+    Snapshot o-- SnapshotCrystal
     Snapshot ..> EventKind : (los eventos viajan aparte)
     GameEventMsg --> EventKind
     GameEventMsg o-- Award
@@ -355,5 +366,5 @@ classDiagram
     SetMatchOptions --> MessageType : SET_MATCH_OPTIONS
 
     note for MessageType "Los apéndices van al final: los ordinales de F2 no se mueven (compatibilidad de codec). Lo mismo aplica a EventKind y a los GameEvent del dominio. En V6 (F4 fase 5) se apéndicea SET_MATCH_OPTIONS (ordinal 24)."
-    note for Snapshot "SnapshotHero viaja en décimas de casilla (xTenths) para ahorrar bytes; el cliente interpola (SnapshotBuffer, retardo 100 ms)."
+    note for Snapshot "SnapshotHero viaja en décimas de casilla (xTenths) para ahorrar bytes; el cliente interpola (SnapshotBuffer, retardo 100 ms). V7 (F4 M5): SnapshotCrystal += kind y carried son unidades de peso (el mayor cuenta 3)."
     note for GameEventMsg "V6: los campos que no usa un tipo van a 0 / null / -1 (bonusType -1 = no aplica). Features y Mutator viajan como máscara de 9 bits (Features.mask/fromMask) y ordinal; los bits altos se ignoran al leer."

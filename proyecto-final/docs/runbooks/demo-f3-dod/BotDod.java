@@ -20,18 +20,23 @@ import ve.ucab.crystalheist.net.ReadyToggle;
 import ve.ucab.crystalheist.net.Rematch;
 import ve.ucab.crystalheist.net.RoomJoined;
 import ve.ucab.crystalheist.net.RoomVisibility;
+import ve.ucab.crystalheist.net.SetMatchOptions;
 import ve.ucab.crystalheist.net.ShootIntent;
 import ve.ucab.crystalheist.net.Snapshot;
 import ve.ucab.crystalheist.net.Snapshot.SnapshotCrystal;
 import ve.ucab.crystalheist.net.Snapshot.SnapshotGuard;
 import ve.ucab.crystalheist.net.Snapshot.SnapshotHero;
+import ve.ucab.crystalheist.rules.Features;
+import ve.ucab.crystalheist.rules.Mutator;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.net.Socket;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -120,6 +125,13 @@ public final class BotDod {
     private int sequence;
     private int lastDeposited = -1;
     private long lastShotAt;
+    /**
+     * Ids de cristales mayores ya reportados (F4 M5, runbook fase 7): la
+     * marca {@code MAYOR id=… t=…} sale una sola vez por cristal. Solo lo
+     * usa el bot con {@code -Dbot.big} (el anfitrión enciende bigCrystal en
+     * {@code SetMatchOptions} antes de listarse).
+     */
+    private final Set<Integer> mayoresReportados = new HashSet<>();
 
     private BotDod(String name, String roomAction, boolean rematchMode,
             DataOutputStream out, DataInputStream in) {
@@ -554,6 +566,17 @@ public final class BotDod {
             mySlot = joined.slot();
             roomCode = joined.code();
             print("SALA code=" + roomCode + " slot=" + mySlot);
+            // F4 M5 (runbook fase 7): con -Dbot.big y siendo el anfitrión
+            // (acción create), se enciende bigCrystal vía SetMatchOptions
+            // ANTES de listarse — el servidor procesa la cola en orden, así
+            // la opción llega antes del arranque (Room.allReady). El resto
+            // de interruptores queda como Features.DEFAULT.
+            if (Boolean.getBoolean("bot.big") && roomAction.equals("create")) {
+                send(new SetMatchOptions(
+                        new Features(true, true, true, true, true, false, false, true, false),
+                        Mutator.NONE));
+                print("OPCIONES big=true");
+            }
             // Ya con sala: elegir clase y listarse (la partida arranca
             // cuando las 3 plazas están llenas y listas, Room.allReady).
             send(new ChooseClass(HeroClass.SHOOTER));
@@ -615,6 +638,15 @@ public final class BotDod {
     }
 
     private void rastrearDepositos(Snapshot snapshot) {
+        // F4 M5 (runbook fase 7): cada cristal mayor (kind=3, vale 3) que
+        // aparece en el snapshot se reporta una sola vez — evidencia en vivo
+        // de que la sobrecarga soltó el cristal grande.
+        for (SnapshotCrystal c : snapshot.crystals()) {
+            if (c.kind() == Crystal.KIND_MAYOR && mayoresReportados.add(c.id())) {
+                print("MAYOR id=" + c.id() + " carrier=" + c.carrierId()
+                        + " t=" + (System.currentTimeMillis() - INICIO_MS) / 1000);
+            }
+        }
         SnapshotHero me = heroById(snapshot.heroes(), myId);
         if (me == null) {
             return;

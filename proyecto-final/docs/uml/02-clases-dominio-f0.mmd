@@ -1,4 +1,4 @@
-%% UML v13 (F4 fase 6, 28/12) — Clases del dominio (core) + mapas procedurales
+%% UML v14 (F4 fase 7, 29/12) — Clases del dominio (core) + mapas procedurales
 %% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
 %% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
 %% + cliente de red (menú Solo/Online-LAN/Alojar, ConnectionTarget, ConnectForm,
@@ -21,6 +21,10 @@
 %%   F4 fase 6 agrega M1 ruido (World.emitNoise + Guard.hearNoise/alertTo,
 %%   eventos NoiseEmitted/SurgeWarning/SurgeFired) y M2 sobrecarga
 %%   (EnergyCore.tickSurge, Crystal.isSurge, World.spawnSurgeCrystal).
+%%   F4 fase 7 agrega M4 líder marcado (World.updateLeaderMark + markedLeaderId,
+%%   eventos LeaderMarked/LeaderCleared) y M5 cristal mayor (Crystal.kind
+%%   NORMAL=1/MAYOR=3, Hero.weightUnits, EnergyCore.burstCrystals suelta uno
+%%   grande; el SnapshotCrystal viaja con kind y carried son unidades de peso).
 %%   Los mensajes de red/protocolo tienen diagrama propio:
 %%   13-clases-red-protocolo.mmd; los estados, 03 (partida), 09 (guardia) y
 %%   12 (héroe).
@@ -438,16 +442,17 @@ classDiagram
         +setMoveIntent(d)
         +pickUp(crystal) «F3 fase 1: RF-13»
         +crystalCount() int
+        +weightUnits() int «F4 F7 M5: suma de kinds (mayor = 3); con flag apagado = crystalCount»
         +drainInventory() List~Crystal~ «F3 fase 2: muerte y depósito»
         +depositedCount() int
-        +addDeposited(delta) «F3 fase 2/5: el robo resta 1»
+        +addDeposited(delta) «F3 fase 2/5: el robo resta 1; F4 F7: el depósito suma unidades»
         +killCount() int «F3 fase 5: stats del MatchEnd»
         +addKill()
         +isDead() boolean «F3 fase 2»
         +respawnSecondsLeft() float
         +beginDeath() / finishDeath() «F3 fase 2: los orquesta World»
-        +glowRadius() float «F3 fase 1: crece con los cristales; F4 5a: × glowMul»
-        +detectRadius() float
+        +glowRadius() float «F3 fase 1: crece con los cristales; F4 5a: × glowMul; F4 F7: n = weightUnits»
+        +detectRadius() float «F4 F7: n = weightUnits (el mayor se detecta como 3)»
         +isCamouflaged() / setCamouflaged(b) «F3 fase 4: RF-20»
         +isBoosterActive() / setBoosterActive(b) «F3 fase 4»
         +isSupercharged() / setSupercharged(b) «F3 fase 4»
@@ -592,7 +597,7 @@ classDiagram
 
     class CrystalDeposited {
         -int heroId «F3 fase 2»
-        -int count «en lote»
+        -int count «en lote; F4 F7 M5: en UNIDADES de peso (mayor = 3)»
     }
 
     class GuardAlerted {
@@ -655,15 +660,27 @@ classDiagram
         «F4 F6 M2: SIN payload — los cristales viajan en el Snapshot»
     }
 
+    class LeaderMarked {
+        «F4 F7 M4: el cliente pinta flecha pulsante de borde y el ícono Marcado»
+        -int heroId «líder con total ≥ LEADER_MARK_TOTAL (6)»
+    }
+
+    class LeaderCleared {
+        «F4 F7 M4: SIN payload — el cliente limpia flecha e ícono»
+    }
+
     %% --- F3 fases 1-5: cristales, Núcleo, bonus, trampas, guardias y victoria ---
 
     class Crystal {
         <<mutable: id, posición y portador — no es GameObject>>
         +int LOOSE$ = -1 «centinela: sin portador»
+        +int KIND_NORMAL$ = 1 «F4 F7 M5: vale y pesa 1»
+        +int KIND_MAYOR$ = 3 «F4 F7 M5: vale y pesa 3 (brilla como tres)»
         -int id
         -Vec2 position
         -int carrierId
         -boolean surge «F4 F6 M2: nació de la ráfaga; no cuenta para el tope»
+        -int kind «F4 F7 M5: NORMAL (1) o MAYOR (3); viaja en el SnapshotCrystal»
         +Crystal(id, position)
         +id() int
         +position() Vec2
@@ -674,6 +691,9 @@ classDiagram
         +setPosition(p)
         +markSurge() «F4 F6 M2: lo llama World.spawnSurgeCrystal»
         +isSurge() boolean
+        +markMayor() «F4 F7 M5: lo llama EnergyCore.burstCrystals (1º de la ráfaga)»
+        +isMayor() boolean
+        +kind() int
     }
 
     class Inventory~T~ {
@@ -742,7 +762,7 @@ classDiagram
         -boolean surgeWarningIssued «F4 F6 M2: una vez por sobrecarga»
         +EnergyCore(center)
         +center() Vec2
-        +tick(dt, world) «CrystalSpawned cada world.rules().crystalSpawnSeconds() con ready latch y dispersión determinista (F4 5a: el periodo y el tope los da MatchRules); F4 F6 M2: tickSurge — aviso 5 s antes, ráfaga de 4 al vencer, guardias al centro (flag surge)»
+        +tick(dt, world) «CrystalSpawned cada world.rules().crystalSpawnSeconds() con ready latch y dispersión determinista (F4 5a: el periodo y el tope los da MatchRules); F4 F6 M2: tickSurge — aviso 5 s antes, ráfaga de 4 al vencer, guardias al centro (flag surge); F4 F7 M5: el 1º cristal de la ráfaga es MAYOR (flag bigCrystal)»
     }
 
     class Trap {
@@ -935,6 +955,7 @@ classDiagram
         +looseCrystalCountExcludingSurge() int «F4 F6 M2: los que ocupan plaza del tope»
         +emitNoise(heroId, point, baseRadius, source) «F4 F6 M1: evento + BFS por camino → hearNoise»
         +alertGuardsToPoint(point) «F4 F6 M2: alarma global de la sobrecarga»
+        +markedLeaderId() int «F4 F7 M4: id del líder marcado, -1 si nadie (flag leaderMark)»
         +activateAbility(heroId) boolean
         +drainEvents() List~GameEvent~
         +emitEvent(event)

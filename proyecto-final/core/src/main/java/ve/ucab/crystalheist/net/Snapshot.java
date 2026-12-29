@@ -79,9 +79,15 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
      * @param alive si tiene vida
      * @param state activo / dormido (desconectado) / muerto
      * @param heroClass clase del héroe
-     * @param carried cristales en el inventario (F3 fase 1: peso y brillo)
+     * @param carried <b>unidades de peso</b> en el inventario (F3 fase 1:
+     *                  peso y brillo; desde V7, F4 M5: suma de kinds — el
+     *                  cristal mayor cuenta 3—, así el halo del cliente
+     *                  «brilla como tres» sin lógica extra. Con el flag
+     *                  {@code bigCrystal} apagado coincide con el número de
+     *                  cristales)
      * @param deposited cristales llevados a su Zona de Escape (F3 fase 2:
-     *                  puntaje, RF-11)
+     *                  puntaje, RF-11; desde V7 suma unidades de peso — el
+     *                  cristal mayor deposita 3—)
      * @param respawnTicks ticks de respawn restantes si el héroe está
      *                     {@link HeroState#DEAD} (F3 fase 2, RF-17); 0 en
      *                     cualquier otro estado
@@ -139,15 +145,35 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
     }
 
     /**
-     * Un cristal dentro del snapshot (F3 fase 1).
+     * Un cristal dentro del snapshot (F3 fase 1; F4 M5 añade {@code kind}).
      *
      * @param id id del cristal
      * @param xTenths posición X en décimas de casilla (la del portador si lo
      *                lleva: el servidor los hace seguir)
      * @param yTenths posición Y en décimas de casilla
      * @param carrierId id del héroe que lo lleva, o -1 si está suelto
+     * @param kind kind del cristal (F4 M5, doc 16 §M5): 1 = normal,
+     *             3 = mayor de la sobrecarga (vale y pesa 3). El cliente lo
+     *             pinta más grande; lo valida el codec al decodificar
      */
-    public record SnapshotCrystal(int id, short xTenths, short yTenths, int carrierId) {
+    public record SnapshotCrystal(int id, short xTenths, short yTenths, int carrierId,
+                                  int kind) {
+
+        public SnapshotCrystal {
+            if (kind != ve.ucab.crystalheist.item.Crystal.KIND_NORMAL
+                    && kind != ve.ucab.crystalheist.item.Crystal.KIND_MAYOR) {
+                throw new IllegalArgumentException("kind de cristal inválido: " + kind);
+            }
+        }
+
+        /**
+         * Constructor de cristal normal (F3): equivale a {@code kind = 1}.
+         * Lo usan los tests y el codec de mensajes viejos.
+         */
+        public SnapshotCrystal(int id, short xTenths, short yTenths, int carrierId) {
+            this(id, xTenths, yTenths, carrierId,
+                    ve.ucab.crystalheist.item.Crystal.KIND_NORMAL);
+        }
     }
 
     /**

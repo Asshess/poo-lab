@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import ve.ucab.crystalheist.guard.GuardStateType;
 import ve.ucab.crystalheist.hero.HeroClass;
+import ve.ucab.crystalheist.item.Crystal;
 import ve.ucab.crystalheist.map.ArtificialWall;
 import ve.ucab.crystalheist.map.DestructibleBlock;
 import ve.ucab.crystalheist.map.FloorTile;
@@ -147,6 +148,15 @@ public final class OnlineView {
      * banner es el local, igual que la muerte súbita. {@code -1} = sin aviso.
      */
     private long surgeWarningMillis = -1;
+    /**
+     * Id del héroe marcado como líder (F4 M4, doc 16 §M4), o {@code -1} si
+     * nadie lo está. Lo anclan los eventos {@code LEADER_MARKED} /
+     * {@code LEADER_CLEARED} del servidor (la decisión es suya: total ≥
+     * {@code GameConfig.LEADER_MARK_TOTAL}). Solo display: flecha pulsante de
+     * borde hacia él y objetivo «Marcado» sobre su cabeza. Se limpia en
+     * {@link #iniciarPartida} y {@link #resetMatch} (revancha).
+     */
+    private int leaderId = -1;
 
     // lobby
     private int classCursor = 0;
@@ -820,6 +830,8 @@ public final class OnlineView {
         // Olas de ruido y aviso de sobrecarga (F4 M1/M2): partida anterior.
         noiseWaves.clear();
         surgeWarningMillis = -1;
+        // Marca de líder (F4 M4): la partida anterior ya terminó.
+        leaderId = -1;
         lastCountdownSeg = -1;
         if (audio != null) {
             audio.setCountdownDucking(false);
@@ -902,6 +914,8 @@ public final class OnlineView {
         // Olas de ruido y aviso de sobrecarga de la partida anterior (F4 M1/M2).
         noiseWaves.clear();
         surgeWarningMillis = -1;
+        // Marca de líder de la partida anterior (F4 M4).
+        leaderId = -1;
         // Audio de la cuenta anterior (F4): una revancha empieza sin
         // ducking ni tic-tac pendiente.
         lastCountdownSeg = -1;
@@ -1061,6 +1075,11 @@ public final class OnlineView {
                 // luz roja pulsante en el Núcleo; el SURGE_FIRED la apaga.
                 case SURGE_WARNING -> surgeWarningMillis = System.currentTimeMillis();
                 case SURGE_FIRED -> surgeWarningMillis = -1;
+                // Líder marcado (F4 M4, doc 16 §M4): flecha pulsante de borde
+                // hacia el líder y objetivo «Marcado» sobre su cabeza. Solo
+                // display —el total y el umbral los decide el servidor—.
+                case LEADER_MARKED -> leaderId = e.heroId();
+                case LEADER_CLEARED -> leaderId = -1;
                 default -> { /* resto de tipos: el sonido lo da SfxMap; el cliente no decide lógica */ }
             }
         }
@@ -1331,13 +1350,20 @@ public final class OnlineView {
             }
             // cristales (F3 fase 1): no se interpolan — los sueltos están
             // quietos y los llevados siguen a su portador (el servidor los
-            // reubica); se dibujan desde el snapshot de referencia
+            // reubica); se dibujan desde el snapshot de referencia.
+            // M5 (F4, doc 16 §M5): el cristal mayor suelto se pinta más
+            // grande («vale 3, pesa 3» a la vista); el llevado conserva su
+            // tamaño —su «brilla como tres» lo aporta el halo, que ya crece
+            // porque carried viaja en unidades de peso desde V7—.
             float crystalSize = tile * 0.3f;
             for (Snapshot.SnapshotCrystal c : sample.reference().crystals()) {
                 boolean carried = c.carrierId() >= 0;
                 float cx = c.xTenths() / 10f * tile - camX;
                 float cy = worldH - c.yTenths() / 10f * tile - camY;
                 float size = carried ? crystalSize * 0.7f : crystalSize;
+                if (!carried && c.kind() == Crystal.KIND_MAYOR) {
+                    size *= 1.6f;
+                }
                 float lift = carried ? tile * 0.45f : 0f;
                 // borde oscuro: la casilla del Núcleo ya se pinta CRYSTAL
                 // (arte final: F4)
@@ -1433,8 +1459,13 @@ public final class OnlineView {
                 if (c.carrierId() >= 0) {
                     continue; // los que lleva un héroe van en su agujero (glowRadius)
                 }
+                // M5 (F4, doc 16 §M5): el cristal mayor brilla más — abre un
+                // agujero de luz más ancho que el de un cristal normal.
+                float luzCristal = c.kind() == Crystal.KIND_MAYOR
+                        ? FogOfWar.CRYSTAL_LIGHT_RADIUS * 1.4f
+                        : FogOfWar.CRYSTAL_LIGHT_RADIUS;
                 luces.add(new FogOfWar.Light(c.xTenths() / 10f, c.yTenths() / 10f,
-                        FogOfWar.CRYSTAL_LIGHT_RADIUS));
+                        luzCristal));
             }
         }
         dibujarNiebla(prediction.x(), prediction.y(), tile, cols, rows, worldH, camX, camY, luces);
@@ -1468,6 +1499,10 @@ public final class OnlineView {
         // luz roja pulsante del aviso de sobrecarga (F4 M2, doc 16 §M2):
         // sobre la niebla para que se vea desde lejos («ir o no ir al Núcleo»).
         dibujarLuzSobrecarga(tile, worldH, camX, camY);
+        // marca de líder (F4 M4, doc 16 §M4): objetivo «Marcado» pulsante
+        // sobre la cabeza del líder y —si está fuera de pantalla— flecha de
+        // borde hacia él; mismo pase ShapeRenderer que la flecha de zona.
+        dibujarMarcaLider(sample, tile, worldH, camX, camY);
     }
 
     /**
@@ -1567,9 +1602,13 @@ public final class OnlineView {
                 if (c.carrierId() >= 0) {
                     continue;
                 }
+                // M5 (F4, doc 16 §M5): el cristal mayor se pinta con un punto
+                // más grande en el minimapa.
+                float dotCristal = c.kind() == Crystal.KIND_MAYOR ? dot * 1.5f : dot;
                 batch.draw(whiteSprite,
-                        bx + Minimap.px(c.xTenths() / 10f, cols) - dot / 2f,
-                        by + Minimap.py(c.yTenths() / 10f, rows, boxH) - dot / 2f, dot, dot);
+                        bx + Minimap.px(c.xTenths() / 10f, cols) - dotCristal / 2f,
+                        by + Minimap.py(c.yTenths() / 10f, rows, boxH) - dotCristal / 2f,
+                        dotCristal, dotCristal);
             }
             // rivales que brillan (A2: solo si llevan cristales y no van camuflados)
             for (SnapshotBuffer.InterpolatedHero h : sample.heroes()) {
@@ -1726,6 +1765,98 @@ public final class OnlineView {
         Color rojo = GameView.Palette.GUARD;
         shape.setColor(rojo.r, rojo.g, rojo.b, 0.25f + 0.25f * pulso);
         shape.circle(cx, cy, radioPx);
+        shape.end();
+    }
+
+    /**
+     * Marca de líder (F4 M4, doc 16 §M4): un objetivo «Marcado» pulsante en
+     * GUARD sobre la cabeza del líder —anillo blanco + centro rojo— y, cuando
+     * queda fuera de pantalla, una flecha pulsante de borde hacia él (misma
+     * lógica que la flecha de zona, {@link EdgeArrow}, en rojo para
+     * distinguirla de la blanca). Solo display: el total y el umbral los
+     * decide el servidor ({@code LEADER_MARKED}/{@code LEADER_CLEARED}). Va
+     * tras {@code batch.end()} (pase {@link ShapeRenderer}); en pausa no se
+     * dibuja.
+     *
+     * @param sample muestra interpolada del fotograma (posición del líder
+     *               remoto); puede ser {@code null} al inicio
+     * @param tile   tamaño de casilla en píxeles
+     * @param worldH alto del mapa en píxeles (para voltear Y)
+     * @param camX   desplazamiento X de la cámara en píxeles
+     * @param camY   desplazamiento Y de la cámara en píxeles
+     */
+    private void dibujarMarcaLider(SnapshotBuffer.Sample sample, int tile,
+            float worldH, float camX, float camY) {
+        if (paused || leaderId < 0 || matchStart == null) {
+            return;
+        }
+        // Posición del líder en casillas: la predicción si es el héroe local
+        // (él también ve su ícono «Marcado») o la muestra interpolada si es
+        // un rival.
+        float leaderWorldX;
+        float leaderWorldY;
+        if (leaderId == session.localId()) {
+            leaderWorldX = prediction.x();
+            leaderWorldY = prediction.y();
+        } else if (sample == null) {
+            return; // aún no hay snapshot interpolado que lo ubique
+        } else {
+            SnapshotBuffer.InterpolatedHero lider = null;
+            for (SnapshotBuffer.InterpolatedHero h : sample.heroes()) {
+                if (h.id() == leaderId) {
+                    lider = h;
+                    break;
+                }
+            }
+            if (lider == null) {
+                return; // no está en la muestra (aún sin snapshot de él)
+            }
+            leaderWorldX = lider.x();
+            leaderWorldY = lider.y();
+        }
+        // mundo → pantalla (la misma transformación que las entidades)
+        float lx = leaderWorldX * tile - camX;
+        float ly = worldH - leaderWorldY * tile - camY;
+        float screenW = Gdx.graphics.getWidth();
+        float screenH = Gdx.graphics.getHeight();
+        boolean enPantalla = lx >= 0 && lx <= screenW && ly >= 0 && ly <= screenH;
+        // Pulso de ~1.2 Hz sobre el mismo epoch del resto de latidos.
+        float pulso = 0.5f + 0.5f * (float) Math.sin(relojSegundos() * Math.PI * 2.4f);
+        Color rojo = GameView.Palette.GUARD;
+        shape.setProjectionMatrix(batch.getProjectionMatrix());
+        shape.begin(ShapeRenderer.ShapeType.Filled);
+        if (enPantalla) {
+            // Objetivo «Marcado» sobre la cabeza: anillo rojo + centro blanco.
+            float yIcono = ly + tile * 0.55f;
+            float rExterno = 6f + 2f * pulso;
+            shape.setColor(rojo.r, rojo.g, rojo.b, 0.85f);
+            shape.circle(lx, yIcono, rExterno);
+            shape.setColor(GameView.Palette.WHITE);
+            shape.circle(lx, yIcono, rExterno * 0.45f);
+        } else {
+            // Flecha pulsante de borde hacia el líder (rota hacia su posición).
+            float heroScreenX = prediction.x() * tile - camX;
+            float heroScreenY = worldH - prediction.y() * tile - camY;
+            EdgeArrow.Placement p = EdgeArrow.forTarget(heroScreenX, heroScreenY,
+                    lx, ly, screenW, screenH, 28f);
+            if (p.visible()) {
+                double rad = Math.toRadians(p.angleDeg());
+                double dirX = Math.cos(rad);
+                double dirY = Math.sin(rad);
+                double perX = -dirY;
+                double perY = dirX;
+                float size = 12f + 3f * pulso;
+                float tipX = p.x() + (float) dirX * size;
+                float tipY = p.y() + (float) dirY * size;
+                float baseX = p.x() - (float) dirX * size * 0.6f;
+                float baseY = p.y() - (float) dirY * size * 0.6f;
+                float wing = size * 0.7f;
+                shape.setColor(rojo.r, rojo.g, rojo.b, 0.55f + 0.4f * pulso);
+                shape.triangle(tipX, tipY,
+                        baseX + (float) perX * wing, baseY + (float) perY * wing,
+                        baseX - (float) perX * wing, baseY - (float) perY * wing);
+            }
+        }
         shape.end();
     }
 

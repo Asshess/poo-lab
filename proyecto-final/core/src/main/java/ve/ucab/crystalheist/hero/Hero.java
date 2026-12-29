@@ -178,6 +178,27 @@ public abstract class Hero extends Character {
     }
 
     /**
+     * Unidades de peso portadas (F4 M5, doc 16 §M5): suma de los kinds de
+     * los cristales del inventario (normal = 1, mayor = 3). Las fórmulas de
+     * {@code 01} §4.3 (velocidad, brillo, detección) las consumen en lugar
+     * del número de cristales. Con el flag {@code bigCrystal} apagado todos
+     * los cristales son normales, así que esto coincide con
+     * {@link #crystalCount()} y el juego queda idéntico al PDF (regla dura
+     * de F4). El plan lo pedía como {@code Inventory.weightUnits()};
+     * {@code Inventory<T>} es genérico y solo cristales tienen valor, así
+     * que vive aquí (anotado en {@code docs/decisiones.md}).
+     *
+     * @return unidades de peso del inventario (≥ 0)
+     */
+    public int weightUnits() {
+        int units = 0;
+        for (Crystal crystal : inventory.items()) {
+            units += crystal.kind();
+        }
+        return units;
+    }
+
+    /**
      * Vacía el inventario y devuelve lo que contenía, en orden de entrada
      * (lo usan el derrame por muerte —RF-14— y el depósito en la Zona de
      * Escape —RF-11—; el {@link World} reubica o retira cada cristal).
@@ -286,18 +307,24 @@ public abstract class Hero extends Character {
      * al 60 %); crece con el botín y lo delata. Los guardias lo usarán para
      * detectar (fase 3) y el cliente lo dibuja como halo. Con camuflaje activo
      * (RF-20) vale cero: el héroe queda oculto.
+     *
+     * <p>{@code n} son <b>unidades de peso</b> ({@link #weightUnits()}, F4
+     * M5): el cristal mayor brilla como tres. Con el flag {@code bigCrystal}
+     * apagado coincide con el número de cristales (PDF exacto).</p>
      */
     public float glowRadius() {
-        return camouflaged ? 0f : GameConfig.glowRadius(crystalCount()) * rules.glowMul();
+        return camouflaged ? 0f : GameConfig.glowRadius(weightUnits()) * rules.glowMul();
     }
 
     /**
      * Radio de detección de los guardias (RF-13, {@code 01} §4.3):
-     * {@code 4.0 + 0.5 * n} casillas. Con camuflaje activo (RF-20) vale
-     * cero: el héroe no delata su brillo.
+     * {@code 4.0 + 0.5 * n} casillas, con {@code n} en unidades de peso
+     * ({@link #weightUnits()}, F4 M5: el cristal mayor se detecta como
+     * tres). Con camuflaje activo (RF-20) vale cero: el héroe no delata su
+     * brillo.
      */
     public float detectRadius() {
-        return camouflaged ? 0f : GameConfig.detectRadius(crystalCount());
+        return camouflaged ? 0f : GameConfig.detectRadius(weightUnits());
     }
 
     /** @return true si el héroe está camuflado (RF-20; lo activa el bonus de la fase 4). */
@@ -470,10 +497,12 @@ public abstract class Hero extends Character {
             return;
         }
         // RF-12: el botín pesa — la velocidad base se divide por
-        // (1 + coef * cristales), fórmula de 01 §4.3 en GameConfig; con
-        // Propulsor activo el coeficiente baja a 0,075 y el +25 % lo aporta
+        // (1 + coef * n), fórmula de 01 §4.3 en GameConfig; con Propulsor
+        // activo el coeficiente baja a 0,075 y el +25 % lo aporta
         // speedMultiplier(). El mutador TURBO suma su speedMul() final.
-        float speed = GameConfig.effectiveSpeed(baseSpeed(), crystalCount(),
+        // n = unidades de peso (F4 M5, weightUnits()): el cristal mayor
+        // pesa como tres; con bigCrystal apagado es el número de cristales.
+        float speed = GameConfig.effectiveSpeed(baseSpeed(), weightUnits(),
                 weightCoefficient()) * speedMultiplier() * rules.speedMul();
         Vec2 step = direction.normalized().times(speed * dt);
         setPosition(world.resolveMovement(position(), step));

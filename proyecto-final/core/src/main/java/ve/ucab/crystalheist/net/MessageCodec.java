@@ -255,6 +255,8 @@ public final class MessageCodec {
             d.writeShort(c.xTenths());
             d.writeShort(c.yTenths());
             d.writeInt(c.carrierId());
+            // V7 (F4 M5): el kind del cristal viaja tras el portador.
+            d.writeInt(c.kind());
         }
         d.writeByte(s.guards().size());
         for (Snapshot.SnapshotGuard g : s.guards()) {
@@ -580,7 +582,15 @@ public final class MessageCodec {
             short x = d.readShort();
             short y = d.readShort();
             int carrierId = d.readInt();
-            crystals.add(new Snapshot.SnapshotCrystal(id, x, y, carrierId));
+            // V7 (F4 M5): kind del cristal (1 normal, 3 mayor). Se valida
+            // aquí —no en el record— para que un byte corrupto o un emisor
+            // futuro pete en la puerta con un ProtocolException claro.
+            int kind = d.readInt();
+            if (kind != ve.ucab.crystalheist.item.Crystal.KIND_NORMAL
+                    && kind != ve.ucab.crystalheist.item.Crystal.KIND_MAYOR) {
+                throw new ProtocolException("código de cristal inválido: " + kind);
+            }
+            crystals.add(new Snapshot.SnapshotCrystal(id, x, y, carrierId, kind));
         }
         int guardCount = d.readUnsignedByte();
         List<Snapshot.SnapshotGuard> guards = new ArrayList<>(guardCount);
