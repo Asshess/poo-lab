@@ -42,9 +42,6 @@ public final class Camera {
     private static final float CONE_COS =
             (float) Math.cos(Math.toRadians(GameConfig.CAMERA_CONE_HALF_ANGLE_DEGREES));
 
-    /** Máximo de guardias alertados por detección (doc 16 §M7: «los 2 más cercanos»). */
-    private static final int ALERT_LIMIT = 2;
-
     private final int id;
     private final Vec2 position;
     private float angleDegrees;
@@ -137,11 +134,11 @@ public final class Camera {
     }
 
     /**
-     * Alerta a los {@value #ALERT_LIMIT} guardias vivos más cercanos a la
-     * posición del héroe detectado (doc 16 §M7): pasan a Búsqueda hacia ese
-     * punto ({@link Guard#alertTo}) y el héroe acredita «guardias atraídos»
-     * por cada uno (M8, «El Cebo» — misma fuente que {@link
-     * Guard#startChase}: el evento {@link GuardAlerted}).
+     * Alerta a los {@value GameConfig#CAMERA_ALERT_LIMIT} guardias vivos
+     * más cercanos a la posición del héroe detectado (doc 16 §M7): pasan a
+     * Búsqueda hacia ese punto ({@link Guard#alertTo}) y el héroe acredita
+     * «guardias atraídos» por cada uno (M8, «El Cebo» — misma fuente que
+     * {@link Guard#startChase}: el evento {@link GuardAlerted}).
      *
      * @param target héroe detectado por el cono
      * @param world  el mundo (guardias y eventos)
@@ -157,7 +154,7 @@ public final class Camera {
         // (List#sort es estable).
         alive.sort(Comparator.comparingDouble(
                 guard -> guard.position().distanceTo(target.position())));
-        int limit = Math.min(ALERT_LIMIT, alive.size());
+        int limit = Math.min(GameConfig.CAMERA_ALERT_LIMIT, alive.size());
         for (int i = 0; i < limit; i++) {
             Guard guard = alive.get(i);
             guard.alertTo(target.position());

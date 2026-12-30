@@ -20,14 +20,58 @@ IA, bonus, clases (Tirador, Tanque, Saboteador) y mapas generados por semilla.
 
 ## Cómo ejecutar
 
+Requiere **Java 21** (LTS) y **Maven 3.9+**. No hace falta configurar nada más
+para jugar en local.
+
 ```bash
-mvn -q verify                      # compila todo y corre todos los tests
-mvn -q clean package               # genera server/target/server.jar y client/target/client.jar
-java -jar server/target/server.jar --port 5555 --password CLAVE
-java -jar client/target/client.jar --name Ana        # menú: Solo / Online-LAN / Alojar
+mvn -q clean package               # compila y genera server/target/server.jar y client/target/client.jar
 ```
 
-Tres modos: **Solo** (contra la IA, sin red) · **Online / LAN** (servidor público de `client.properties`, `localhost`, u otra IP con puerto y clave; `--lag 200` simula latencia) · **Alojar partida** (servidor embebido en tu PC: los demás entran a tu IP local y puerto 5555; `--mode host` arranca directo). Para el VPS: `VPS_HOST=usuario@host bash deploy.sh`.
+### Jugar solo (1 jugador, sin red)
+
+```bash
+java -jar client/target/client.jar --mode solo --name Ana
+```
+
+### Jugar en red con 3 jugadores (modo Extracción)
+
+1. **Uno aloja** la partida (servidor embebido en su PC):
+
+   ```bash
+   java -jar client/target/client.jar --mode host --name Ana
+   ```
+
+   La pantalla muestra el código de sala (p. ej. `JLWY`) y los jugadores
+   conectados.
+
+2. **Los otros dos conectan** a la IP local de quien aloja (en la misma LAN;
+   `ipconfig`/`ifconfig` para verla), o usan **BUSCAR LAN** para que el
+   descubrimiento UDP la encuentre sola:
+
+   ```bash
+   java -jar client/target/client.jar --host 192.168.1.50 --port 5555 --name Beto
+   ```
+
+3. En el lobby cada uno elige clase; cuando los 3 están **listos** empieza la
+   partida. Gana quien deposita 10 cristales y los conserva en la cuenta
+   regresiva final.
+
+### Servidor dedicado (opcional; el VPS o una PC fija)
+
+```bash
+java -jar server/target/server.jar --port 5555 --password CLAVE
+```
+
+Flags: `--dev` (panel de interruptores en el lobby), `--seed SEMILLA` (partida
+reproducible). Los clientes se conectan con `--host <ip> --port 5555 --key CLAVE`.
+`client.properties.example` (en la raíz del repo) fija host/puerto/nombre por
+defecto sin argumentos; cópialo a `client.properties`. `--lag 200` simula
+latencia. Para el VPS: `VPS_HOST=usuario@host bash deploy.sh`.
+
+### Controles
+
+`WASD`/flechas mover · `J` disparar · `K` habilidad · `SHIFT` esquiva ·
+`ESC` pausa/menú · `S` ajustes (desde el menú principal).
 
 ## Estructura
 

@@ -359,6 +359,12 @@ public final class GameConfig {
      * a los guardias cada tick.
      */
     public static final float CAMERA_ALERT_COOLDOWN_SECONDS = 5f;
+    /**
+     * Máximo de guardias alertados por una detección de cámara (doc
+     * 16 §M7: «los 2 más cercanos»). Valor de balance (regla 3 de
+     * {@code AGENTS.md}: los números viven en {@code GameConfig}).
+     */
+    public static final int CAMERA_ALERT_LIMIT = 2;
 
     /**
      * Velocidad efectiva de un héroe con cristales en el inventario:

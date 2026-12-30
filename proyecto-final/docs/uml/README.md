@@ -8,8 +8,8 @@ cambia una clase pública, actualiza el `.mmd` correspondiente en la misma PR.
 
 | Archivo | Diagrama | Fase |
 |---|---|---|
-| `01-casos-de-uso.mmd` | Casos de uso (v1; versión final en F5) | F0 |
-| `02-clases-dominio-f0.mmd` | Clases del dominio `core` + **mapas procedurales** + capa cliente (modo solo y red) + **cliente de red** + **servidor headless** (v17; F3 fase 8: F3 completo — cristales/`Inventory` y `EnergyCore` (fase 1), muerte/respawn (fase 2), `Guard` con patrón State (`GuardState`/`PatrolState`/`ChaseState`/`SearchState`), `PathFinder` (A*), `VisionSensor`, `PatrolRoute`, `GuardSpawner`, `Trap` (fase 3), jerarquía `Bonus` (4 subclases) y `BonusFactory` (fase 4), `ExtractionVictory` con cuenta final, robo y muerte súbita (fases 5-6), `RoomManager` multi-sala con `RoomCommand_RematchMsg` y `ServerConfig.maxRooms` (fase 7); cliente: `RoomMenuView`/`RoomMenuForm`, `FogOfWar`, `HeroEffects`, `NetSession` con 7 estados y `request*`, `SnapshotBuffer$InterpolatedGuard`). F4: v10 jugos (`MatchEffects` + piezas puras), v11 niebla con luces + `Minimap` + `EdgeArrow` + ajustes + LAN UDP, v12 Strategy de balance (`Features`/`Mutator`/`MatchRules`/`MatchOptions`), v13 M1 ruido + M2 sobrecarga, v14 M4 líder + M5 cristal mayor, v15 M8 premios (`AwardsComputer`/`AwardTitle`) + M9 esquiva, v16 M6 barriles (`ExplosiveBarrel`) + M7 (`Sabueso`/`Camera`), v17 cierra el checklist 16 §9 (`SfxMap`, `NoiseWaves`) | F0, se actualiza cada fase |
+| `01-casos-de-uso.mmd` | Casos de uso (**v2 final**, F5): v1 del núcleo del Extracción + los modos de entrada (solo, alojar, descubrimiento LAN), ajustes, mutador, esquiva (M9) y cierre de partida (premios/rango M8 y revancha) | F0, v2 final en F5 |
+| `02-clases-dominio-f0.mmd` | Clases del dominio `core` + **mapas procedurales** + capa cliente (modo solo y red) + **cliente de red** + **servidor headless** (v18; F3 fase 8: F3 completo — cristales/`Inventory` y `EnergyCore` (fase 1), muerte/respawn (fase 2), `Guard` con patrón State (`GuardState`/`PatrolState`/`ChaseState`/`SearchState`), `PathFinder` (A*), `VisionSensor`, `PatrolRoute`, `GuardSpawner`, `Trap` (fase 3), jerarquía `Bonus` (4 subclases) y `BonusFactory` (fase 4), `ExtractionVictory` con cuenta final, robo y muerte súbita (fases 5-6), `RoomManager` multi-sala con `RoomCommand_RematchMsg` y `ServerConfig.maxRooms` (fase 7); cliente: `RoomMenuView`/`RoomMenuForm`, `FogOfWar`, `HeroEffects`, `NetSession` con 7 estados y `request*`, `SnapshotBuffer$InterpolatedGuard`). F4: v10 jugos (`MatchEffects` + piezas puras), v11 niebla con luces + `Minimap` + `EdgeArrow` + ajustes + LAN UDP, v12 Strategy de balance (`Features`/`Mutator`/`MatchRules`/`MatchOptions`), v13 M1 ruido + M2 sobrecarga, v14 M4 líder + M5 cristal mayor, v15 M8 premios (`AwardsComputer`/`AwardTitle`) + M9 esquiva, v16 M6 barriles (`ExplosiveBarrel`) + M7 (`Sabueso`/`Camera`), v17 cierra el checklist 16 §9 (`SfxMap`, `NoiseWaves`), v18 (F5) retira `MatchOptions` (record nunca cableado — el protocolo usa `SetMatchOptions` y `MatchStart` lleva sus campos aparte) y `RoomManager.liveConnections` (duplicado de `playersConnected`); `GameServer` siembra su `Random` con el reloj y `ServerMain` acepta `--seed` (regla 4); el límite de guardias alertados por cámara pasa a `GameConfig.CAMERA_ALERT_LIMIT` (regla 3) | F0, se actualiza cada fase |
 | `03-estados-partida.mmd` | Estados de la partida (v2): Lobby → CuentaInicial → EnJuego → CuentaFinal → MuerteSubita → Fin → (revancha) Lobby (implementados en `Room` y `ExtractionVictory`) | F2, v2 en F3 fase 8 |
 | `04-secuencia-tick.mmd` | Secuencia de un fotograma del modo solo: input → `LocalSession.advance` → `World.tick` → eventos → render (un solo hilo) | F1 |
 | `05-despliegue.mmd` | Despliegue: Online (VPS systemd 24/7), LAN anfitrión embebido (IP manual), local — solo TCP 5555; el descubrimiento UDP es F4 (doc 13 §11) y no se representa | F2 |
@@ -22,12 +22,10 @@ cambia una clase pública, actualiza el `.mmd` correspondiente en la misma PR.
 | `12-estados-heroe.mmd` | Estados del héroe: Vivo → Muerto → Invulnerable → Vivo (muerte y respawn orquestados por `World`; RF-14..17) | F3 fase 8 |
 | `13-clases-red-protocolo.mmd` | Clases de red/protocolo: `Protocol` (VERSION 9), `Message`/`MessageType` (26), `MessageCodec`, los records C↔S y S→C, `RoomInfo`/`RoomVisibility` (F3 fase 7), `Snapshot` (9 componentes: +`cameras[]` en V9) y `GameEventMsg`/`EventKind` (28) | F2, v16 en F4 fase 9 |
 | `14-secuencia-disparar.mmd` | Secuencia: disparar (`ShootIntent` → cola de sala → `World.shoot` → `Projectile` DDA → `HeroDamaged`/`BlockDestroyed`) | F3 fase 8 |
+| `15-actividad-partida.mmd` | Actividad (v1): flujo completo de una partida de Extracción — lobby → cuenta 3-2-1 → `MatchStart` → bucle de ticks (servidor autoritativo) → cuenta final con robo / límite de 8 min con muerte súbita → `MatchEnd` + premios → revancha. Fiel a `Room` y `ExtractionVictory` | F5 |
 
-Faltan (según `docs/plan/02`, sección 7):
-
-- Casos de uso versión final — F5
-- Diagrama de actividad (partida completa) — F5
-- Plantillas de issue y PR — ver issue 12 del doc 12
+Todo el diagramado pedido en `docs/plan/02` sección 7 está completo (casos de
+uso, clases, secuencias, estados, despliegue y actividad).
 
 ## Cómo exportar los SVG y PNG
 

@@ -34,25 +34,34 @@ public final class GameServer {
     private Thread acceptor;
 
     /**
-     * Crea el servidor (aún no escucha).
+     * Crea el servidor con el generador estándar y una fuente de aleatoriedad
+     * sembrada con el reloj de pared (regla 4 de {@code AGENTS.md}). El
+     * código de sala y las semillas de partida salen de ahí: una semilla
+     * fija (vía {@code --seed}) hace la partida reproducible; sin ella la
+     * semilla es imprevisible, pero SIEMPRE hay una fuente inyectada y los
+     * tests deterministas usan el constructor de 4 argumentos con su propio
+     * {@code Random}.
      *
      * @param config configuración de red
      * @param clock reloj de tiempo de pared (reloj inyectado, regla 4)
      */
     public GameServer(ServerConfig config, Clock clock) {
-        this(config, clock, RuleBasedMapGenerator.standard(), new Random());
+        this(config, clock, RuleBasedMapGenerator.standard(),
+                new Random(System.nanoTime()));
     }
 
     /**
-     * Crea el servidor con el generador de mapas y la fuente de aleatoriedad
-     * inyectados (regla 4 de {@code AGENTS.md}): los tests usan
-     * {@code FixedMapGenerator} y un {@code Random} con semilla para tener
-     * geometría y semillas conocidas.
+     * Crea el servidor con la fuente de aleatoriedad inyectada (regla 4):
+     * {@code ServerMain} usa {@code new Random(--seed)} para partidas
+     * reproducibles y {@code new Random(System.nanoTime())} por defecto; los
+     * tests usan {@code FixedMapGenerator} y un {@code Random} con semilla
+     * para tener geometría y semillas conocidas.
      *
      * @param config configuración de red
      * @param clock reloj de tiempo de pared
      * @param mapGenerator generador de mapas de las partidas
-     * @param random aleatorio para el código de sala y las semillas
+     * @param random aleatorio para el código de sala y las semillas (siempre
+     *               inyectado, nunca {@code new Random()} suelto)
      */
     public GameServer(ServerConfig config, Clock clock, MapGenerator mapGenerator,
             Random random) {

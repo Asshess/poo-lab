@@ -23,8 +23,13 @@ falla() { fallos=$((fallos + 1)); }
 hay()   { command -v "$1" >/dev/null 2>&1; }
 
 # ── Build, tests y análisis estático ──────────────────────────
-paso "Build + tests + SpotBugs + JaCoCo (mvn verify)"
-mvn -q verify || falla
+paso "Build + tests + SpotBugs + JaCoCo (mvn clean verify)"
+# `clean` primero: sin él, SpotBugs puede analizar bytecode rancio de otro
+# módulo (F5: un `verify` incremental sobre `server` reportó un
+# IL_INFINITE_LOOP FALSO en GameLoop.advance porque el core recompilado no
+# se había reanalizado; tras `clean` el hallazgo desaparece). Una auditoría
+# contra clases rancio no es una auditoría.
+mvn -q clean verify || falla
 
 paso "Cobertura por módulo (JaCoCo, instrucciones)"
 for m in core server client; do

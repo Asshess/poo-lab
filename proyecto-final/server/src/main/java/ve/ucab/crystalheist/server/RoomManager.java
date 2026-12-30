@@ -624,11 +624,6 @@ public final class RoomManager {
         return codes;
     }
 
-    /** @return cuántas conexiones vivas hay. */
-    public int liveConnections() {
-        return sessions.size();
-    }
-
     /**
      * @return cuántos jugadores hay conectados al servidor (lo muestra el
      *         menú LAN al alojar, doc 13 §4.2)

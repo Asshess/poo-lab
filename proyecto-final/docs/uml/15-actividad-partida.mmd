@@ -1,0 +1,42 @@
+%% UML v1 (F5, 29/12) — Actividad: flujo completo de una partida de Extracción.
+%% Responsable: D (F5). Fuente: docs/plan/02 sección 7 («Actividad — Flujo de una
+%% partida de Extracción»). Fiel al código: Room (OPEN → COUNTDOWN → IN_MATCH →
+%% FINISHED) orquesta el ciclo y ExtractionVictory decide el fin (cuenta final por
+%% depositar CRYSTALS_TO_WIN = 10, robo en la zona del líder, muerte súbita). El
+%% servidor manda (regla 1): el cliente solo envía intenciones. Los estados del
+%% guardia (09), del héroe (12) y de la partida (03) tienen diagrama propio.
+flowchart LR
+    IN(["Jugador se conecta"]) --> LOBBY["Lobby — elegir clase y listo<br/>Anfitrión — mutador y opciones"]
+    LOBBY --> FULL{"¿Sala llena y todos listos?"}
+    FULL -- "No" --> LOBBY
+    FULL -- "Sí" --> MSTART["Cuenta 3-2-1 + MatchStart<br/>el servidor manda la cuadrícula y las reglas"]
+    MSTART --> TICK
+
+    subgraph LOOP["Partida — servidor autoritativo (30 Hz)"]
+        direction TB
+        TICK["World.tick — intenciones → simulación"] --> EVENTS["Eventos de dominio → GameEventMsg"]
+        EVENTS --> SNAP["Snapshot 20 Hz — el cliente interpola<br/>(el cliente NUNCA decide — regla 1)"]
+        SNAP --> VICT{"¿Condición de fin?<br/>ExtractionVictory"}
+        VICT -- "No — seguir" --> TICK
+    end
+
+    VICT -- "alguien deposita 10" --> CD["Cuenta final 10 s<br/>(pausa el límite de tiempo)"]
+    CD --> CDRES{"¿un rival roba y el total<br/>del líder baja de 10?"}
+    CDRES -- "sí — cuenta cancelada" --> LOOP
+    CDRES -- "no — la cuenta llega a 0" --> WINLEAD(["Gana el líder"])
+
+    VICT -- "8 min agotados sin cuenta" --> TIE{"¿empate en la cabeza?"}
+    TIE -- "no" --> WINMOST(["Gana el de más depositados"])
+    TIE -- "sí" --> SD["Muerte súbita 30 s"]
+    SD --> SDOVER{"¿alguien supera su línea base?"}
+    SDOVER -- "sí" --> WINSD(["Gana en orden de registro"])
+    SDOVER -- "timer agotado" --> NONE(["Sin ganador (NO_WINNER = −1)"])
+
+    WINLEAD --> ENDX
+    WINMOST --> ENDX
+    WINSD --> ENDX
+    NONE --> ENDX
+    ENDX["MatchEnd + premios (antes del MatchEnd) + rango"]
+    ENDX --> REMATCH{"¿Revancha?"}
+    REMATCH -- "sí — Room reabre con semilla nueva" --> LOBBY
+    REMATCH -- "no" --> FIN(["Fin de la sala"])

@@ -1,4 +1,4 @@
-%% UML v17 (F4 fase 10, 29/12) — Clases del dominio (core) + mapas procedurales
+%% UML v18 (F5, 30/12) — Clases del dominio (core) + mapas procedurales
 %% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
 %% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
 %% + cliente de red (menú Solo/Online-LAN/Alojar, ConnectionTarget, ConnectForm,
@@ -15,9 +15,8 @@
 %%   ServerOffer/LanDiscovery/LanResponder) y cierre de sala inactiva en el
 %%   servidor (Room.lastActivityMillis + ServerConfig.inactiveRoomCloseMillis).
 %%   F4 fase 5a agrega el patrón Strategy de balance (doc 16 §M3): Features
-%%   (interruptores M1-M9), Mutator (enum con modificadores), MatchRules
-%%   (valores finales GameConfig × mutador, inyectado en World/HeroFactory) y
-%%   MatchOptions (features + mutador + estilo, lo decide el servidor).
+%%   (interruptores M1-M9), Mutator (enum con modificadores) y MatchRules
+%%   (valores finales GameConfig × mutador, inyectado en World/HeroFactory).
 %%   F4 fase 6 agrega M1 ruido (World.emitNoise + Guard.hearNoise/alertTo,
 %%   eventos NoiseEmitted/SurgeWarning/SurgeFired) y M2 sobrecarga
 %%   (EnergyCore.tickSurge, Crystal.isSurge, World.spawnSurgeCrystal).
@@ -42,6 +41,13 @@
 %%   F4 fase 10 (checklist 16 §9): cierra la cobertura de las clases públicas
 %%   de F4 que faltaban — SfxMap (evento → SFX, pura; catálogo de 38) y
 %%   NoiseWaves (olas M1 del cliente, puras, poseídas por OnlineView).
+%%   F5 (endurecer y entregar): se retira MatchOptions (record de rules que
+%%   nunca se cableó — el protocolo viaja con SetMatchOptions y MatchStart
+%%   llevan sus campos por separado—) y RoomManager.liveConnections (duplicado
+%%   exacto de playersConnected); GameServer siembra su Random con el reloj
+%%   (regla 4: nunca new Random() suelto) y ServerMain acepta --seed para
+%%   partidas reproducibles; el límite de guardias alertados por cámara vive en
+%%   GameConfig.CAMERA_ALERT_LIMIT (regla 3: sin números de balance sueltos).
 %%   Los mensajes de red/protocolo tienen diagrama propio:
 %%   13-clases-red-protocolo.mmd; los estados, 03 (partida), 09 (guardia) y
 %%   12 (héroe).
@@ -893,13 +899,6 @@ classDiagram
         +float glowMul
         +float noiseMul
         +of(mutator)$ MatchRules «GameConfig × mutador; NONE ≡ GameConfig»
-    }
-
-    class MatchOptions {
-        <<record: opciones que decide el servidor (doc 16 §2) — F4 fase 5a>>
-        +Features features
-        +Mutator mutator
-        +MapStyle style
     }
 
     class AwardTitle {
@@ -2243,9 +2242,6 @@ classDiagram
     %% EnergyCore, ExtractionVictory y VisionSensor leen world.rules().
     MatchRules ..> GameConfig : base de los valores absolutos
     MatchRules ..> Mutator : of(Mutator) aplica los multiplicadores
-    MatchOptions --> Features : interruptores M1-M9
-    MatchOptions --> Mutator : mutador elegido
-    MatchOptions --> MapStyle : estilo de mapa
     Hero --> MatchRules : cadencia, cooldowns, brillo, peso y velocidad
     HeroFactory ..> MatchRules : create(..., rules)
     EnergyCore ..> World : rules().crystalSpawnSeconds() / maxLooseCrystals()
@@ -2514,7 +2510,6 @@ classDiagram
         +roomByCode(code) Room «F3 fase 7»
         +roomCount() int «F3 fase 7»
         +roomCodes() List~String~ «F3 fase 7»
-        +liveConnections() int
         +playersConnected() int
         +shutdown()
         +config() ServerConfig
