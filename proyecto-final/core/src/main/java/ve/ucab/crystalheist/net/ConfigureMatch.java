@@ -20,6 +20,7 @@ public record ConfigureMatch(MapStyle mapStyle, GameMode mode) implements Messag
         }
     }
 
+    /** Tipo de mensaje: {@link MessageType#CONFIGURE_MATCH}. */
     @Override
     public MessageType type() {
         return MessageType.CONFIGURE_MATCH;

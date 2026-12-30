@@ -12,11 +12,21 @@ import ve.ucab.crystalheist.model.Vec2;
  */
 public final class NoChokepointRule implements MapRule {
 
+    /** @return identificador corto de la regla: {@code "R5"}. */
     @Override
     public String id() {
         return "R5";
     }
 
+    /**
+     * Verifica que quitar cualquier casilla intermedia de la ruta más corta
+     * ({@code spawn → Núcleo} y {@code Núcleo → zona}) siga dejando camino: un
+     * solo muro artificial del Saboteador no puede encerrar a nadie. Las
+     * casillas protegidas (plan 14 §4) no se consideran.
+     *
+     * @param map mapa candidato
+     * @return la violación encontrada, o vacío si la cumple
+     */
     @Override
     public Optional<Violation> check(WorldMap map) {
         Vec2 core = map.core();

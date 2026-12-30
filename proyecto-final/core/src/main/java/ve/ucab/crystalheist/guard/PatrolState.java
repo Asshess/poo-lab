@@ -24,11 +24,21 @@ public final class PatrolState implements GuardState {
     private PatrolState() {
     }
 
+    /** @return {@link GuardStateType#PATROL}: el guardia patrulla su ruta. */
     @Override
     public GuardStateType type() {
         return GuardStateType.PATROL;
     }
 
+    /**
+     * Recorre los waypoints de su ruta con A*; si detecta un héroe pasa a
+     * {@link ChaseState}. Si la ruta se vuelve imposible, espera y reintenta en
+     * el próximo recálculo en vez de atascarse.
+     *
+     * @param guard guardia que ejecuta el estado
+     * @param world mundo de la partida
+     * @param dt duración del tick en segundos
+     */
     @Override
     public void update(Guard guard, World world, float dt) {
         Hero target = guard.detectTarget(world);

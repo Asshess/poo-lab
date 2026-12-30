@@ -107,6 +107,12 @@ public final class GameView implements ApplicationListener {
         this.audio = audio;
     }
 
+    /**
+     * Crea los recursos gráficos (SpriteBatch, fuentes, textura blanca y
+     * ShapeRenderer): todo lo que toca {@code Gdx.*} necesita el contexto, que
+     * solo existe desde aquí (lección del spike F0). Arranca la música de menú
+     * mientras se elige clase.
+     */
     @Override
     public void create() {
         // Todo lo que toque Gdx.* se crea aqui: el contexto (GL, audio, files)
@@ -129,11 +135,17 @@ public final class GameView implements ApplicationListener {
         }
     }
 
+    /** La ventana es fija (768×448) y no redimensionable: nada que ajustar. */
     @Override
     public void resize(int width, int height) {
         // ventana fija (768x448); el launcher no permite redimensionar
     }
 
+    /**
+     * Un frame: limpia el fondo y, si se está eligiendo clase, pinta esa
+     * pantalla; si no, avanza la sesión local con la entrada leída, procesa
+     * eventos, actualiza efectos y audio ambiental, y pinta el mundo.
+     */
     @Override
     public void render() {
         float dt = Gdx.graphics.getDeltaTime();
@@ -151,14 +163,20 @@ public final class GameView implements ApplicationListener {
         renderWorld();
     }
 
+    /** Sin acción: la ventana de escritorio no gestiona el ciclo de pausa. */
     @Override
     public void pause() {
     }
 
+    /** Sin acción: la ventana de escritorio no gestiona el ciclo de reanudación. */
     @Override
     public void resume() {
     }
 
+    /**
+     * Libera los recursos gráficos creados en {@link #create()}. El audio es
+     * dueño de {@code MainView}: se libera allí, no aquí.
+     */
     @Override
     public void dispose() {
         batch.dispose();

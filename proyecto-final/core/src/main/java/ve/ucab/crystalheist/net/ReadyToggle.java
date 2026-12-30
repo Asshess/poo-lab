@@ -8,6 +8,7 @@ package ve.ucab.crystalheist.net;
  */
 public record ReadyToggle(boolean ready) implements Message {
 
+    /** Tipo de mensaje: {@link MessageType#READY_TOGGLE}. */
     @Override
     public MessageType type() {
         return MessageType.READY_TOGGLE;

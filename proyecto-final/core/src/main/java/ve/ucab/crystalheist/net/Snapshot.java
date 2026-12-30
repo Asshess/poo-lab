@@ -82,6 +82,7 @@ public record Snapshot(long tick, List<SnapshotHero> heroes,
         this(tick, heroes, projectiles, crystals, guards, traps, bonuses, List.of());
     }
 
+    /** Tipo de mensaje: {@link MessageType#SNAPSHOT}. */
     @Override
     public MessageType type() {
         return MessageType.SNAPSHOT;

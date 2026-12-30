@@ -250,6 +250,13 @@ public final class SettingsView implements InputProcessor {
     // InputProcessor
     // ------------------------------------------------------------------
 
+    /**
+     * Navegación de ajustes: flechas y Tab mueven campos, izquierda/derecha
+     * ajustan el valor, Enter abre la lista de controles (Escape/Enter la
+     * cierran) o cierra el menú en «Hecho», y Escape cierra.
+     *
+     * @return {@code true} si la tecla la consumió esta pantalla
+     */
     @Override
     public boolean keyDown(int keycode) {
         if (showingControls) {
@@ -279,41 +286,53 @@ public final class SettingsView implements InputProcessor {
         return true;
     }
 
+    /**
+     * Consume todo texto tecleado: el menú no tiene campos de texto libre.
+     *
+     * @return siempre {@code true}
+     */
     @Override
     public boolean keyTyped(char character) {
         return true;
     }
 
+    /** No se usa: el menú de ajustes se opera con pulsaciones de navegación. */
     @Override
     public boolean keyUp(int keycode) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchDragged(int screenX, int screenY, int pointer) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean mouseMoved(int screenX, int screenY) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean scrolled(float amountX, float amountY) {
         return false;

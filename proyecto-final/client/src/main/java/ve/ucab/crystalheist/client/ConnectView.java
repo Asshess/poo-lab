@@ -362,6 +362,14 @@ public final class ConnectView implements InputProcessor {
     // InputProcessor
     // ------------------------------------------------------------------
 
+    /**
+     * Navegación por teclado del formulario: flechas y Tab mueven campos,
+     * izquierda/derecha ciclan el modo (LAN/Online) en el campo de destino,
+     * Enter conecta (o lanza el scan LAN), Backspace borra y Escape sale. Con
+     * el overlay LAN abierto sus teclas son modales.
+     *
+     * @return {@code true} si la tecla la consumió esta pantalla
+     */
     @Override
     public boolean keyDown(int keycode) {
         LanState state = lanState;
@@ -454,6 +462,12 @@ public final class ConnectView implements InputProcessor {
         }
     }
 
+    /**
+     * Teclea caracteres imprimibles (32..126) en el campo activo. Con el
+     * overlay LAN abierto es modal: no se teclea en el formulario.
+     *
+     * @return {@code true} si el carácter lo consumió esta pantalla
+     */
     @Override
     public boolean keyTyped(char character) {
         if (lanState != LanState.IDLE) {
@@ -468,36 +482,43 @@ public final class ConnectView implements InputProcessor {
         return false;
     }
 
+    /** No se usa: la interacción de esta pantalla es por pulsación de tecla. */
     @Override
     public boolean keyUp(int keycode) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchDragged(int screenX, int screenY, int pointer) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean mouseMoved(int screenX, int screenY) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean scrolled(float amountX, float amountY) {
         return false;

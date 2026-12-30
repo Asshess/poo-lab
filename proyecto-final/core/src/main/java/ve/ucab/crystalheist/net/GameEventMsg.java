@@ -330,6 +330,7 @@ public record GameEventMsg(EventKind kind, int heroId, int guardId, int damage,
                 NO_BONUS, 0, 0, 0, null);
     }
 
+    /** Tipo de mensaje: {@link MessageType#GAME_EVENT}. */
     @Override
     public MessageType type() {
         return MessageType.GAME_EVENT;

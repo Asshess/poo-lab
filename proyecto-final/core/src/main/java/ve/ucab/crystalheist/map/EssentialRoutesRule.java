@@ -11,11 +11,20 @@ import ve.ucab.crystalheist.model.Vec2;
  */
 public final class EssentialRoutesRule implements MapRule {
 
+    /** @return identificador corto de la regla: {@code "R2"}. */
     @Override
     public String id() {
         return "R2";
     }
 
+    /**
+     * Verifica que para cada jugador existan rutas {@code spawn → Núcleo} y
+     * {@code Núcleo → su zona} sin romper bloques (BFS): los bloques son
+     * táctica, nunca un candado.
+     *
+     * @param map mapa candidato
+     * @return la violación encontrada, o vacío si la cumple
+     */
     @Override
     public Optional<Violation> check(WorldMap map) {
         Vec2 core = map.core();

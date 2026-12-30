@@ -16,6 +16,7 @@ public record RoomJoined(String code, int hostId, int slot) implements Message {
         }
     }
 
+    /** Tipo de mensaje: {@link MessageType#ROOM_JOINED}. */
     @Override
     public MessageType type() {
         return MessageType.ROOM_JOINED;

@@ -13,21 +13,30 @@ public final class ArtificialWall implements Tile {
     private ArtificialWall() {
     }
 
+    /** @return {@code false}: el muro artificial bloquea el paso. */
     @Override
     public boolean isWalkable() {
         return false;
     }
 
+    /** @return {@code false}: no se rompe con disparos; solo el {@code World} lo retira al expirar. */
     @Override
     public boolean isDestructible() {
         return false;
     }
 
+    /**
+     * El muro artificial ignora el daño: no hay copia ni rotura.
+     *
+     * @param damage daño recibido (ignorada)
+     * @return esta misma instancia (el tile es inmutable)
+     */
     @Override
     public Tile onHit(int damage) {
         return this;
     }
 
+    /** @return código de protocolo {@code 3} (muro artificial, V9). */
     @Override
     public byte code() {
         return 3;

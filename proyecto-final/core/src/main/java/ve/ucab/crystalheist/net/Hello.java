@@ -24,6 +24,7 @@ public record Hello(int protocolVersion, String name, String serverPassword)
         }
     }
 
+    /** Tipo de mensaje: {@link MessageType#HELLO}. */
     @Override
     public MessageType type() {
         return MessageType.HELLO;

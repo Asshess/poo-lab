@@ -21,6 +21,7 @@ public record MoveIntent(int mask, int sequence) implements Message {
     public static final int SOUTH_BIT = 1 << 2;
     public static final int WEST_BIT = 1 << 3;
 
+    /** Tipo de mensaje: {@link MessageType#MOVE_INTENT}. */
     @Override
     public MessageType type() {
         return MessageType.MOVE_INTENT;

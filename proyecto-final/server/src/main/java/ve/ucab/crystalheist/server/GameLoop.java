@@ -26,6 +26,10 @@ public final class GameLoop {
     private long lastNow = -1;
     private long lastSnapshotAt = -1;
 
+    /**
+     * @param session partida que avanza: el loop invoca su {@code tick()}
+     *                (30 Hz) y su {@code broadcastSnapshot()} (20 Hz)
+     */
     public GameLoop(MatchSession session) {
         this.session = session;
     }

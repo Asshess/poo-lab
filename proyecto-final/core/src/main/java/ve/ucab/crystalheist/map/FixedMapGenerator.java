@@ -8,6 +8,15 @@ package ve.ucab.crystalheist.map;
  */
 public final class FixedMapGenerator implements MapGenerator {
 
+    /**
+     * Ignora {@code seed} y {@code style}: siempre devuelve {@code vault01}
+     * (el respaldo también pasa las 8 reglas). Si el recurso no carga es un bug
+     * del build, no un caso de juego.
+     *
+     * @param seed ignorada (el respaldo es fijo)
+     * @param style ignorado (el respaldo es fijo)
+     * @return el mapa de respaldo envuelto en {@link GeneratedMap}
+     */
     @Override
     public GeneratedMap generate(long seed, MapStyle style) {
         WorldMap map;

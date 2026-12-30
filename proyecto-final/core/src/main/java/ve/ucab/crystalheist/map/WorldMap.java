@@ -50,7 +50,7 @@ public final class WorldMap {
     /**
      * @return una copia de la retícula de tiles (copia por filas; los
      *         {@code Tile} son objetos de valor inmutables, ver
-     *         {@link DestructibleBlock#nextState}). El {@code World} la usa
+     *         {@link DestructibleBlock#onHit}). El {@code World} la usa
      *         como base de su retícula mutable; nadie más debe conservarla.
      */
     public Tile[][] grid() {
@@ -163,6 +163,7 @@ public final class WorldMap {
         return inBounds(col, row) && grid[row][col].isWalkable();
     }
 
+    /** @return resumen legible: dimensiones y número de bloques. */
     @Override
     public String toString() {
         return "WorldMap[" + width + "x" + height + ", bloques=" + crateCount + "]";

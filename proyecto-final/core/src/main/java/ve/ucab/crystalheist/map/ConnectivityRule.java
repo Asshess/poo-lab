@@ -10,11 +10,19 @@ import ve.ucab.crystalheist.model.Vec2;
  */
 public final class ConnectivityRule implements MapRule {
 
+    /** @return identificador corto de la regla: {@code "R1"}. */
     @Override
     public String id() {
         return "R1";
     }
 
+    /**
+     * Verifica que todas las casillas libres formen un solo grupo alcanzable
+     * desde el Núcleo (BFS): ni guardias, jugadores ni bonus aislados.
+     *
+     * @param map mapa candidato
+     * @return la violación encontrada, o vacío si la cumple
+     */
     @Override
     public Optional<Violation> check(WorldMap map) {
         Vec2 core = map.core();

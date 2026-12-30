@@ -138,6 +138,14 @@ public final class LaggySocket implements NetConnection {
         }
     }
 
+    /**
+     * Devuelve el siguiente mensaje de la cola de entrada (el hilo lector lo
+     * encola con su retraso simulado ya aplicado). Devuelve {@code null} si el
+     * canal cerró limpiamente y relanza el {@link IOException} de lectura si lo
+     * hubo.
+     *
+     * @return el siguiente mensaje, o {@code null} si el canal cerró
+     */
     @Override
     public Message read() throws IOException, ProtocolException {
         while (true) {
@@ -164,6 +172,12 @@ public final class LaggySocket implements NetConnection {
         }
     }
 
+    /**
+     * Encola el mensaje con su hora de entrega ({@code ahora + retraso de un
+     * solo sentido}); el hilo escritor lo pasa al socket real al vencer.
+     *
+     * @param message mensaje a enviar
+     */
     @Override
     public void write(Message message) throws IOException {
         if (closed) {
@@ -176,6 +190,10 @@ public final class LaggySocket implements NetConnection {
         outgoing.add(new Outgoing(message, System.nanoTime() + oneWayNanos));
     }
 
+    /**
+     * Cierra el canal (idempotente): interrumpe los hilos lector y escritor y
+     * cierra el socket delegado.
+     */
     @Override
     public void close() {
         if (closed) {
@@ -205,16 +223,22 @@ public final class LaggySocket implements NetConnection {
             this.deliverAtNanos = deliverAtNanos;
         }
 
+        /** @return el retraso restante hasta la entrega, expresado en {@code unit}. */
         @Override
         public long getDelay(TimeUnit unit) {
             return unit.convert(deliverAtNanos - System.nanoTime(), TimeUnit.NANOSECONDS);
         }
 
+        /** @return orden natural por instante de entrega (lo que vence primero, primero). */
         @Override
         public int compareTo(Delayed other) {
             return Long.compare(this.deliverAtNanos, ((Outgoing) other).deliverAtNanos);
         }
 
+        /**
+         * @return {@code true} si {@code other} es otro {@code Outgoing} con el
+         *         mismo mensaje y el mismo instante de entrega
+         */
         @Override
         public boolean equals(Object other) {
             if (this == other) {
@@ -227,6 +251,7 @@ public final class LaggySocket implements NetConnection {
                     && message.equals(outgoing.message);
         }
 
+        /** @return hash consistente con {@link #equals} (retraso + mensaje). */
         @Override
         public int hashCode() {
             return 31 * Long.hashCode(deliverAtNanos) + message.hashCode();

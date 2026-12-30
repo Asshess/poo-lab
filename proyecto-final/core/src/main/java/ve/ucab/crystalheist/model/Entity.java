@@ -11,6 +11,10 @@ public abstract class Entity extends GameObject {
 
     private Vec2 velocity = Vec2.ZERO;
 
+    /**
+     * @param id identificador único de la entidad
+     * @param position posición inicial
+     */
     protected Entity(int id, Vec2 position) {
         super(id, position);
     }
@@ -20,6 +24,12 @@ public abstract class Entity extends GameObject {
         return velocity;
     }
 
+    /**
+     * Fija la velocidad del último movimiento aplicado (el HUD, los tests y la
+     * IA la leen).
+     *
+     * @param velocity velocidad en casillas/segundo
+     */
     public void setVelocity(Vec2 velocity) {
         this.velocity = velocity;
     }

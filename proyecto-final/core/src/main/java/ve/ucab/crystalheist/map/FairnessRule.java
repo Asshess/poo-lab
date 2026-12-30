@@ -48,11 +48,20 @@ public final class FairnessRule implements MapRule {
         return new FairnessRule(Kind.CORE_TO_ZONE, GameConfig.MAP_FAIRNESS_CORE_ZONE);
     }
 
+    /** @return {@code "R3"} (ida, spawn → Núcleo) o {@code "R4"} (entrega, Núcleo → zona) según la magnitud medida. */
     @Override
     public String id() {
         return kind == Kind.SPAWN_TO_CORE ? "R3" : "R4";
     }
 
+    /**
+     * Mide la distancia por jugador ({@code spawn → Núcleo} en R3;
+     * {@code Núcleo → zona} en R4, BFS por camino) y verifica que la diferencia
+     * máxima no supere la tolerancia de la magnitud.
+     *
+     * @param map mapa candidato
+     * @return la violación con las distancias por jugador, o vacío si la cumple
+     */
     @Override
     public Optional<Violation> check(WorldMap map) {
         Vec2 core = map.core();

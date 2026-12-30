@@ -19,6 +19,7 @@ public record CreateRoom(RoomVisibility visibility) implements Message {
         }
     }
 
+    /** Tipo de mensaje: {@link MessageType#CREATE_ROOM}. */
     @Override
     public MessageType type() {
         return MessageType.CREATE_ROOM;

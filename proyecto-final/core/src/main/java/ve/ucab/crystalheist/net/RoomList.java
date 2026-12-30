@@ -16,6 +16,7 @@ public record RoomList(List<RoomInfo> rooms) implements Message {
         rooms = List.copyOf(rooms);
     }
 
+    /** Tipo de mensaje: {@link MessageType#ROOM_LIST}. */
     @Override
     public MessageType type() {
         return MessageType.ROOM_LIST;

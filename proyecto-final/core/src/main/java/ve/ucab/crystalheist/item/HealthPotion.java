@@ -12,25 +12,41 @@ import ve.ucab.crystalheist.rules.GameConfig;
  */
 public final class HealthPotion extends Bonus {
 
+    /**
+     * @param id identificador único del bonus
+     * @param position casilla donde aparece
+     */
     public HealthPotion(int id, Vec2 position) {
         super(id, position);
     }
 
+    /**
+     * Cura {@link GameConfig#HEAL_AMOUNT} HP al héroe (hasta su máximo).
+     *
+     * @param hero héroe que recogió la poción
+     */
     @Override
     public void apply(Hero hero) {
         hero.heal(GameConfig.HEAL_AMOUNT);
     }
 
+    /**
+     * Efecto instantáneo: no hay nada que revertir (no-op).
+     *
+     * @param hero héroe que recogió la poción
+     */
     @Override
     public void expire(Hero hero) {
         // Instantáneo: no hay efecto que revertir.
     }
 
+    /** @return {@code 0}: la curación es instantánea. */
     @Override
     public float getDuration() {
         return 0f;
     }
 
+    /** @return {@link #CODE_HEALTH}: código de tipo para el snapshot y el codec. */
     @Override
     public int typeCode() {
         return CODE_HEALTH;

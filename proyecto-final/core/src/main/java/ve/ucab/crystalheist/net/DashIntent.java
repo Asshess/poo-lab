@@ -12,6 +12,7 @@ package ve.ucab.crystalheist.net;
  */
 public record DashIntent() implements Message {
 
+    /** Tipo de mensaje: {@link MessageType#DASH_INTENT}. */
     @Override
     public MessageType type() {
         return MessageType.DASH_INTENT;

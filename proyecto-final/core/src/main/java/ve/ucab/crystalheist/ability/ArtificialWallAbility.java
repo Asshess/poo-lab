@@ -34,11 +34,22 @@ import ve.ucab.crystalheist.model.Vec2;
  */
 public final class ArtificialWallAbility implements SpecialAbility {
 
+    /** Tipo de habilidad: {@link AbilityType#ARTIFICIAL_WALL}. */
     @Override
     public AbilityType type() {
         return AbilityType.ARTIFICIAL_WALL;
     }
 
+    /**
+     * Intenta colocar las dos partes de la sabotaje (validadas de forma
+     * independiente por el {@code World}): el muro artificial en la casilla
+     * contigua a la que mira el Saboteador y la trampa explosiva en su propia
+     * casilla. Emite {@code WallPlaced} o {@code WallRejected} según el muro.
+     *
+     * @param hero saboteador que activa la habilidad
+     * @param world mundo donde se coloca y valida la conectividad
+     * @return {@code true} si al menos una de las dos partes se colocó
+     */
     @Override
     public boolean activate(Hero hero, World world) {
         Vec2 cell = world.wallTargetCell(hero);

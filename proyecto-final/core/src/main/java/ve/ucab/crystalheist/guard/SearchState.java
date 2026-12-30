@@ -24,11 +24,22 @@ public final class SearchState implements GuardState {
     private SearchState() {
     }
 
+    /** @return {@link GuardStateType#SEARCH}: el guardia busca al objetivo perdido. */
     @Override
     public GuardStateType type() {
         return GuardStateType.SEARCH;
     }
 
+    /**
+     * Va a la última posición conocida y, al llegar, gira mirando (barrido).
+     * Detecta de nuevo → {@link ChaseState}; tras
+     * {@value GameConfig#GUARD_SEARCH_TIMEOUT_SECONDS} s sin verlo →
+     * {@link PatrolState}.
+     *
+     * @param guard guardia que ejecuta el estado
+     * @param world mundo de la partida
+     * @param dt duración del tick en segundos
+     */
     @Override
     public void update(Guard guard, World world, float dt) {
         Hero target = guard.detectTarget(world);

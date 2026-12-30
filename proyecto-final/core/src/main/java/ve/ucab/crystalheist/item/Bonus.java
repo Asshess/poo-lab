@@ -37,10 +37,19 @@ public abstract class Bonus extends GameObject {
     /** Código de {@link Camouflage} en el snapshot/codec. */
     public static final int CODE_CAMOUFLAGE = 3;
 
+    /**
+     * @param id identificador único del bonus en la partida
+     * @param position casilla donde aparece (el sprite se centra ahí)
+     */
     protected Bonus(int id, Vec2 position) {
         super(id, position);
     }
 
+    /**
+     * @return área cuadrada de {@link GameConfig#BONUS_SIZE} de lado, centrada
+     *         en la posición (la colisión de recogida la resuelve el
+     *         {@code World})
+     */
     @Override
     public Rect bounds() {
         float s = GameConfig.BONUS_SIZE;

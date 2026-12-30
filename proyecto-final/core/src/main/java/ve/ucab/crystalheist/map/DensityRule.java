@@ -10,11 +10,20 @@ import ve.ucab.crystalheist.rules.GameConfig;
  */
 public final class DensityRule implements MapRule {
 
+    /** @return identificador corto de la regla: {@code "R6"}. */
     @Override
     public String id() {
         return "R6";
     }
 
+    /**
+     * Verifica que la proporción de piso esté entre
+     * {@link GameConfig#MAP_FLOOR_MIN_RATIO} y
+     * {@link GameConfig#MAP_FLOOR_MAX_RATIO} (los bloques cuentan como pared).
+     *
+     * @param map mapa candidato
+     * @return la violación encontrada, o vacío si la cumple
+     */
     @Override
     public Optional<Violation> check(WorldMap map) {
         int walkable = 0;

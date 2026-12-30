@@ -18,25 +18,43 @@ import ve.ucab.crystalheist.rules.GameConfig;
  */
 public final class SpeedBooster extends Bonus {
 
+    /**
+     * @param id identificador único del bonus
+     * @param position casilla donde aparece
+     */
     public SpeedBooster(int id, Vec2 position) {
         super(id, position);
     }
 
+    /**
+     * Activa el propulsor: el peso de los cristales cuenta con el coeficiente
+     * reducido y la velocidad suma {@link GameConfig#BOOSTER_SPEED_MULT}.
+     *
+     * @param hero héroe que recogió el propulsor
+     */
     @Override
     public void apply(Hero hero) {
         hero.setBoosterActive(true);
     }
 
+    /**
+     * Devuelve el coeficiente de peso y el multiplicador de velocidad a su
+     * valor normal.
+     *
+     * @param hero héroe que llevaba el efecto
+     */
     @Override
     public void expire(Hero hero) {
         hero.setBoosterActive(false);
     }
 
+    /** @return {@link GameConfig#BOOSTER_DURATION_SECONDS} segundos. */
     @Override
     public float getDuration() {
         return GameConfig.BOOSTER_DURATION_SECONDS;
     }
 
+    /** @return {@link #CODE_BOOSTER}: código de tipo para el snapshot y el codec. */
     @Override
     public int typeCode() {
         return CODE_BOOSTER;

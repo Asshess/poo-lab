@@ -238,6 +238,13 @@ public final class RoomMenuView implements InputProcessor {
     // InputProcessor
     // ------------------------------------------------------------------
 
+    /**
+     * Navegación del menú de salas: flechas y Tab mueven campos y el cursor de
+     * la lista pública, Enter/J activa (crear o unirse), P muestra u oculta el
+     * formulario de creación, Backspace borra el código y Escape sale.
+     *
+     * @return {@code true} si la tecla la consumió esta pantalla
+     */
     @Override
     public boolean keyDown(int keycode) {
         session.clearError(); // un error viejo no debe quedar pintado al navegar
@@ -298,6 +305,11 @@ public final class RoomMenuView implements InputProcessor {
         }
     }
 
+    /**
+     * Teclea el código de sala (solo con el campo {@code JOIN_ROOM} activo).
+     *
+     * @return {@code true} si el carácter lo consumió esta pantalla
+     */
     @Override
     public boolean keyTyped(char character) {
         if (form.field() == RoomMenuForm.Field.JOIN_ROOM
@@ -309,36 +321,43 @@ public final class RoomMenuView implements InputProcessor {
         return false;
     }
 
+    /** No se usa: el menú de salas se opera con pulsaciones de tecla. */
     @Override
     public boolean keyUp(int keycode) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchDragged(int screenX, int screenY, int pointer) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean mouseMoved(int screenX, int screenY) {
         return false;
     }
 
+    /** No se usa: esta pantalla se opera solo con teclado. */
     @Override
     public boolean scrolled(float amountX, float amountY) {
         return false;

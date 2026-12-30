@@ -16,7 +16,7 @@ import ve.ucab.crystalheist.client.WavWriter;
  * <pre>java -cp client/target/classes ve.ucab.crystalheist.client.dev.SfxGenerator client/src/main/resources</pre>
  * Los nombres generados son los de {@code SfxMap.SFX_NAMES} (test de
  * integridad: toda cue mapeada tiene su WAV). Cada WAV lleva su fila en
- * {@code CREDITS.md}.</p>
+ * {@code CREDITS.md}.
  */
 public final class SfxGenerator {
 
@@ -26,6 +26,15 @@ public final class SfxGenerator {
     private SfxGenerator() {
     }
 
+    /**
+     * Genera los WAV de efectos ({@code sfx/}) y música ({@code music/}) en el
+     * directorio de recursos (o el primero de {@code args}). Es una herramienta
+     * de desarrollo: se corre una vez o tras cambiar la síntesis; cada WAV
+     * lleva su fila en {@code CREDITS.md}.
+     *
+     * @param args opcional: directorio raíz de recursos (por defecto
+     *             {@code client/src/main/resources})
+     */
     public static void main(String[] args) {
         Path root = args.length > 0
                 ? Paths.get(args[0])

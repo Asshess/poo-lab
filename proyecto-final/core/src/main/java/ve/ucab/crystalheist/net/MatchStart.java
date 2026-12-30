@@ -75,12 +75,18 @@ public record MatchStart(long seed, MapStyle mapStyle, int cols, int rows, byte[
                 && features.equals(o.features) && mutator == o.mutator;
     }
 
+    /**
+     * Hash consistente con {@link #equals}: la cuadrícula se hashea por
+     * contenido (la igualdad generada por el record la compararía por
+     * referencia).
+     */
     @Override
     public int hashCode() {
         return Objects.hash(seed, mapStyle, cols, rows,
                 Arrays.hashCode(grid), core, spawns, zonas, hostId, features, mutator);
     }
 
+    /** Tipo de mensaje: {@link MessageType#MATCH_START}. */
     @Override
     public MessageType type() {
         return MessageType.MATCH_START;

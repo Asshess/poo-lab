@@ -22,26 +22,44 @@ import ve.ucab.crystalheist.rules.GameConfig;
  */
 public final class Supercharger extends Bonus {
 
+    /**
+     * @param id identificador único del bonus
+     * @param position casilla donde aparece
+     */
     public Supercharger(int id, Vec2 position) {
         super(id, position);
     }
 
+    /**
+     * Deja la habilidad lista de inmediato (cooldown a cero) y activa la
+     * ventana sin cooldown.
+     *
+     * @param hero héroe que recogió el supercargador
+     */
     @Override
     public void apply(Hero hero) {
         hero.abilityCooldown().reset();
         hero.setSupercharged(true);
     }
 
+    /**
+     * Cierra la ventana sin cooldown: los enfriamientos vuelven a su curso
+     * normal.
+     *
+     * @param hero héroe que llevaba el efecto
+     */
     @Override
     public void expire(Hero hero) {
         hero.setSupercharged(false);
     }
 
+    /** @return {@link GameConfig#SUPERCHARGER_DURATION_SECONDS} segundos. */
     @Override
     public float getDuration() {
         return GameConfig.SUPERCHARGER_DURATION_SECONDS;
     }
 
+    /** @return {@link #CODE_SUPERCHARGER}: código de tipo para el snapshot y el codec. */
     @Override
     public int typeCode() {
         return CODE_SUPERCHARGER;

@@ -16,7 +16,7 @@ import ve.ucab.crystalheist.rules.GameConfig;
  * clase distinta, resultado distinto— junto a {@link DestructibleBlock} y
  * los muros. La explosión en sí la orquesta el {@link ve.ucab.crystalheist.World}
  * (el tile es un valor inmutable: no tiene efectos), al estilo de
- * {@link #destroyBlockAt}.</p>
+ * {@link ve.ucab.crystalheist.World#destroyBlockAt}.</p>
  *
  * <p>Inmutable como todo tile: cada impacto produce una copia con el HP
  * reducido o el piso que queda al romperse. Con
@@ -42,11 +42,13 @@ public final class ExplosiveBarrel implements Tile {
         return hp;
     }
 
+    /** @return {@code false}: como un bloque, estorba el camino hasta que detonó. */
     @Override
     public boolean isWalkable() {
         return false; // como un bloque: estorba el camino hasta que detonó
     }
 
+    /** @return {@code true}: cuenta como bloque para validación y {@code crateCount}. */
     @Override
     public boolean isDestructible() {
         return true; // cuenta como bloque para validación y crateCount

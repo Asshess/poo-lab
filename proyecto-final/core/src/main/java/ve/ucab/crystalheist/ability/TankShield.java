@@ -15,11 +15,21 @@ import ve.ucab.crystalheist.rules.GameConfig;
  */
 public final class TankShield implements SpecialAbility {
 
+    /** Tipo de habilidad: {@link AbilityType#TANK_SHIELD}. */
     @Override
     public AbilityType type() {
         return AbilityType.TANK_SHIELD;
     }
 
+    /**
+     * Instala el escudo temporal (absorbe {@link GameConfig#SHIELD_ABSORB} de
+     * daño durante {@link GameConfig#SHIELD_DURATION_SECONDS}), arranca la
+     * embestida y emite su ruido (M1, doc 16 §M1).
+     *
+     * @param hero tanque que activa la habilidad
+     * @param world mundo donde se emite el ruido
+     * @return {@code true}: la activación siempre surte efecto
+     */
     @Override
     public boolean activate(Hero hero, World world) {
         hero.setShield(new Shield(GameConfig.SHIELD_ABSORB,

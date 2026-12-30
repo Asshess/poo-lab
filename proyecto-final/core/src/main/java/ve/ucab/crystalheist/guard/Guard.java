@@ -173,6 +173,10 @@ public class Guard extends Character {
         state = PatrolState.INSTANCE;
     }
 
+    /**
+     * @return área cuadrada de {@link GameConfig#GUARD_SIZE} centrada en la
+     *         posición (colisiones con héroes y proyectiles)
+     */
     @Override
     public Rect bounds() {
         float s = GameConfig.GUARD_SIZE;
@@ -218,6 +222,12 @@ public class Guard extends Character {
         invalidatePath();
     }
 
+    /**
+     * Avanza además el cooldown de golpe, el de reacción a ruidos y la cuenta
+     * de reaparición si está abatido.
+     *
+     * @param dt duración del tick en segundos
+     */
     @Override
     public void tickTimers(float dt) {
         super.tickTimers(dt);
@@ -228,6 +238,14 @@ public class Guard extends Character {
         }
     }
 
+    /**
+     * Un guardia abatido no hace IA (el {@code World} gestiona su muerte y
+     * reaparición); en vivo delega en el estado actual (State: patrulla,
+     * persecución o búsqueda).
+     *
+     * @param dt duración del tick en segundos
+     * @param world mundo de la partida
+     */
     @Override
     public void update(float dt, World world) {
         tickTimers(dt);

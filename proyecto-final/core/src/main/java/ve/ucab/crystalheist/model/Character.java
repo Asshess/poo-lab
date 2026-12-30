@@ -23,6 +23,12 @@ public abstract class Character extends Entity {
      */
     private int lastAttackerId = -1;
 
+    /**
+     * @param id identificador único del personaje
+     * @param position posición inicial (casillas flotantes)
+     * @param maxHp HP máximo (&ge; 1); el personaje nace con el HP lleno
+     * @param baseSpeed velocidad base en casillas/segundo
+     */
     protected Character(int id, Vec2 position, int maxHp, float baseSpeed) {
         super(id, position);
         if (maxHp < 1) {

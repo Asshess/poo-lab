@@ -10,6 +10,10 @@ public abstract class GameObject {
     private final int id;
     private Vec2 position;
 
+    /**
+     * @param id identificador único del objeto en la partida
+     * @param position posición inicial en unidades de casilla
+     */
     protected GameObject(int id, Vec2 position) {
         this.id = id;
         this.position = position;

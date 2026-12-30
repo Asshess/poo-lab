@@ -98,6 +98,12 @@ public final class MainView implements ApplicationListener {
         this.config = config;
     }
 
+    /**
+     * Carga la mezcla de audio ({@code audio.properties}; sin dispositivo de
+     * audio el juego sigue en silencio) y el perfil local ({@code
+     * profile.json}), y abre la pantalla inicial según el modo: partida solo,
+     * host (servidor embebido), online o menú de conexión.
+     */
     @Override
     public void create() {
         // Audio (F4): la mezcla se carga de audio.properties (defaults si
@@ -139,6 +145,7 @@ public final class MainView implements ApplicationListener {
         pixmap.dispose();
     }
 
+    /** Reenvía el redimensionado a la pantalla activa (solo u online). */
     @Override
     public void resize(int width, int height) {
         if (soloView != null) {
@@ -148,6 +155,7 @@ public final class MainView implements ApplicationListener {
         }
     }
 
+    /** Pinta la pantalla activa: solo, online, conexión, ajustes o menú. */
     @Override
     public void render() {
         if (soloView != null) {
@@ -163,14 +171,22 @@ public final class MainView implements ApplicationListener {
         }
     }
 
+    /** Sin acción: la ventana de escritorio no gestiona el ciclo de pausa. */
     @Override
     public void pause() {
     }
 
+    /** Sin acción: la ventana de escritorio no gestiona el ciclo de reanudación. */
     @Override
     public void resume() {
     }
 
+    /**
+     * Libera la pantalla activa (los ajustes primero, para que guarden la
+     * mezcla) y los recursos del menú; cierra el servidor embebido y el
+     * rescriptor LAN para no dejar hilos huérfanos (doc 13 §4.2). El audio es
+     * dueño de esta clase: se libera al final.
+     */
     @Override
     public void dispose() {
         // F4 fase 4: si el menú de ajustes sigue abierto al salir, se cierra

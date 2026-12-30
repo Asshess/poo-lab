@@ -89,6 +89,17 @@ public final class RuleBasedMapGenerator implements MapGenerator {
                 GameConfig.MAP_GENERATION_ATTEMPTS);
     }
 
+    /**
+     * Genera candidatos hasta {@code maxAttempts} veces: cada intento siembra
+     * un {@link Random} derivado de la semilla maestra, construye la retícula,
+     * coloca marcadores, guardias y cámaras, y la acepta si el validador no
+     * encuentra violaciones. Si agota los intentos, delega en el respaldo
+     * ({@link FixedMapGenerator}).
+     *
+     * @param seed semilla maestra de la partida (determinismo, regla 4)
+     * @param style estilo de mapa elegido en la sala
+     * @return el mapa generado, o el de respaldo si ninguno pasó la validación
+     */
     @Override
     public GeneratedMap generate(long seed, MapStyle style) {
         if (style == null) {

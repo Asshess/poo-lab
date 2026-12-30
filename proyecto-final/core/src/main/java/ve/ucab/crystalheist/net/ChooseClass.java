@@ -17,6 +17,7 @@ public record ChooseClass(HeroClass heroClass) implements Message {
         }
     }
 
+    /** Tipo de mensaje: {@link MessageType#CHOOSE_CLASS}. */
     @Override
     public MessageType type() {
         return MessageType.CHOOSE_CLASS;

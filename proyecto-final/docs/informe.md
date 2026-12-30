@@ -2,8 +2,8 @@
 
 **Materia:** Programación Orientada a Objetos (UCAB).
 **Entrega:** prueba en clase (enero de 2027; la fecha la fija la profesora).
-**Repositorio:** rama `feat/F3-reglas-completas`, tag de entrega
-`proyecto-final/v1.0`.
+**Repositorio:** `main` (merge `--no-ff` de `feat/F3-reglas-completas`), tag de
+entrega `proyecto-final/v1.0`.
 
 ---
 
@@ -65,7 +65,9 @@ dominio), `net` (protocolo), `util` (reloj inyectado).
 
 ## 3. Decisiones de diseño
 
-El registro vivo está en `docs/decisiones.md` (40+ filas). Las estructurales:
+El registro vivo está en `docs/decisiones.md`: su sección **«Guía de decisiones»
+resume cada decisión con su porqué y su solución** en lenguaje legible, y el
+registro cronológico completo la detalla fila por fila. Las estructurales:
 
 - **libGDX 1.14.2** en el cliente (el profe no restringe librerías); `core` y
   `server` quedan sin dependencias gráficas para poder testear el dominio puro.

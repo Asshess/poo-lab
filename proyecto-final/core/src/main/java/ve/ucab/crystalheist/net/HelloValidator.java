@@ -29,10 +29,20 @@ public final class HelloValidator {
      */
     public record Result(boolean accepted, ErrorCode error, String name) {
 
+        /**
+         * Resultado de conexión aceptada.
+         *
+         * @param name nombre ya validado y recortado
+         */
         public static Result ok(String name) {
             return new Result(true, null, name);
         }
 
+        /**
+         * Resultado de conexión rechazada.
+         *
+         * @param error código que explica el rechazo
+         */
         public static Result reject(ErrorCode error) {
             return new Result(false, error, null);
         }

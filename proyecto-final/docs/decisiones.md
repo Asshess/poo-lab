@@ -5,6 +5,208 @@ Si `docs/plan/` y este archivo discrepan, **manda este** y se actualiza el plan.
 
 Estados: ✅ confirmada por el usuario · 🟡 propuesta (pendiente confirmación) · ⚖️ decisión de dominio (del equipo/profesora)
 
+## Cómo leer este documento
+
+Dos capas, a propósito:
+
+1. **Esta guía** resume cada decisión en lenguaje legible: **qué se decidió**,
+   **por qué** (el problema o el motivo que la originó) y **cómo se resolvió**.
+   Es la capa para entender el proyecto y defenderlo en la entrega.
+2. **El registro cronológico** (las tablas de más abajo) es la fuente de verdad
+   completa: fila por fila, con fecha, estado y todos los detalles de
+   implementación (constantes, tests, runbooks, bugs cazados). Si algo se
+   contradice, manda el registro.
+
+## Guía de decisiones (qué, porqué y solución)
+
+### Toolchain y CI
+
+- **Java 21 LTS (temurin) para el proyecto final.** Porqué: la versión LTS fijada
+  al inicio (04/12) para local y CI; cambiar de JDK a mitad no aporta nada al
+  proyecto. Solución: temurin 21 en `~/tools/temurin-21` y en el workflow de CI
+  (`mvn -B -f proyecto-final/pom.xml verify`).
+- **Maven con empaquetado `maven-shade` (no assembly).** Porqué: los poms del
+  doc 12 ya lo fijaban y shade genera jars ejecutables con las dependencias
+  dentro. Solución: `server/target/server.jar` y `client/target/client.jar`.
+- **`persist-credentials: false` en el CI compartido.** Porqué: zizmor marcaba
+  6 hallazgos (el token de GitHub quedaba disponible para jobs que no hacen
+  push). Solución: desactivado en los 6 `actions/checkout` del workflow; ningún
+  job hace push, así que no rompe nada (aprobado por el usuario).
+
+### Red y protocolo
+
+- **Framing binario con prefijo de longitud; `ObjectOutputStream` prohibido.**
+  Porqué: la serialización de Java acopla las clases al wire, es frágil entre
+  versiones y lenta. Solución: `[int longitud][byte tipo][payload]` con
+  `DataInputStream`/`DataOutputStream`, tope de 64 KB por mensaje y
+  `Protocol.VERSION` que sube con cada cambio de mensaje (doc 04 §4).
+- **Versionado con bumps únicos por fase.** Porqué: servidor y cliente se
+  construyen juntos y ninguna build se publica fuera de la rama, así que los
+  cambios aditivos de una misma fase no exigen un bump intermedio. Solución: la
+  V4 se amplía sin bump durante F3 y después hay un bump por fase (V6 en F4
+  fase 5b, V7 en fase 7, V8 en fase 8, V9 en fase 9); todo mensaje nuevo lleva
+  su test de ida y vuelta y los docs 04/15 al día.
+- **Reconciliación de la predicción por tolerancia (0,5 casillas).** Porqué: el
+  snapshot de F2 no lleva la secuencia procesada y añadir un ack de secuencia
+  era un cambio de protocolo. Solución: el cliente avanza lo mismo que el
+  servidor en sintonía y se pega a la autoridad si diverge más de media
+  casilla (queda como propuesta: ack de secuencia en una fase posterior).
+- **Semilla de partida sorteada por la sala con `Random` inyectado.** Porqué:
+  determinismo (regla 4) y partidas reproducibles para demos y depuración.
+  Solución: `RoomUpdate` lleva la semilla, el lobby y el countdown la muestran,
+  y `MatchStart` genera el mapa con ella.
+- **`LaggySocket` para ejercitar la red real.** Porqué: hay que probar la
+  reconciliación con latencia y pérdida sin depender de una red mala de verdad.
+  Solución: decorador de `NetConnection` con 100 ms por sentido (RTT 200 ms,
+  flag `--lag`) y 5 % de pérdida de snapshots con semilla inyectada; los
+  mensajes de control no se pierden y un snapshot perdido no congela al héroe
+  (las posiciones son absolutas).
+- **"Alojar partida" = servidor embebido en el cliente.** Porqué: el enunciado
+  pide que el cliente aloje y `server` es headless sin libGDX (no hay
+  contaminación gráfica). Solución: `client.EmbeddedServer` envuelve
+  `server.GameServer` — única excepción a `client → core ← server`, aprobada por
+  el usuario; el anfitrión exige la clave de arranque y el lobby muestra puerto,
+  conectados e IPv4 físicas (filtrando puentes Docker).
+
+### Arquitectura
+
+- **`World` en `core`; `GameLoop`/`Room`/red en `server`; `LocalSession` en
+  `client`.** Porqué: la regla de dependencias `client → core ← server` exige
+  que el dominio no conozca ni la red ni el render. Solución: el modo solo
+  instancia el mismo `World` que simulará el servidor (confirmado 10/12).
+- **`Tile` es interfaz, no enum.** Porqué: los bloques llevan HP propio y su
+  `onHit` es polimorfismo (criterio de la materia); un enum no admite estado ni
+  herencia. Solución: `FloorTile`, `IndestructibleWall`, `DestructibleBlock`,
+  `ExplosiveBarrel` y `ArtificialWall` como objetos de valor inmutables (cada
+  impacto devuelve una copia, nunca muta); el Núcleo y las Zonas de Escape no
+  son tiles (posiciones registradas en `WorldMap`).
+- **`Bonus` es jerarquía de clases, no enum** (aunque el PROMPT de F3 decía
+  enum). Porqué: el UML del doc 02 exige `Bonus <<abstract>>` con `apply`/
+  `expire`/`getDuration` polimórficos; un enum rompería herencia y polimorfismo.
+  Solución: `Bonus` abstracta + `HealthPotion`/`SpeedBooster`/`Supercharger`/
+  `Camouflage` + `BonusFactory` con `Random` inyectado.
+- **El reloj de los bonus lo lleva el `World`, no el héroe.** Porqué: debe haber
+  un efecto a la vez por héroe y la expiración ha de ser determinista; el
+  héroe no debe exponer estado mutable. Solución: el `World` caduca el bonus
+  activo y llama a `expire()`; `Hero` solo guarda primitivos (`camouflaged`,
+  `boosterActive`, `supercharged`).
+- **`MatchRules` (Strategy del mutador) cubre solo lo que un mutador cambia.**
+  Porqué: mover todo el balance a `MatchRules` sería una abstracción
+  especulativa (AGENTS.md: «no agregues capas por si acaso»). Solución: 9
+  valores mutables (velocidad, peso, cooldowns, spawn de cristales, tope de
+  sueltos, duración, visión, brillo y ruido); el resto se queda en `GameConfig`.
+- **Mecánicas extra detrás de interruptores (`Features`).** Porqué: con los
+  interruptores apagados el juego debe comportarse exactamente como pide el PDF
+  (compuerta arcade) y el equipo decide en playtest qué queda encendido.
+  Solución: 9 switches (M1-M9); `Features.DEFAULT` enciende las prioridades 1-5
+  (mutadores, ruido, sobrecarga, líder marcado, premios) y deja apagadas cristal
+  mayor, barriles, variedad de guardias y esquiva hasta el playtest humano.
+- **Puerta única de daño: `Character.takeDamage`.** Porqué: regla 5 del
+  proyecto — escudo, invulnerabilidad y camuflaje se consultan en un solo sitio.
+  Solución: todo el daño (proyectiles, guardias, trampas, entorno) entra por
+  ahí; el escudo absorbe antes que el HP, el HP nunca baja de 0 y la
+  invulnerabilidad (spawn y post-golpe) cuenta con el tick, no con reloj de
+  pared.
+
+### Mapas procedurales
+
+- **Generación por reglas validadas (R1-R8) con respaldo fijo.** Porqué: un
+  mapa inválido (aislado, sin ruta, injusto) arruina la partida; el respaldo
+  garantiza que siempre haya mapa jugable. Solución: `RuleBasedMapGenerator`
+  intenta hasta 200 veces y, si agota, devuelve `vault01` (que también pasa las
+  8 reglas) con `fallback=true` y un `WARNING` en el log de la sala.
+- **Determinismo del generador.** Porqué: regla 4 — misma semilla, mismo mapa
+  (demos, tests y depuración). Solución: `Random` inyectado, cada candidato con
+  su `Random` derivado de la semilla maestra, 300 semillas por estilo en test y
+  simetría izquierda/derecha como invariante (barriles y cámaras en par
+  espejo).
+- **Contradicciones resueltas a favor del doc canónico.** Porqué: 01 §4.5 y 05
+  §2 discrepaban en los timers de Chase/Search; 05 es el doc de guardias.
+  Solución: manda 05 (1 s sin ver → Búsqueda; 3 s → Patrulla), anotado en el
+  código y en el registro.
+
+### Juego y combate
+
+- **Dos capas: LEGACY (PDF exacto) + FUN.** Porqué: la nota pide el juego del
+  enunciado y el equipo quiere un showcase de contraste; FUN es el modo por
+  defecto. Solución: todo lo extra vive detrás de `Features`/`Mutator`, con
+  prueba automática de que `NONE` se comporta como el PDF.
+- **El cooldown se consume al intentar, aunque la habilidad se rechace.**
+  Porqué: el spam de intenciones de muro cerraba rutas sin coste. Solución: el
+  cooldown se consume al intentar (decisión F1 fase 2, revisada por el usuario).
+- **Proyectiles con colisión DDA y héroe-proyectil por segmento-rectángulo.**
+  Porqué: la sonda por puntos dejaba pasar héroes y muros de 1 casilla entre
+  frames. Solución: barrido casilla a casilla (DDA) para proyectiles y
+  colisión segmento-rectángulo (slabs) para héroes.
+- **Muerte, respawn y depósito (RF-11/14/17).** Porqué: el RF-14 dice «en el
+  sitio» y un cristal dispersado dentro de un muro sería irrecuperable.
+  Solución: el derrame va a la casilla exacta de la muerte sin dispersión; el
+  depósito es en lote al pisar la zona propia (solo la casilla del centro y
+  solo la zona propia) y el cristal sale del mapa sumando al contador
+  `deposited`; respawn (5 s) e invulnerabilidad (2 s) son constantes distintas
+  de `GameConfig`.
+- **Victoria de Extracción con cuenta final, robo y muerte súbita.** Porqué:
+  RF-21/22 piden cuenta regresiva y la opción de robar al líder; había que fija
+  el orden de las reglas y qué pasa en los empate. Solución:
+  `ExtractionVictory` con estado (cuenta/súbita): robo de 1 depositado (no
+  transferencia, la cuenta se cancela si baja del tope), timer de robo solo con
+  un rival vivo en la zona del líder, muerte súbita de 30 s a igualdad y
+  `MatchEnd` difundido una sola vez al terminar el encuentro.
+- **Saboteador: una activación, dos efectos validados aparte.** Porqué: RF-06c
+  y la ambigüedad 4 de 01 §3; el muro debe validarse (BFS de conectividad + A*
+  de rutas de patrulla) y la trampa no debe dañar al dueño. Solución: muro en
+  la casilla enfrente + trampa en la casilla propia; «surtió efecto» si alguna
+  parte se coloca; eventos `WallPlaced`/`WallRejected` para que el cliente
+  marque la retícula local en ambos casos.
+
+### Audio y juice (F4)
+
+- **Audio 100 % síntesis procedural.** Porqué: sin assets externos ni licencias
+  que gestionar, y el equipo puede intercambiar packs CC0 después vía
+  `AssetCatalog` + `CREDITS.md`. Solución: `SfxSynth`/`MusicSynth` (38 SFX + 3
+  pistas, loops que casan en las fronteras para que el corte no suene a clic),
+  generados por `dev/SfxGenerator` con su fila en `CREDITS.md`.
+- **Efectos visuales como clases puras + fachada.** Porqué: display puro — la
+  simulación no los conoce y el servidor manda; además deben ser testeables sin
+  GL. Solución: 7 clases puras (`ScreenShake`, `Particles`, `FloatingTexts`,
+  `DamageFlash`, `HpBarTrail`, `Vignette`, `AlertBounce`) compuestas por
+  `MatchEffects`, cableada en `GameView` y `OnlineView` con semillas inyectadas.
+- **Niebla, minimapa, flechas e indicadores son display-only.** Porqué: el
+  servidor no debe conocer la presentación (la detección autoritativa de guardias
+  y camuflaje la decide el servidor, RF-08/20). Solución: `FogOfWar` (con
+  luces), `Minimap`, `EdgeArrow`, `NoiseWaves`, `HeroEffects` — sus constantes
+  de presentación viven en el cliente.
+
+### Salas, LAN y embebido
+
+- **`maxRooms`: 1 en LAN/embebido, 4 en online.** Porqué: el descubrimiento y
+  la sala única bastan en LAN; el matchmaking público necesita varias salas.
+  Solución: `RoomManager` en modos single/multi; la sala vacía cierra a los
+  10 s y una sala inactiva a los 10 min (nunca se cierra una sala en partida).
+- **El descubrimiento UDP vive en el anfitrión, no en `ServerMain`.** Porqué:
+  el servidor standalone (online/VPS) no usa descubrimiento (doc 13). Solución:
+  `LanResponder` lo arranca `MainView.startHosting()`; protocolo de texto
+  DISCOVER/OFFER en el puerto UDP 5556 (el juego usa TCP 5555).
+
+### Entrega y cierre
+
+- **RF-23 Modo Supervivencia diferida** (decisión explícita del usuario).
+  Porqué: el PDF no la pide, el plan 03 la marca como stretch y F4 ya entregó
+  las 9 mecánicas sobre un Extracción pulido y verificado. Solución:
+  `GameMode.SUPERVIVENCIA` queda como enum no jugable documentado; si el equipo
+  la quiere, el punto de entrada sería `Room`/`ExtractionVictory` con un
+  orquestador de oleadas propio.
+- **F5: caza de bugs y retirada de código muerto.** Porqué: una auditoría debe
+  encontrar fallos reales antes de entregar. Solución: determinismo de
+  `GameServer` (fuente inyectada + `--seed` en `ServerMain`),
+  `Camera.ALERT_LIMIT` → `GameConfig.CAMERA_ALERT_LIMIT`, retirados
+  `MatchOptions` y `RoomManager.liveConnections()` (nunca cableados o
+  duplicados) conservando los accessors de dominio documentados en el UML.
+
+**A partir de aquí: el registro cronológico completo** — fila por fila, con
+fecha, estado y detalles de implementación (constantes, tests, runbooks, bugs
+cazados). Es la fuente de verdad; la guía de arriba la resume.
+
 ## Toolchain
 
 | Fecha | Decisión | Estado |
@@ -114,6 +316,7 @@ Estados: ✅ confirmada por el usuario · 🟡 propuesta (pendiente confirmació
 | 29/12 | F4 fase 9 — M6 barriles explosivos + M7 variedad de guardias (`PROMPT-F4` §Fase 9, doc 16 §M6/§M7): (a) **M6**: `ExplosiveBarrel` es subclase de `Tile` (código 4, char `B`, `GameConfig.BARREL_HP = 1`, `onHit` propio — polimorfismo para el informe), no subclase de `DestructibleBlock`: el hp vive en cada clase porque el `Tile` es interfaz y heredar de clase concreta rompería el `fromCode` estático. **No revienta en el golpe**: `World` programa la detonación con retardo 0.2 s visible (`PendingBarrel` + dedup por celda) para que la cadena se vea (doc 16 §M6) y `updateBarrels` corre tras proyectiles en el tick. `explodeBarrel`: 30 de daño en radio 1.5 que **incluye al que rompió** — `takeDamage(30, -1)` deja `lastAttackerId` limpio (suicidio, no baja atribuida) y el daño a rivales se atribuye al rompedor (`creditDamage` + `addTrapDamage`: mismo contador que trampas, M8 «El Artificiero»; a los guardias no se les acredita nada (no hay héroe detrás)). Rompe bloques vecinos encadenando `scheduleBarrelExplosion` (los barriles vecinos detonan, los bloques normales se rompen). Ruido radio 10 fuente `NOISE_SOURCE_TRAP` (M1). **Flag apagado = PDF exacto**: `World.stripBarrels()` convierte los barriles a bloques destructibles **antes** de construir el mundo, así el grid de `MatchStart` nunca muestra un 4 y `crateCount` no cambia. (b) **Generador M6**: `convertBlocksToBarrels` convierte 2-4 bloques con **regla par-o-nada** (cada conversión lleva su espejo o no se hace): la simetría izquierda/derecha es invariante de test del generador y un barril suyo rompería esa promesa; el barril cuenta como bloque para caminos y conectividad (ninguna `MapRule` cambia). **Bug cazado por el test de 2-4 barriles** (ABIERTO semilla 14: 1 barril de 4): `fillDeadEnds` muraba barriles porque los contaba «piso» — un barril en callejón sin salida se convertía en muro en silencio; el relleno ahora salta las celdas `B`. (c) **M7 Sabueso**: subclase de `Guard` con **hooks** (`detectTarget`, `chaseSpeed()`, `contactDamage()` protegidos + `noiseSensitivity()`/`kindCode()` públicos) — los estados (`PatrolState`/`ChaseState`/`SearchState`) preguntan al hook en vez de usar `VisionSensor` fijo: herencia + polimorfismo sin duplicar la máquina de estados (diagrama `09` compartido). No ve: detecta por brillo ×1.5 (`SABUESO_SENSE_RADIUS_MUL`, mismo límite de muros `GUARD_GLOW_WALL_LIMIT`=2) y por ruido ×1.5 (`World.emitNoise` escala la sensibilidad por guardia con BFS por celdas transitables — sin corte por radio, el muro sí corta). 40 HP (`SABUESO_MAX_HP`), daño 15 (`SABUESO_CONTACT_DAMAGE`), persecución 5.0 (`SABUESO_CHASE_SPEED`); patrulla y búsqueda a la velocidad del común. Entra por `scaleGuards` pasados `SABUESO_AFTER_SECONDS = 180` s de reloj de mundo, con el **mismo intervalo y tope** que los comunes (el doc 16: «aparece pasados los 3 min»). El cliente lo pinta violeta (`Palette.SABUESO`) y **salta el cono** (no tiene). (d) **M7 Cámara**: NO es un `Guard` (no patrulla, no persigue, no muere por hp) — clase propia con `update(dt, world)` tickada por el `World` tras los guardias: fija en su casilla de muro, cono de 120° (`CAMERA_CONE_HALF_ANGLE_DEGREES = 60`) × 7 casillas (`CAMERA_RANGE`) que gira a 60°/s (`CAMERA_ROTATE_SPEED_DEGREES`); al detectar un héroe vivo con LOS alerta a los **2 guardias más cercanos** (`alertTo` + `GuardAlerted` + `addGuardAttracted` — cuenta para el título «Cebo» de M8) con cooldown `CAMERA_ALERT_COOLDOWN_SECONDS = 5`; nace con la partida (`Room.spawnCameras` desde `WorldMap.cameraSpawns()`, solo con `guardVariety` prendido — sin guardias no alertaría a nadie). El generador `placeCameras` va **al final** de la lista de colocación (doc 16 §M7: «su casilla ya era muro, la transitabilidad no cambia») y las coloca en par espejo o casilla sola de la columna central (simetría), mirando al menos un piso ortogonal (`looksAtFloor`): un cono sin nada que mirar es decoración muerta. Char `K`: la casilla queda `IndestructibleWall` en el grid y `Tile.fromChar('K')` devuelve null (marcador, como los spawns) — el cliente la pinta desde `cameras[]`, no desde el grid. 900/900 mapas generados traen 1-2 cámaras (escaneo con el generador real: el caso «mapa sin muros interiores» es degenerado y no sale). (e) **Protocolo — bump V9** (sin tipos nuevos, los 26 ordinales V8 intactos): el grid de `MatchStart` admite el código 4 (`Tile.fromCode` lo acepta); `SnapshotGuard` += `kind` al final (0 = común, 1 = sabueso; el codec rechaza `kind > 1` con `ProtocolException`, mismo criterio que el cristal y el bonus); `Snapshot` += `cameras[]` como noveno componente (`SnapshotCamera(id, xTenths, yTenths, angleTenths)` — el ángulo en décimas de grado; no se interpola, va del `reference()` como las trampas). Los componentes nuevos van al final del wire y los constructores de conveniencia de las fases 2/3/4 quedan intactos (guardias de conveniencia viajan `kind=0`; snapshots sin cámaras, lista vacía). Docs `04` §4/§5 y `15` §6 actualizados. (f) **Runbook `demo-f4-fase-9`** (solo bots, sin Xvfb, puerto 5564): bot A (anfitrión) con `-Dbot.barrels=true -Dbot.gvar=true` manda `SetMatchOptions` con barrels (bit 6) y guardVariety (bit 7) antes de listarse; los 3 con `-Dbot.barrelplay=true` **cazan barriles** (van al más cercano con vecino pisable y le disparan; tras la primera detonación confirmada por `BARREL_EXPLODED` esperan en el Núcleo). **Por qué cazar barriles y no jugar normal**: los bots normales depositan y la partida termina en ~100 s — antes de los 180 s del sabueso; con la caza nadie deposita, la partida se mantiene viva y el sabueso es **siempre** observable (además la detonación queda garantizada sin depender de que el bot tropezue con un barril). Sala GSTP: 1 cámara en el snapshot desde el inicio, cono girando en vivo (ang0 60→3040 entre latidos, coherente con 60°/s mod 360), 2 detonaciones, sabueso id=4 hp=40 a t=185, servidor sin SEVERE. `BotDod` += marcas `CAMS`/`SABUESO`/`BARREL_SHOT`/`EV BARREL_EXPLODED col=… row=…` y `HB` += `cams=N ang0=A sab=K`. Bugs del runbook cazados (corridas 1-2): el check de rotación medía con `sleep 12` fijo y perdió la carrera con el primer HB (t≈0, ultimoLatido arranca en 0) → espera por conteo de latidos; el awk imprimía `SI` y `END` sacaba también `SINDATOS` (exit dispara END) → bandera `stop`. (g) **Flags fuera de DEFAULT**: `barrels` y `guardVariety` quedan **apagados** en `Features.DEFAULT` (prioridad 6-9 del doc 16, hasta el playtest A/B del equipo humano) — con `Features.DEFAULT` el juego es el exacto del PDF (sin barriles en el grid, sin sabuesos ni cámaras). Tests: +26 (core 404): `WorldBarrelTest` 9, `SabuesoTest` 6, `WorldGuardVarietyTest` 8, generador +2 a 300 semillas por estilo, codec +1 rechazo y round-trip ampliado, `TileTest` actualizado; `ServerIntegrationTest` convierte el código 4 esperado a bloque (el servidor juega con DEFAULT). `mvn -q verify` verde con **794 tests** (core 404 / server 74 / client 316). **UML v16**: `02` += `ExplosiveBarrel`/`Sabueso`/`Camera`/`BarrelExploded` + API de `World`/`Guard`/`WorldMap`/`Tile` (estaba sin `code()`/`fromCode`); `13` += `SnapshotCamera`/`SnapshotGuard`/`cameras[]`/`VERSION = 9`; `09` += nota; re-exportados SVG+PNG. **SIN VERIFICAR** en vivo: barril pintado, cuerpo violeta del sabueso y cono de la cámara en pantalla (display puro; round-trip del codec los valida), cadena entre barriles vecinos en vivo (`WorldBarrelTest` la cubre), ruido del barril como onda visible (NOISE_EMITTED ya se verificó en fase 6) | ✅ implementado |
 | 29/12 | F4 fase 10 — UML v17, auditoría, video del DoD y cierre de F4 (`PROMPT-F4` §Fase 10): (a) **UML**: checklist `16` §9 completo — `02-clases-dominio-f0` v17 += `SfxMap` (catálogo de 38 SFX, `SfxCue`, `UiCue`, `eventCue`/`domainCue`/`bonusCue`/`pickupPitch` — pura) y `NoiseWaves` (olas M1 del cliente: `spawn`/`update(now)`/`active(now)`/`isEmpty`/`clear` — puras, poseídas por `OnlineView`) + relaciones; `Award`/`AwardsComputer`/`AwardTitle` ya estaban desde v15; `docs/uml/README.md` actualizado (las filas 02/09/13 llevaban desde F3 con datos viejos: 02 v9, 13 VERSION 5). Exportados SVG+PNG con mmdc (`-p` pptr-config + `-c` maxTextSize grande; PNG `-s 3`). (b) **Auditoría** `scripts/auditar.sh` EXIT 0: 794 tests, SpotBugs 0, gitleaks 0 fugas (171 commits), osv-scanner 0, zizmor 0; JaCoCo core 94,2 % / server 86,1 % / client 37,2 % (el client subió vs F3: la lógica pura de F4 sí es testeable). Los dos avisos de determinismo revisados a mano: `World.activeBonuses` es `LinkedHashMap`; `RoomManager.newCode` solo hace `contains()` sobre el `ConcurrentHashMap` (no lo itera). (c) **Video del DoD** (`demo-f4-video`, puerto 5565, servidor `--dev`): guion grabado con `ffmpeg -f x11grab` sobre Xvfb :95 — menú → ajustes → conexión LAN → lobby con mutador FRENESI → partida con 3 jugadores (bots con bigCrystal/dash/barriles/guardias-variedad vía `SetMatchOptions`) → detonación de barril → pantalla de fin con premios y rango. `BotDod` += `-Dbot.mutator=NOMBRE` (el anfitrión enciende el mutador; nombre desconocido → marca `MUTATOR_DESCONOCIDO` y cae a NONE) y `-Dbot.barrelplay=once` (caza UN barril y luego vuelve al juego normal: la partida SÍ termina con `MatchEnd` y premios — el video los necesita — y aun así hay detonación M6 garantizada; el modo `true` de los runbooks de fase 9 no cambia). Sala QZNS: **duración 130,6 s** (dentro de 100-140), h264 1024×520, brillo medio de los fotogramas 17,8-36,3, menú WHITE 100 px, ajustes GLOW 145 px, lobby CRYSTAL 160 px (línea «Mutador:»), barril 928 px en la captura de la detonación, fin GLOW 91 px + OCR «iGANO A!» + stats WHITE 1266 px + Rango BONUS_BOOSTER 405 px, premios difundidos antes del `MatchEnd`, cliente 130 s sin excepciones, servidor sin SEVERE. **Bug de calibración cazado en la corrida 1**: los checks de píxeles/OCR se corrían sobre fotogramas extraídos del video h264 y la compresión degrada la fuente bitmap (menú 70 px vs 100, lobby 5 px vs 160, fin GLOW 31 vs 91) — la puerta visual se mide sobre las capturas PNG de fidelidad completa y el video se verifica con ffprobe + brillo medio; además la pantalla de fin es oscura por diseño (overlay 0,75) y quedó fuera del check de brillo, y el guion se alargó (dwells + hold de fin) para llegar a los ~2 min del DoD. El OCR no lee la fuente bitmap del juego (probado psm 6/7/13, con y sin inversión): los checks duros son de píxeles; el OCR del título del ganador sí funciona. El video (12 MB) queda commiteado en `docs/runbooks/demo-f4-video/video-f4.mp4` (≤ 25 MB). (d) **cierre-F4.md** escrito (formato `cierre-F3.md`) y **fila AI-LOG** de F10. **SIN VERIFICAR** heredado anotado en `cierre-F4.md` §5 | ✅ cerrado |
 | 29/12 | F5 — RF-23 Modo Supervivencia: **DEJADA DIFERIDA por decisión explícita del usuario** al reevaluarla en el cierre de F4 (se le plantearon las opciones con recomendación). Motivos: el PDF no la pide, el plan `03` la marca como stretch con trigger «rol B con capacidad» (del equipo humano), y F4 ya entregó las 9 mecánicas M1-M9 + audio + juice + video DoD sobre un Extracción pulido y verificado. `GameMode.SUPERVIVENCIA` queda en el código como enum no jugable (documentado); si el equipo lo quiere después, el punto de entrada sería `Room`/`ExtractionVictory` con un orquestador de oleadas propio. | ⏸ diferida (decisión del usuario) |
+| 30/12 | **Documentación exhaustiva** (objetivo del usuario: «absolutamente todo el código documentado, cada decisión con su porqué y su solución, legible»): (a) **Javadoc en los 183 métodos públicos/protected que no lo tenían** (core 128, client 52, server 3; 0 tipos sin documentar): overrides de interfaces (`type()`, `activate()`, `isWalkable()`, `check()`, `apply()`…), constructores, `main`, accessors y métodos de modelo (`Vec2`, `Entity`…), todos en español y con el porqué del comportamiento (códigos de protocolo, constantes de `GameConfig`, docs de referencia). Verificado: escáner de brechas en 0, `mvn -q compile` EXIT 0. (b) **Guía legible de decisiones** (sección «Cómo leer este documento» de este archivo): cada decisión agrupada por tema con **qué / porqué / solución** en lenguaje claro; el registro cronológico queda como fuente de verdad. Motivo: las filas del registro eran párrafos densos de hasta 2 000 caracteres — completas pero ilegibles de un vistazo. | ✅ hecho |
 | 30/12 | F5 (endurecer y entregar) — caza de bugs y UML final: (a) **Determinismo (regla 4)**: `GameServer` ya no usa `new Random()` suelto — el constructor de 2 args siembra con `System.nanoTime()` y `ServerMain` acepta `--seed SEMILLA` para partidas reproducibles (códigos de sala y semillas de partida salen de esa fuente inyectada); los tests deterministas siguen inyectando su `Random`. (b) **Números de balance (regla 3)**: el límite de guardias alertados por detección de cámara pasa de `Camera.ALERT_LIMIT` (constante suelta) a `GameConfig.CAMERA_ALERT_LIMIT`. (c) **Código muerto**: se retira `MatchOptions` (record de `rules` diseñado en F4 5a pero **nunca cableado** — el protocolo viaja con `SetMatchOptions` y `MatchStart`/`RoomUpdate` llevan features/mutador/estilo por separado) y `RoomManager.liveConnections()` (duplicado exacto de `playersConnected()`). **Se conservan** los accessors de estado del dominio (`Hero.dashSecondsLeft`, `Projectile.ownerId`, `Shield.absorbCapacity/absorbLeft/secondsLeft`, `ClientSession.isOpen`): son la lado de lectura de la API pública documentada en el UML (encapsulamiento — campos `private` + getters) y borrarlos en un code freeze sería churn de API sin beneficio funcional; AGENTS.md pide «getters solo si hacen falta» y estos se documentan como API intencional. (d) **UML v18**: `01-casos-de-uso` **v2 final** (añade solo/alojar/descubrimiento LAN/ajustes/mutador/esquiva/premios-revancha), nuevo `15-actividad-partida` (flujo completo de una partida de Extracción, fiel a `Room`+`ExtractionVictory`), `02` v18 (sin `MatchOptions`/`liveConnections` + nota F5); `docs/uml/README.md` actualizado y la lista «Faltan» cerrada (casos de uso, actividad y plantillas de issue/PR en `.github/`). (e) **`scripts/auditar.sh`**: `mvn -q verify` → `mvn -q clean verify` (un `verify` incremental sobre bytecode rancio de otro módulo dio un `IL_INFINITE_LOOP` **falso** en `GameLoop.advance`; tras `clean` el hallazgo desaparece — una auditoría contra clases rancio no es una auditoría). | ✅ hecho |
 
 ## Equipo

@@ -12,6 +12,7 @@ package ve.ucab.crystalheist.net;
  */
 public record HelloAccepted(int yourId, boolean devMode) implements Message {
 
+    /** Tipo de mensaje: {@link MessageType#HELLO_ACCEPTED}. */
     @Override
     public MessageType type() {
         return MessageType.HELLO_ACCEPTED;

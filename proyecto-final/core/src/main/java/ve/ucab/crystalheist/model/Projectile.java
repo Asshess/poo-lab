@@ -92,6 +92,10 @@ public final class Projectile extends Entity {
         return pierceLeft;
     }
 
+    /**
+     * @return área cuadrada de {@link GameConfig#PROJECTILE_SIZE} centrada en
+     *         la posición (colisión con héroes y guardias)
+     */
     @Override
     public Rect bounds() {
         float s = GameConfig.PROJECTILE_SIZE;

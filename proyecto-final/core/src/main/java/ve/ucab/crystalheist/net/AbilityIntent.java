@@ -13,6 +13,7 @@ import ve.ucab.crystalheist.model.Direction;
  */
 public record AbilityIntent(Direction direction) implements Message {
 
+    /** Tipo de mensaje: {@link MessageType#ABILITY_INTENT}. */
     @Override
     public MessageType type() {
         return MessageType.ABILITY_INTENT;

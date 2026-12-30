@@ -7,7 +7,8 @@ package ve.ucab.crystalheist.net;
  * un entero big-endian con el número de bytes que le siguen (el byte de tipo
  * más el payload), seguido de esos bytes. Todo mensaje cabe en un máximo de
  * {@link #MAX_MESSAGE_BYTES} bytes y se codifica con
- * {@link DataOutputStream}/{@link DataInputStream}: está prohibido
+ * {@link java.io.DataOutputStream}/{@link java.io.DataInputStream}: está
+ * prohibido
  * {@link java.io.ObjectOutputStream} (regla 7 de {@code AGENTS.md}).</p>
  *
  * <p>Cualquier cambio de mensaje sube {@link #VERSION} y actualiza los docs

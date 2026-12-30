@@ -25,22 +25,32 @@ public final class DestructibleBlock implements Tile {
         return hp;
     }
 
+    /** @return {@code false}: el bloque estorba el paso hasta que se rompe. */
     @Override
     public boolean isWalkable() {
         return false;
     }
 
+    /** @return {@code true}: acumula daño y deja su casilla como piso. */
     @Override
     public boolean isDestructible() {
         return true;
     }
 
+    /**
+     * Acumula daño: devuelve una copia con el HP reducido o el piso que queda
+     * al romperse (nunca muta este tile).
+     *
+     * @param damage puntos de daño recibidos (&ge; 0)
+     * @return copia con HP reducido, o {@link FloorTile} si se rompió
+     */
     @Override
     public Tile onHit(int damage) {
         int restante = hp - damage;
         return restante <= 0 ? FloorTile.INSTANCE : new DestructibleBlock(restante);
     }
 
+    /** @return código de protocolo {@code 2} (bloque destructible). */
     @Override
     public byte code() {
         return 2;

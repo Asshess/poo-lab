@@ -10,6 +10,7 @@ public record ListRooms() implements Message {
     /** Instancia única (el mensaje no tiene payload). */
     public static final ListRooms INSTANCE = new ListRooms();
 
+    /** Tipo de mensaje: {@link MessageType#LIST_ROOMS}. */
     @Override
     public MessageType type() {
         return MessageType.LIST_ROOMS;

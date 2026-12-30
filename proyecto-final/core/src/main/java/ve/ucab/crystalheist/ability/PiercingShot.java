@@ -12,11 +12,21 @@ import ve.ucab.crystalheist.rules.GameConfig;
  */
 public final class PiercingShot implements SpecialAbility {
 
+    /** Tipo de habilidad: {@link AbilityType#PIERCING_SHOT}. */
     @Override
     public AbilityType type() {
         return AbilityType.PIERCING_SHOT;
     }
 
+    /**
+     * Lanza el disparo perforante en la dirección a la que mira el héroe
+     * (atraviesa hasta {@link GameConfig#PIERCE_MAX_BLOCKS} bloques) y emite
+     * el ruido ampliado de M1 (doc 16 §M1).
+     *
+     * @param hero tirador que activa la habilidad
+     * @param world mundo donde se crea el proyectil
+     * @return {@code true}: la activación siempre surte efecto
+     */
     @Override
     public boolean activate(Hero hero, World world) {
         world.spawnProjectile(hero, hero.facing(), GameConfig.PIERCE_DAMAGE,

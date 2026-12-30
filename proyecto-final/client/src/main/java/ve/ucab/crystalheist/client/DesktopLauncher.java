@@ -54,6 +54,13 @@ public final class DesktopLauncher {
         return cfg;
     }
 
+    /**
+     * Punto de entrada del cliente de escritorio: carga la configuración
+     * ({@code client.properties} + banderas), crea la ventana Lwjgl3 con
+     * {@link MainView} y su configuración de ventana (768×448, vsync).
+     *
+     * @param args banderas de arranque (host, puerto, nombre, modo, clave, lag)
+     */
     public static void main(String[] args) {
         LauncherConfig config = LauncherConfig.load(PROPERTIES_FILE, args);
         new Lwjgl3Application(new MainView(config), windowConfig());

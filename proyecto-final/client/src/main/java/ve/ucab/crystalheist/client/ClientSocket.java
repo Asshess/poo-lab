@@ -136,6 +136,14 @@ public final class ClientSocket implements NetConnection {
         }
     }
 
+    /**
+     * Codifica el mensaje con el codec tipado y lo escribe en el canal.
+     * Sincronizado con el hilo de ping: ambos pueden escribir a la vez. Un
+     * {@link ProtocolException} al codificar se envuelve en
+     * {@link IOException}.
+     *
+     * @param message mensaje a enviar
+     */
     @Override
     public void write(Message message) throws IOException {
         synchronized (writeLock) {
@@ -151,6 +159,10 @@ public final class ClientSocket implements NetConnection {
         }
     }
 
+    /**
+     * Cierra el canal (idempotente) e interrumpe el hilo de ping; las lecturas
+     * y escrituras posteriores ven el socket cerrado.
+     */
     @Override
     public void close() {
         if (closed) {

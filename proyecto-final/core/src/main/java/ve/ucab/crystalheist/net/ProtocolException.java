@@ -11,10 +11,15 @@ public class ProtocolException extends Exception {
 
     private static final long serialVersionUID = 1L;
 
+    /** @param message descripción del fallo de protocolo */
     public ProtocolException(String message) {
         super(message);
     }
 
+    /**
+     * @param message descripción del fallo de protocolo
+     * @param cause excepción que lo originó
+     */
     public ProtocolException(String message, Throwable cause) {
         super(message, cause);
     }

@@ -46,6 +46,7 @@ public record RoomUpdate(String code, List<RoomPlayer> players, MapStyle mapStyl
         players = List.copyOf(players);
     }
 
+    /** Tipo de mensaje: {@link MessageType#ROOM_UPDATE}. */
     @Override
     public MessageType type() {
         return MessageType.ROOM_UPDATE;

@@ -141,6 +141,10 @@ public abstract class Hero extends Character {
     /** Dirección del dash en curso (la mirada al inicio; no gira a mitad). */
     private Vec2 dashDirection = Vec2.ZERO;
 
+    /**
+     * Crea el héroe con las reglas estándar (sin mutador: {@link Mutator#NONE},
+     * todos los factores valen 1).
+     */
     protected Hero(int id, String name, HeroClass heroClass, Vec2 position,
             SpecialAbility ability) {
         this(id, name, heroClass, position, ability, MatchRules.of(Mutator.NONE));
@@ -621,12 +625,23 @@ public abstract class Hero extends Character {
         return dashSecondsLeft;
     }
 
+    /**
+     * @return área cuadrada de {@link GameConfig#HERO_SIZE} centrada en la
+     *         posición (colisiones, picks de bonus y disparos)
+     */
     @Override
     public Rect bounds() {
         float s = GameConfig.HERO_SIZE;
         return new Rect(position().x() - s / 2f, position().y() - s / 2f, s, s);
     }
 
+    /**
+     * Avanza además la carga de la habilidad y, si está muerto, la cuenta de
+     * reaparición. Los efectos de bonus no llevan reloj aquí: el {@code World}
+     * caduca el bonus activo y llama a {@code expire}.
+     *
+     * @param dt duración del tick en segundos
+     */
     @Override
     public void tickTimers(float dt) {
         super.tickTimers(dt);
@@ -639,6 +654,15 @@ public abstract class Hero extends Character {
         }
     }
 
+    /**
+     * Paso de simulación del héroe: con dash en curso se desliza en la
+     * dirección fijada al inicio (el salto no gira a mitad, M9); si no, aplica
+     * la intención de movimiento con colisión por eje. Un héroe muerto no se
+     * actualiza (el {@code World} gestiona la reaparición).
+     *
+     * @param dt duración del tick en segundos
+     * @param world mundo de la partida (colisiones y resolución de movimiento)
+     */
     @Override
     public void update(float dt, World world) {
         if (!isAlive()) {

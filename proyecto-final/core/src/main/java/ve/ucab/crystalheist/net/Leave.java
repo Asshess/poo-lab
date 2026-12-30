@@ -9,6 +9,7 @@ public record Leave() implements Message {
     /** Instancia única (el mensaje no tiene payload). */
     public static final Leave INSTANCE = new Leave();
 
+    /** Tipo de mensaje: {@link MessageType#LEAVE}. */
     @Override
     public MessageType type() {
         return MessageType.LEAVE;

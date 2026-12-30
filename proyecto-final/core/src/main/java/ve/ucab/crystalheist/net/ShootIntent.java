@@ -6,7 +6,7 @@ import ve.ucab.crystalheist.model.Direction;
  * Disparo primario en una dirección (RF-06). El servidor valida cadencia y
  * genera el proyectil.
  *
- * @param dirección de la mira (en el modo obligatorio, cardinal)
+ * @param direction dirección de la mira (en el modo obligatorio, cardinal)
  */
 public record ShootIntent(Direction direction) implements Message {
 
@@ -16,6 +16,7 @@ public record ShootIntent(Direction direction) implements Message {
         }
     }
 
+    /** Tipo de mensaje: {@link MessageType#SHOOT_INTENT}. */
     @Override
     public MessageType type() {
         return MessageType.SHOOT_INTENT;

@@ -32,11 +32,22 @@ public final class ChaseState implements GuardState {
     private ChaseState() {
     }
 
+    /** @return {@link GuardStateType#CHASE}: el guardia persigue al héroe. */
     @Override
     public GuardStateType type() {
         return GuardStateType.CHASE;
     }
 
+    /**
+     * Persigue al héroe detectado (A* throttled + daño al colisionar). Sin
+     * objetivo a la vista, avanza hacia la última posición conocida y, tras
+     * {@value GameConfig#GUARD_LOSE_SIGHT_SECONDS} s, pasa a
+     * {@link SearchState} emitiendo {@code GuardLostTarget}.
+     *
+     * @param guard guardia que ejecuta el estado
+     * @param world mundo de la partida
+     * @param dt duración del tick en segundos
+     */
     @Override
     public void update(Guard guard, World world, float dt) {
         Hero target = guard.detectTarget(world);

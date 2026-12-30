@@ -31,6 +31,15 @@ public final class ServerMain {
     private ServerMain() {
     }
 
+    /**
+     * Arranca el servidor headless: configura el logging, interpreta las
+     * banderas ({@code --port}, {@code --password}, {@code --dev},
+     * {@code --seed}), inyecta la fuente de aleatoriedad (regla 4 de
+     * {@code AGENTS.md}), crea el {@link GameServer} con su hook de apagado y
+     * espera la interrupción (Ctrl-C).
+     *
+     * @param args banderas de arranque (ver el Javadoc de la clase)
+     */
     public static void main(String[] args) throws Exception {
         LogManager.getLogManager().reset();
         for (java.util.logging.Handler handler : Logger.getLogger("").getHandlers()) {

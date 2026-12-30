@@ -18,6 +18,10 @@ public final class MessageRateLimiter {
     private final int limitPerSecond;
     private final ArrayDeque<Long> timestamps = new ArrayDeque<>();
 
+    /**
+     * @param clock reloj inyectado (determinismo, regla 4)
+     * @param limitPerSecond máximo de mensajes por ventana deslizante de 1 s (&ge; 1)
+     */
     public MessageRateLimiter(Clock clock, int limitPerSecond) {
         if (limitPerSecond < 1) {
             throw new IllegalArgumentException("el límite debe ser >= 1: " + limitPerSecond);

@@ -11,11 +11,19 @@ public final class NoDeadEndRule implements MapRule {
 
     private static final int[][] N4 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
+    /** @return identificador corto de la regla: {@code "R7"}. */
     @Override
     public String id() {
         return "R7";
     }
 
+    /**
+     * Verifica que no haya casillas libres con un solo vecino libre fuera de lo
+     * protegido: evita rincones donde se atascan guardias y jugadores.
+     *
+     * @param map mapa candidato
+     * @return la violación con el primer callejón, o vacío si la cumple
+     */
     @Override
     public Optional<Violation> check(WorldMap map) {
         boolean[][] prot = ProtectedCells.forMap(map);

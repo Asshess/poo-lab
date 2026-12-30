@@ -9,6 +9,7 @@ package ve.ucab.crystalheist.net;
  */
 public record Ping(long timestamp) implements Message {
 
+    /** Tipo de mensaje: {@link MessageType#PING}. */
     @Override
     public MessageType type() {
         return MessageType.PING;

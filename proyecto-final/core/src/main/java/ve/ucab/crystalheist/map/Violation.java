@@ -17,6 +17,7 @@ public record Violation(String rule, String detail) {
         }
     }
 
+    /** @return representación legible: {@code "regla: detalle"}. */
     @Override
     public String toString() {
         return rule + ": " + detail;

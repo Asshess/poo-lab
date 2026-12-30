@@ -14,11 +14,21 @@ import ve.ucab.crystalheist.rules.GameConfig;
  */
 public final class GuardPlacementRule implements MapRule {
 
+    /** @return identificador corto de la regla: {@code "R8"}. */
     @Override
     public String id() {
         return "R8";
     }
 
+    /**
+     * Verifica que cada guardia esté a al menos
+     * {@link GameConfig#MAP_GUARD_MIN_SPAWN_DISTANCE} pasos de todos los spawns
+     * y a {@link GameConfig#MAP_GUARD_MIN_CORE_DISTANCE} del Núcleo, contando
+     * la distancia en el grafo de piso.
+     *
+     * @param map mapa candidato
+     * @return la violación encontrada, o vacío si la cumple
+     */
     @Override
     public Optional<Violation> check(WorldMap map) {
         List<Vec2> guards = map.guardSpawns();

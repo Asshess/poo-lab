@@ -17,14 +17,38 @@ import ve.ucab.crystalheist.rules.MatchRules;
  */
 public final class Tank extends Hero {
 
+    /**
+     * Crea el héroe con las reglas estándar (sin mutador).
+     *
+     * @param id identificador único en la partida
+     * @param name nombre visible del jugador
+     * @param position casilla de aparición
+     */
     public Tank(int id, String name, Vec2 position) {
         super(id, name, HeroClass.TANK, position, new TankShield());
     }
 
+    /**
+     * Crea el héroe con las reglas de balance de la partida (Strategy del
+     * mutador, doc 16 §M3).
+     *
+     * @param id identificador único en la partida
+     * @param name nombre visible del jugador
+     * @param position casilla de aparición
+     * @param rules reglas de balance (cadencia, cooldowns, brillo, peso y velocidad)
+     */
     public Tank(int id, String name, Vec2 position, MatchRules rules) {
         super(id, name, HeroClass.TANK, position, new TankShield(), rules);
     }
 
+    /**
+     * Durante la embestida, los bloques destructibles del camino se rompen al
+     * contacto y se le acreditan al Tanque (S10); el resto del movimiento lo
+     * resuelve {@code super.update}.
+     *
+     * @param dt duración del tick en segundos
+     * @param world mundo de la partida
+     */
     @Override
     public void update(float dt, World world) {
         if (isCharging()) {

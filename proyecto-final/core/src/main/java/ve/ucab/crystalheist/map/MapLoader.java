@@ -27,7 +27,7 @@ import ve.ucab.crystalheist.model.Vec2;
  * su casilla queda como piso y solo se registran como coordenadas en el
  * {@link WorldMap}. Excepción: {@code K} — la cámara va montada en el muro,
  * así que su casilla queda {@link IndestructibleWall}—. El barril {@code B}
- * sí es un tile ({@link ExplosiveBarrel}).</p>
+ * sí es un tile ({@link ExplosiveBarrel}).
  */
 public final class MapLoader {
 

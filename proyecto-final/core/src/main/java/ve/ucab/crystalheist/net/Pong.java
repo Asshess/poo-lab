@@ -7,6 +7,7 @@ package ve.ucab.crystalheist.net;
  */
 public record Pong(long timestamp) implements Message {
 
+    /** Tipo de mensaje: {@link MessageType#PONG}. */
     @Override
     public MessageType type() {
         return MessageType.PONG;

@@ -15,6 +15,7 @@ public record QuickPlay() implements Message {
     /** Instancia única (el mensaje no tiene payload). */
     public static final QuickPlay INSTANCE = new QuickPlay();
 
+    /** Tipo de mensaje: {@link MessageType#QUICK_PLAY}. */
     @Override
     public MessageType type() {
         return MessageType.QUICK_PLAY;

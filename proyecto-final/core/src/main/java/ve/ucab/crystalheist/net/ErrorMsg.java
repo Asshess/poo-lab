@@ -16,6 +16,7 @@ public record ErrorMsg(ErrorCode code) implements Message {
         }
     }
 
+    /** Tipo de mensaje: {@link MessageType#ERROR_MSG}. */
     @Override
     public MessageType type() {
         return MessageType.ERROR_MSG;

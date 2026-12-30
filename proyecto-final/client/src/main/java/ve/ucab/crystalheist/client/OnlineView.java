@@ -325,6 +325,14 @@ public final class OnlineView {
     public void resize(int width, int height) {
     }
 
+    /**
+     * Un frame del modo online: limpia el fondo, actualiza música y sting por
+     * estado, destruye el menú de salas y el de ajustes si el estado de la
+     * sesión cambió (para no dejar un InputProcessor sobre otra pantalla) y
+     * pinta la pantalla correspondiente al estado ({@code CONNECTING},
+     * {@code ROOM_MENU}, {@code LOBBY}, {@code COUNTDOWN}, {@code MATCH},
+     * {@code GAME_OVER}, {@code DISCONNECTED}).
+     */
     public void render() {
         float dt = Gdx.graphics.getDeltaTime();
         Gdx.gl.glClearColor(GameView.Palette.BG.r, GameView.Palette.BG.g, GameView.Palette.BG.b, 1f);

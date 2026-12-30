@@ -92,6 +92,12 @@ public final class LanResponder implements Runnable, AutoCloseable {
         return socket.getLocalPort();
     }
 
+    /**
+     * Bucle del hilo daemon: recibe datagramas UDP y responde a cada
+     * {@code DISCOVER} válido con su {@code OFFER} (nombre del host, puerto TCP
+     * y jugadores). Un paquete raro o un {@code close()} no tumbran el
+     * rescriptor: se loguean y se sigue escuchando.
+     */
     @Override
     public void run() {
         byte[] buf = new byte[256];

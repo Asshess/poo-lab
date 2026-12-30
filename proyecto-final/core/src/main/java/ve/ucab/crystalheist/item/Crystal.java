@@ -122,7 +122,7 @@ public final class Crystal {
 
     /**
      * Marca el cristal como mayor (F4 M5, doc 16 §M5): vale y pesa 3
-     * unidades. Lo llama el {@link ve.ucab.crystalheist.EnergyCore} al
+     * unidades. Lo llama el {@link ve.ucab.crystalheist.map.EnergyCore} al
      * disparar la sobrecarga con el flag {@code bigCrystal} prendido; los
      * cristales normales nacen con {@link #KIND_NORMAL}.
      */

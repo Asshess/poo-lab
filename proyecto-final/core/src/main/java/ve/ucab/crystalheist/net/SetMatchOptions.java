@@ -30,6 +30,7 @@ public record SetMatchOptions(Features features, Mutator mutator) implements Mes
         }
     }
 
+    /** Tipo de mensaje: {@link MessageType#SET_MATCH_OPTIONS}. */
     @Override
     public MessageType type() {
         return MessageType.SET_MATCH_OPTIONS;

@@ -22,6 +22,7 @@ public record MatchEnd(int winnerId, List<PlayerResult> results) implements Mess
         results = List.copyOf(results);
     }
 
+    /** Tipo de mensaje: {@link MessageType#MATCH_END}. */
     @Override
     public MessageType type() {
         return MessageType.MATCH_END;

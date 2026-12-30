@@ -15,6 +15,7 @@ public record Rematch() implements Message {
     /** Instancia única (el mensaje no tiene payload). */
     public static final Rematch INSTANCE = new Rematch();
 
+    /** Tipo de mensaje: {@link MessageType#REMATCH}. */
     @Override
     public MessageType type() {
         return MessageType.REMATCH;

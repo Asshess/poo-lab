@@ -19,6 +19,7 @@ public record JoinRoom(String code) implements Message {
         }
     }
 
+    /** Tipo de mensaje: {@link MessageType#JOIN_ROOM}. */
     @Override
     public MessageType type() {
         return MessageType.JOIN_ROOM;
