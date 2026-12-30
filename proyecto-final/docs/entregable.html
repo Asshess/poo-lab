@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Crystal Heist 2D — Entregable</title>
+<meta name="description" content="Entregable del proyecto final de Programación Orientada a Objetos (UCAB): juego 2D top-down cliente-servidor en Java para 3 jugadores en red.">
+<style>
+  :root {
+    --bg: #0a0e14;
+    --panel: #101823;
+    --panel-2: #0d1420;
+    --border: #1e2a3a;
+    --text: #e8f4ff;
+    --muted: #8fa3b8;
+    --crystal: #46e0ff;
+    --glow: #a8f3ff;
+    --guard: #ff4d5e;
+    --tank: #ff9a3d;
+    --bonus: #52e07c;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.65;
+    font-size: 16px;
+  }
+  ::selection { background: var(--crystal); color: var(--bg); }
+
+  /* ---------- Navegación ---------- */
+  nav {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(10, 14, 20, 0.92);
+    backdrop-filter: blur(6px);
+    border-bottom: 1px solid var(--border);
+    padding: 0.6rem 1.2rem;
+    display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem;
+    align-items: baseline;
+  }
+  nav .brand { font-family: var(--mono); font-weight: 700; color: var(--crystal); margin-right: 0.6rem; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 0.85rem; }
+  nav a:hover, nav a:focus-visible { color: var(--glow); }
+
+  main { max-width: 980px; margin: 0 auto; padding: 0 1.4rem 4rem; }
+
+  /* ---------- Hero ---------- */
+  header.hero { padding: 4.5rem 0 3rem; text-align: left; }
+  .gem { display: inline-block; vertical-align: -0.12em; }
+  h1 {
+    font-size: clamp(2.2rem, 6vw, 3.6rem);
+    font-weight: 800; letter-spacing: -0.02em; line-height: 1.1;
+  }
+  h1 .accent { color: var(--crystal); }
+  .tagline { color: var(--muted); font-size: 1.1rem; max-width: 46rem; margin-top: 0.9rem; }
+  .meta { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); margin-top: 1.4rem; }
+  .meta b { color: var(--text); font-weight: 600; }
+
+  .stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1px; background: var(--border);
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    margin-top: 2.2rem;
+  }
+  .stat { background: var(--panel); padding: 1rem 1.1rem; }
+  .stat .num { font-family: var(--mono); font-size: 1.7rem; font-weight: 700; color: var(--crystal); }
+  .stat .lbl { font-size: 0.8rem; color: var(--muted); margin-top: 0.15rem; }
+
+  /* ---------- Secciones ---------- */
+  section { margin-top: 3.4rem; }
+  h2 {
+    font-size: 1.5rem; font-weight: 750; letter-spacing: -0.01em;
+    padding-bottom: 0.5rem; margin-bottom: 1.2rem;
+    border-bottom: 1px solid var(--border);
+  }
+  h2 .hash { color: var(--crystal); font-family: var(--mono); margin-right: 0.45rem; }
+  h3 { font-size: 1.05rem; font-weight: 700; margin: 1.4rem 0 0.5rem; }
+  p { margin-bottom: 0.8rem; max-width: 60rem; }
+  ul, ol { margin: 0 0 0.9rem 1.4rem; max-width: 58rem; }
+  li { margin-bottom: 0.35rem; }
+  a { color: var(--crystal); }
+  code {
+    font-family: var(--mono); font-size: 0.85em;
+    background: var(--panel-2); border: 1px solid var(--border);
+    padding: 0.1em 0.4em; border-radius: 4px; color: var(--glow);
+  }
+  pre {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 0.9rem 1.1rem; overflow-x: auto; margin: 0.6rem 0 1.1rem;
+    font-family: var(--mono); font-size: 0.82rem; line-height: 1.6; color: var(--text);
+  }
+  pre code { background: none; border: none; padding: 0; color: inherit; }
+  pre .c { color: var(--muted); }
+
+  /* ---------- Tarjetas ---------- */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.9rem; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1.1rem 1.2rem;
+  }
+  .card h3 { margin: 0 0 0.45rem; }
+  .card p, .card li { font-size: 0.9rem; color: var(--muted); margin-bottom: 0.4rem; }
+  .card b, .card strong { color: var(--text); }
+  .card code { font-size: 0.78rem; }
+  .card .where { font-family: var(--mono); font-size: 0.75rem; color: var(--crystal); display: block; margin-bottom: 0.5rem; }
+
+  .pill {
+    display: inline-block; font-family: var(--mono); font-size: 0.72rem;
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 0.1rem 0.6rem; color: var(--muted); margin: 0 0.3rem 0.3rem 0;
+  }
+  .pill.on { color: var(--bonus); border-color: #1d4a2e; }
+  .pill.off { color: var(--guard); border-color: #4a1d24; }
+
+  /* ---------- Tablas ---------- */
+  table { width: 100%; border-collapse: collapse; margin: 0.6rem 0 1.2rem; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); font-weight: 600; }
+  td b { color: var(--glow); }
+  tr:last-child td { border-bottom: none; }
+
+  /* ---------- Decisiones (details) ---------- */
+  details {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    margin-bottom: 0.7rem; overflow: hidden;
+  }
+  details[open] { border-color: #2a3c52; }
+  summary {
+    cursor: pointer; padding: 0.85rem 1.1rem; font-weight: 650; font-size: 0.98rem;
+    list-style: none; display: flex; gap: 0.6rem; align-items: baseline;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "◆"; color: var(--crystal); font-size: 0.7rem; flex-shrink: 0; }
+  summary:hover, summary:focus-visible { background: var(--panel-2); }
+  details .body { padding: 0 1.1rem 1rem 2.2rem; }
+  details .body p { font-size: 0.92rem; margin-bottom: 0.55rem; }
+  .lbl-que, .lbl-porque, .lbl-solucion {
+    font-family: var(--mono); font-size: 0.7rem; font-weight: 700; margin-right: 0.4rem;
+  }
+  .lbl-que { color: var(--glow); }
+  .lbl-porque { color: var(--tank); }
+  .lbl-solucion { color: var(--bonus); }
+
+  /* ---------- Diagrama arquitectura ---------- */
+  .arch {
+    display: flex; align-items: stretch; gap: 0.6rem;
+    margin: 1rem 0 1.4rem;
+  }
+  .arch .box {
+    flex: 1 1 0; min-width: 0;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1rem 0.9rem; text-align: center;
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .arch .box.core { border-color: var(--crystal); box-shadow: 0 0 24px rgba(70, 224, 255, 0.12); }
+  .arch .box .t { font-family: var(--mono); font-weight: 700; color: var(--crystal); font-size: 1.05rem; }
+  .arch .box .d { font-size: 0.78rem; color: var(--muted); margin-top: 0.3rem; line-height: 1.45; }
+  .arch .arrow {
+    flex: 0 0 auto; align-self: center;
+    font-family: var(--mono); color: var(--muted); font-size: 1.4rem;
+  }
+  @media (max-width: 640px) {
+    .arch { flex-direction: column; }
+    .arch .arrow { transform: rotate(90deg); }
+  }
+
+  .callout {
+    border-left: 3px solid var(--crystal); background: var(--panel-2);
+    padding: 0.7rem 1rem; border-radius: 0 8px 8px 0; margin: 0.8rem 0 1.1rem;
+    font-size: 0.92rem;
+  }
+  .callout.warn { border-left-color: var(--tank); }
+
+  footer {
+    border-top: 1px solid var(--border); margin-top: 4rem; padding-top: 1.4rem;
+    color: var(--muted); font-size: 0.85rem;
+  }
+  footer .mono { font-family: var(--mono); font-size: 0.78rem; }
+
+  @media print {
+    nav { display: none; }
+    body { background: #fff; color: #111; }
+    .card, details, .stat, pre, .callout, .arch .box { background: #f4f7fa; border-color: #ccd; color: #111; }
+    .card p, .card li, .tagline, .meta, .stat .lbl, td, th { color: #333; }
+    details .body { display: block; }
+  }
+</style>
+</head>
+<body>
+
+<nav aria-label="Secciones">
+  <span class="brand">◆ crystal-heist</span>
+  <a href="#problema">Problema</a>
+  <a href="#arquitectura">Arquitectura</a>
+  <a href="#poo">POO</a>
+  <a href="#patrones">Patrones</a>
+  <a href="#decisiones">Decisiones</a>
+  <a href="#calidad">Calidad</a>
+  <a href="#ejecutar">Cómo jugar</a>
+  <a href="#limites">Límites</a>
+</nav>
+
+<main>
+
+<header class="hero">
+  <h1>
+    <svg class="gem" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+      <polygon points="22,3 39,16 22,41 5,16" fill="none" stroke="#46e0ff" stroke-width="2.5"/>
+      <polygon points="22,3 28,16 22,41 16,16" fill="rgba(70,224,255,0.25)"/>
+      <line x1="5" y1="16" x2="39" y2="16" stroke="#46e0ff" stroke-width="1.5"/>
+    </svg>
+    Crystal Heist <span class="accent">2D</span>
+  </h1>
+  <p class="tagline">
+    Juego 2D top-down cliente-servidor en Java para 3 jugadores en red. En el Modo
+    Extracción cada jugador roba cristales del Núcleo de Energía y los deposita en
+    su propia Zona de Escape: gana el primero en depositar 10 y conservarlos
+    durante la cuenta regresiva final, con guardias de IA patrullando el mapa.
+  </p>
+  <p class="meta">
+    <b>Programación Orientada a Objetos</b> · UCAB ·
+    Java 21 · Maven · libGDX 1.14.2 ·
+    tag <b>proyecto-final/v1.0</b>
+  </p>
+
+  <div class="stats" role="list" aria-label="Cifras del proyecto">
+    <div class="stat" role="listitem"><div class="num">792</div><div class="lbl">tests JUnit 5, 0 fallos</div></div>
+    <div class="stat" role="listitem"><div class="num">94 %</div><div class="lbl">cobertura del dominio (core)</div></div>
+    <div class="stat" role="listitem"><div class="num">0</div><div class="lbl">bugs de SpotBugs · 0 fugas de gitleaks</div></div>
+    <div class="stat" role="listitem"><div class="num">16</div><div class="lbl">diagramas UML fieles al código</div></div>
+    <div class="stat" role="listitem"><div class="num">V9</div><div class="lbl">protocolo binario versionado</div></div>
+  </div>
+</header>
+
+<!-- ============ PROBLEMA ============ -->
+<section id="problema">
+  <h2><span class="hash">01</span>El problema</h2>
+  <p>
+    Construir un juego 2D top-down <b>cliente-servidor en Java</b> para
+    <b>3 jugadores en red</b> que aplique los pilares de POO de la materia. Los
+    3 jugadores <b>compiten entre sí</b>: cada uno roba cristales del Núcleo de
+    Energía del centro del mapa y los deposita en su propia Zona de Escape. El
+    mapa está lleno de <b>guardias con IA</b> (Patrulla → Persecución →
+    Búsqueda) que detectan por visión y brillo, y de <b>bonus</b> que se revelan
+    al romper bloques. Hay 3 clases con habilidad polimórfica (Tirador, Tanque,
+    Saboteador), mapas generados por semilla y salas múltiples.
+  </p>
+  <p>Restricciones del enunciado que marcaron todo el diseño:</p>
+  <ul>
+    <li><b>El servidor manda:</b> el cliente solo envía <i>intenciones</i>; el
+      servidor decide daño, recolección, depósito, mapa y victoria.</li>
+    <li><b>Un hilo por sala:</b> solo el hilo de la <code>Room</code> toca su
+      <code>World</code>; los hilos de red meten comandos en una cola.</li>
+    <li><b>Determinismo:</b> aleatoriedad con <code>Random</code> de semilla
+      inyectada, nunca <code>Math.random()</code>; iteración con orden fijo.</li>
+    <li><b>Sin Singleton:</b> dependencias inyectadas por constructor (facilita
+      los tests).</li>
+  </ul>
+</section>
+
+<!-- ============ ARQUITECTURA ============ -->
+<section id="arquitectura">
+  <h2><span class="hash">02</span>Arquitectura</h2>
+  <div class="arch" role="img" aria-label="El cliente y el servidor dependen del núcleo; entre sí nunca se importan.">
+    <div class="box">
+      <div class="t">client/</div>
+      <div class="d">libGDX: render, audio,<br>input, menús</div>
+    </div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="box core">
+      <div class="t">core/</div>
+      <div class="d">dominio puro + protocolo<br>(SIN libGDX, SIN Swing)</div>
+    </div>
+    <div class="arrow" aria-hidden="true">←</div>
+    <div class="box">
+      <div class="t">server/</div>
+      <div class="d">headless: salas, game loop,<br>snapshots</div>
+    </div>
+  </div>
+  <p>
+    Regla de dependencias <code>client → core ← server</code>: <b>cliente y
+    servidor nunca se importan entre sí</b>; solo hablan por el protocolo
+    binario de <code>core.net</code> — framing
+    <code>[int longitud][byte tipo][payload]</code>, máximo 64 KB por mensaje,
+    <code>ObjectOutputStream</code> prohibido. Cada cambio de mensaje sube
+    <code>Protocol.VERSION</code> y lleva su test de ida y vuelta (hoy en V9:
+    26 tipos de mensaje, 28 clases de evento, 10 códigos de error).
+  </p>
+  <div class="callout">
+    <b>Única excepción aprobada:</b> el botón «Alojar partida» del cliente
+    envuelve el servidor headless (<code>client.EmbeddedServer</code>) para
+    jugar sin instalar nada. Ningún otro archivo de <code>client</code> importa
+    <code>server</code>.
+  </div>
+  <h3>El servidor autoritativo en la práctica</h3>
+  <ul>
+    <li>El servidor simula a 30 ticks/s y difunde <b>snapshots a 20 Hz</b>; el
+      cliente predice su propio movimiento e <b>interpola</b> el resto a t−100 ms.</li>
+    <li>Si el cliente diverge más de media casilla del servidor, se pega a la
+      autoridad (reconciliación por tolerancia).</li>
+    <li>La predicción se puede ejercitar de verdad con <code>--lag 200</code>
+      (<code>LaggySocket</code>: 100 ms por sentido y 5 % de pérdida de
+      snapshots con semilla inyectada).</li>
+    <li>La partida es <b>reproducible</b>: misma semilla → mismo mapa y mismos
+      sorteos (<code>--seed</code> en el servidor).</li>
+  </ul>
+</section>
+
+<!-- ============ POO ============ -->
+<section id="poo">
+  <h2><span class="hash">03</span>Pilares de POO sobre el código real</h2>
+  <div class="cards">
+    <div class="card">
+      <h3>Abstracción</h3>
+      <span class="where">GameObject · Entity · Character · Tile · Bonus · SpecialAbility</span>
+      <p>Modelan el concepto y no se instancian. <code>Tile</code> es una
+      <b>interface</b> con 5 implementaciones: piso, muro indestructible, bloque
+      destructible, muro artificial y barril explosivo.</p>
+    </div>
+    <div class="card">
+      <h3>Herencia</h3>
+      <span class="where">Character → Hero → Shooter / Tank / Saboteur · Guard → Sabueso</span>
+      <p>Los héroes comparten HP, movimiento e inventario; el
+      <b>Sabueso</b> reutiliza la máquina de estados del guardia y solo cambia
+      <i>cómo</i> detecta (hooks <code>protected</code>).</p>
+    </div>
+    <div class="card">
+      <h3>Polimorfismo</h3>
+      <span class="where">useAbility() · bonus.apply() · tile.onHit() · takeDamage()</span>
+      <p>El <code>World</code> llama al método sin saber la subclase concreta.
+      Todo el daño entra por <b>una sola puerta</b>
+      (<code>Character.takeDamage</code>): escudo → invulnerabilidad →
+      camuflaje, resuelto en un solo sitio.</p>
+    </div>
+    <div class="card">
+      <h3>Encapsulamiento</h3>
+      <span class="where">campos private · getters de solo lectura · Inventory&lt;T&gt;</span>
+      <p>HP, cooldown e inventario solo cambian por métodos: imposible llegar a
+      HP negativo o a un cooldown saltado. El servidor nunca expone setters
+      públicos.</p>
+    </div>
+    <div class="card">
+      <h3>Composición</h3>
+      <span class="where">Hero tiene Inventory · SpecialAbility · Cooldown</span>
+      <p>«Tiene un» en vez de «es un»: la habilidad se cambia por composición,
+      no por subclase. El <code>World</code> compone Núcleo, victoria y salas.</p>
+    </div>
+    <div class="card">
+      <h3>Interfaces y contratos</h3>
+      <span class="where">Tile · Bonus · GuardState · Message (sealed) · MapRule · Clock</span>
+      <p>Contratos pequeños y sustituibles. El <code>Clock</code> inyectable es
+      lo que hace <b>determinista</b> el juego en los tests (cero
+      <code>Thread.sleep</code>).</p>
+    </div>
+    <div class="card">
+      <h3>Genéricos y colecciones</h3>
+      <span class="where">Inventory&lt;T&gt; · LinkedHashMap · TreeMap</span>
+      <p>Reuso de genéricos (Lab 3) y estructuras con <b>orden de iteración
+      fijo</b>: requisito de determinismo, nunca <code>HashMap</code> para
+      decidir nada.</p>
+    </div>
+    <div class="card">
+      <h3>Excepciones propias</h3>
+      <span class="where">ProtocolException · MapIntegrityException · LobbyFullException</span>
+      <p>Errores del dominio en vez de <code>RuntimeException</code>
+      genéricas; ninguna excepción se traga en silencio.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PATRONES ============ -->
+<section id="patrones">
+  <h2><span class="hash">04</span>Patrones donde resuelven un problema real</h2>
+  <p>Sin capas «por si acaso»: cada patrón está donde elimina un problema concreto.</p>
+  <table>
+    <thead><tr><th>Patrón</th><th>Dónde</th><th>Qué problema resuelve</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>State</b></td>
+        <td><code>Guard</code> + <code>PatrolState</code> / <code>ChaseState</code> / <code>SearchState</code></td>
+        <td>El guardia cambia de comportamiento sin <code>if</code>s sobre un enum.</td>
+      </tr>
+      <tr>
+        <td><b>Strategy</b></td>
+        <td><code>SpecialAbility</code> por clase; <code>Mutator</code>/<code>MatchRules</code> para el balance</td>
+        <td>Sustituir algoritmos (habilidad, mutador) sin tocar <code>World</code> ni <code>Hero</code>.</td>
+      </tr>
+      <tr>
+        <td><b>Factory</b></td>
+        <td><code>HeroFactory</code>, <code>BonusFactory</code>, <code>RuleBasedMapGenerator</code></td>
+        <td>Creación centralizada con dependencias inyectadas (testeable).</td>
+      </tr>
+      <tr>
+        <td><b>Observer</b></td>
+        <td><code>GameEvent</code> / <code>GameEventListener</code></td>
+        <td>Audio y efectos nacen de eventos de dominio: la simulación no conoce la presentación.</td>
+      </tr>
+      <tr>
+        <td><b>Template Method</b> (hooks)</td>
+        <td><code>Guard</code> → <code>Sabueso</code> sobrescribe <code>detectTarget</code>, <code>chaseSpeed</code>, <code>contactDamage</code></td>
+        <td>Varía la detección sin duplicar la máquina de estados.</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3>Las mecánicas extra viven detrás de interruptores</h3>
+  <p>
+    9 mecánicas adicionales (M1–M9) tras flags <code>Features</code>: con
+    <code>Features.NONE</code> el juego es <b>idéntico al PDF del enunciado</b>.
+    Defaults actuales (<code>Features.DEFAULT</code>) — el equipo las decide con
+    playtest A/B:
+  </p>
+  <p>
+    <span class="pill on">mutadores ✓</span><span class="pill on">ruido ✓</span><span class="pill on">sobrecarga ✓</span><span class="pill on">líder marcado ✓</span><span class="pill on">premios ✓</span><span class="pill off">cristal mayor ✗</span><span class="pill off">barriles ✗</span><span class="pill off">variedad de guardias ✗</span><span class="pill off">esquiva ✗</span>
+  </p>
+</section>
+
+<!-- ============ DECISIONES ============ -->
+<section id="decisiones">
+  <h2><span class="hash">05</span>Decisiones: qué, porqué y solución</h2>
+  <p>
+    Las decisiones estructurales del proyecto. El registro completo (con fechas,
+    constantes y tests) vive en <code>docs/decisiones.md</code>; cada una se
+    resume aquí en tres líneas. Haz clic para desplegar.
+  </p>
+
+  <details>
+    <summary>Protocolo binario con prefijo de longitud; ObjectOutputStream prohibido</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> Cada mensaje viaja como
+      <code>[int longitud][byte tipo][payload]</code> con
+      <code>DataInputStream</code>/<code>DataOutputStream</code>, tope de 64 KB.</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> La serialización de Java
+      acopla las clases al wire, es frágil entre versiones y lenta.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> Framing manual +
+      <code>Protocol.VERSION</code> que sube con cada cambio de mensaje (hoy V9),
+      test de ida y vuelta por mensaje y docs 04/15 al día.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>El servidor decide todo; el cliente solo envía intenciones</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> Daño, cooldowns, recolección,
+      depósito, mapa y victoria se resuelven exclusivamente en el servidor.</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> Es la regla de oro del
+      enunciado y evita que un cliente modificado gane trampas.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> El cliente predice su
+      propio movimiento para que se sienta fluido y se reconcilia por tolerancia
+      (0,5 casillas) contra los snapshots del servidor.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Tile es interfaz, no enum</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> Cinco implementaciones:
+      <code>FloorTile</code>, <code>IndestructibleWall</code>,
+      <code>DestructibleBlock</code>, <code>ArtificialWall</code>,
+      <code>ExplosiveBarrel</code>.</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> Los bloques llevan HP propio
+      y su <code>onHit</code> es polimorfismo (criterio de la materia); un enum
+      no admite estado ni herencia.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> Objetos de valor
+      inmutables: cada impacto devuelve una copia, nunca muta.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Bonus es jerarquía de clases, no enum</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> <code>Bonus</code> abstracta con
+      <code>apply()</code>/<code>expire()</code> polimórficos y
+      <code>BonusFactory</code>.</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> El UML exige
+      <code>Bonus &lt;&lt;abstract&gt;&gt;</code> con comportamiento
+      polimórfico; un enum rompería herencia.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> Cuatro subclases
+      (poción, propulsor, sobrecarga, camuflaje); el reloj de expiración lo
+      lleva el <code>World</code> para que haya un efecto a la vez por héroe y
+      sea determinista.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Mapas generados por semilla con reglas de validez y respaldo fijo</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> <code>RuleBasedMapGenerator</code>
+      valida cada candidato con 8 reglas (<code>MapRule</code>: conectividad,
+      rutas esenciales, sin callejones, equidad…).</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> Un mapa inválido (aislado,
+      sin ruta, injusto) arruina la partida.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> Hasta 200 intentos y, si
+      agota, respaldo <code>vault01</code> (que también pasa las 8 reglas) con
+      <code>WARNING</code> en el log. 300 semillas por estilo en CI; misma
+      semilla → mismo mapa.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Balance fuera del código de juego</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> Todos los números viven en
+      <code>GameConfig</code>; el <code>World</code> lee un
+      <code>MatchRules</code> ya calculado.</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> Ajustar el balance no debe
+      obligar a tocar lógica; los mutadores (Frenesí, Plomo, Turbo…) multiplican
+      valores sin duplicar código.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> <code>MatchRules</code>
+      cubre <i>solo</i> lo que un mutador cambia —mover el resto sería una
+      abstracción especulativa— y <code>MatchRules.of(NONE)</code> equivale
+      bit a bit a <code>GameConfig</code>.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Puerta única de daño</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> Todo el daño (proyectiles, guardias,
+      trampas, entorno) entra por <code>Character.takeDamage</code>.</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> Escudo, invulnerabilidad y
+      camuflaje deben consultarse en un solo sitio o se cuelan combinaciones
+      inválidas.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> El escudo absorbe antes
+      que el HP, el HP nunca baja de 0 y la invulnerabilidad (spawn y post-golpe)
+      cuenta con ticks, no con reloj de pared.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Victoria de Extracción con cuenta final, robo y muerte súbita</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> Gana quien deposita 10 cristales;
+      entonces arranca una cuenta regresiva final que los rivales pueden
+      cancelar robando cristales depositados.</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> RF-21/22 piden cuenta
+      regresiva y la opción de robar al líder; hacía falta fijar el orden de las
+      reglas y qué pasa en el empate.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> <code>ExtractionVictory</code>
+      con estado explícito (cuenta / súbita): robo de 1 cristales depositado,
+      timer solo con un rival vivo en la zona del líder, muerte súbita de 30 s a
+      igualdad y <code>MatchEnd</code> difundido una sola vez.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Audio y efectos 100 % propios</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> 38 efectos y 3 pistas sintetizados
+      proceduralmente (<code>SfxSynth</code>/<code>MusicSynth</code>); los
+      efectos visuales son clases puras compuestas por una fachada
+      (<code>MatchEffects</code>).</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> Sin assets externos ni
+      licencias que gestionar, y todo testeable sin OpenGL.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> Generador
+      <code>dev/SfxGenerator</code> + fila en <code>CREDITS.md</code> por cada
+      WAV; el equipo puede sustituir packs CC0 después vía
+      <code>AssetCatalog</code> sin tocar la lógica.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>«Alojar partida» = servidor embebido en el cliente</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> <code>client.EmbeddedServer</code>
+      envuelve <code>server.GameServer</code>.</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> El enunciado pide que el
+      cliente aloje, pero <code>server</code> es headless y no debe contaminarse
+      de libGDX.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> Única excepción a la regla
+      de dependencias, aprobada por el usuario; el anfitrión exige clave de
+      arranque y el lobby muestra IPv4 físicas filtrando puentes Docker.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>RF-23 (Modo Supervivencia) diferida</summary>
+    <div class="body">
+      <p><span class="lbl-que">QUÉ.</span> <code>GameMode.SUPERVIVENCIA</code>
+      existe como enum no jugable, documentado.</p>
+      <p><span class="lbl-porque">POR QUÉ.</span> Decisión explícita del
+      usuario: el PDF no la pide, el plan la marca como <i>stretch</i> y F4 ya
+      entregó 9 mecánicas sobre un Extracción pulido y verificado.</p>
+      <p><span class="lbl-solucion">SOLUCIÓN.</span> Si el equipo la quiere, el
+      punto de entrada sería <code>Room</code>/<code>ExtractionVictory</code>
+      con un orquestador de oleadas propio.</p>
+    </div>
+  </details>
+</section>
+
+<!-- ============ CALIDAD ============ -->
+<section id="calidad">
+  <h2><span class="hash">06</span>Calidad y verificación</h2>
+  <div class="cards">
+    <div class="card">
+      <h3>792 tests, 0 fallos</h3>
+      <p>core 400 · server 76 · client 316. Los tests del dominio no dependen de
+      libGDX ni usan <code>Thread.sleep</code> (reloj inyectado). Cada regla se
+      prueba con <b>un caso que la viola y otro que la cumple</b>; cada bug
+      corregido deja su prueba, vista en rojo revirtiendo el arreglo.</p>
+    </div>
+    <div class="card">
+      <h3>Integración real</h3>
+      <p>Sockets reales con clientes falsos sin gráficos
+      (<code>ServerIntegrationTest</code>, <code>MultiRoomIntegrationTest</code>,
+      <code>EmbeddedServerTest</code>) y mapas con <b>300 semillas por
+      estilo</b>.</p>
+    </div>
+    <div class="card">
+      <h3>Recorridos vivos</h3>
+      <p>Una corrida real por fase (<code>docs/runbooks/</code>): servidor +
+      bots + cliente libGDX en Xvfb, verificada por <b>píxeles y OCR</b>, más la
+      regresión DoD (FAIL=0 en cada fase) y el video del DoD de F4.</p>
+    </div>
+    <div class="card">
+      <h3>Auditoría automática</h3>
+      <p><code>scripts/auditar.sh</code>: SpotBugs <b>0 bugs</b>, gitleaks
+      <b>0 fugas</b>, osv-scanner <b>0 vulnerabilidades</b>, zizmor
+      <b>0 hallazgos</b>, JaCoCo core 94 % / server 85 % / client 37 %.</p>
+    </div>
+  </div>
+  <div class="callout">
+    <b>El build en verde no basta.</b> El fallo típico en estos proyectos es
+    código que compila y se lee bien pero no hace nada: por eso cada fase se
+    cerró con un recorrido en vivo sobre la pantalla real, no solo con tests.
+  </div>
+</section>
+
+<!-- ============ CÓMO EJECUTAR ============ -->
+<section id="ejecutar">
+  <h2><span class="hash">07</span>Cómo ejecutar</h2>
+  <p>Requiere <b>Java 21</b> (LTS) y <b>Maven 3.9+</b>. No hace falta configurar
+  nada más para jugar en local.</p>
+  <pre><code>mvn -q clean package               <span class="c"># genera server/target/server.jar y client/target/client.jar</span></code></pre>
+
+  <h3>Jugar solo (1 jugador, sin red)</h3>
+  <pre><code>java -jar client/target/client.jar --mode solo --name Ana</code></pre>
+
+  <h3>Jugar en red con 3 jugadores (Modo Extracción)</h3>
+  <ol>
+    <li><b>Uno aloja</b> la partida (servidor embebido en su PC):
+      <pre><code>java -jar client/target/client.jar --mode host --name Ana</code></pre>
+      La pantalla muestra el código de sala (p. ej. <code>JLWY</code>) y los
+      jugadores conectados.</li>
+    <li><b>Los otros dos conectan</b> a la IP local del anfitrión, o usan
+      <b>BUSCAR LAN</b> (descubrimiento UDP) para que la encuentre sola:
+      <pre><code>java -jar client/target/client.jar --host 192.168.1.50 --port 5555 --name Beto</code></pre></li>
+    <li>En el lobby cada uno elige clase; cuando los 3 están <b>listos</b>
+      empieza la partida. Gana quien deposita 10 cristales y los conserva en la
+      cuenta regresiva final.</li>
+  </ol>
+
+  <h3>Servidor dedicado (opcional)</h3>
+  <pre><code>java -jar server/target/server.jar --port 5555 --password CLAVE</code></pre>
+  <p>
+    Flags: <code>--dev</code> (panel de interruptores en el lobby),
+    <code>--seed SEMILLA</code> (partida reproducible),
+    <code>--lag ms</code> (latencia simulada en el cliente).
+    <code>client.properties.example</code> fija host/puerto/nombre por defecto.
+  </p>
+
+  <h3>Controles</h3>
+  <p>
+    <span class="pill">WASD / flechas · mover</span>
+    <span class="pill">J · disparar</span>
+    <span class="pill">K · habilidad</span>
+    <span class="pill">SHIFT · esquiva</span>
+    <span class="pill">ESC · pausa/menú</span>
+    <span class="pill">S · ajustes</span>
+  </p>
+</section>
+
+<!-- ============ LÍMITES ============ -->
+<section id="limites">
+  <h2><span class="hash">08</span>Límites y trabajo futuro</h2>
+  <ul>
+    <li><b>Arte placeholder:</b> los sprites son rectángulos de color; el arte
+      final lo sustituye el equipo humano vía <code>AssetCatalog</code> sin
+      tocar la lógica.</li>
+    <li><b>Compuerta arcade pendiente:</b> cristal mayor, barriles, variedad de
+      guardias y esquiva quedan <b>apagados</b> en <code>Features.DEFAULT</code>
+      hasta el playtest A/B del equipo.</li>
+    <li><b>LAN real entre dos laptops</b> y fantasmas Tailscale en el VPS:
+      requieren hardware/red del equipo.</li>
+    <li><b>Cobertura del cliente (~37 %):</b> medida y real; la capa de render
+      libGDX se cubre con recorrido vivo, no unitariamente.</li>
+    <li><b>Modo Supervivencia (RF-23):</b> diferido por decisión del equipo.</li>
+  </ul>
+
+  <h3>Uso de IA</h3>
+  <p>
+    Todo el desarrollo asistido por IA quedó registrado en
+    <code>AI-LOG.md</code> (fecha, herramienta, para qué, qué se usó o
+    modificó, quién). La IA escribió código y documentación bajo revisión
+    humana; los assets son 100 % propios (audio sintetizado, gráficos
+    placeholder) y cada uno tiene su fila en <code>CREDITS.md</code>.
+  </p>
+</section>
+
+<footer>
+  <p>
+    Crystal Heist 2D · Proyecto final de Programación Orientada a Objetos (UCAB) ·
+    Repositorio: rama <span class="mono">main</span>, tag
+    <span class="mono">proyecto-final/v1.0</span>.
+  </p>
+  <p class="mono">
+    Documentación viva: docs/decisiones.md (guía qué/porqué/solución) ·
+    docs/informe.md · docs/uml/ (16 diagramas) · docs/plan/ (requisitos y reglas) ·
+    docs/runbooks/ (recorridos verificados)
+  </p>
+</footer>
+
+</main>
+</body>
+</html>
