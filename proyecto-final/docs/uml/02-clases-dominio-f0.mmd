@@ -1,4 +1,4 @@
-%% UML v16 (F4 fase 9, 29/12) — Clases del dominio (core) + mapas procedurales
+%% UML v17 (F4 fase 10, 29/12) — Clases del dominio (core) + mapas procedurales
 %% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
 %% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
 %% + cliente de red (menú Solo/Online-LAN/Alojar, ConnectionTarget, ConnectForm,
@@ -39,6 +39,9 @@
 %%   contactDamage/noiseSensitivity/kindCode — herencia y polimorfismo—, entra
 %%   por scaleGuards a los 180 s; Camera: NO es un Guard, cono rotatorio que
 %%   alerta a los 2 guardias más cercanos; WorldMap.cameraSpawns).
+%%   F4 fase 10 (checklist 16 §9): cierra la cobertura de las clases públicas
+%%   de F4 que faltaban — SfxMap (evento → SFX, pura; catálogo de 38) y
+%%   NoiseWaves (olas M1 del cliente, puras, poseídas por OnlineView).
 %%   Los mensajes de red/protocolo tienen diagrama propio:
 %%   13-clases-red-protocolo.mmd; los estados, 03 (partida), 09 (guardia) y
 %%   12 (héroe).
@@ -1566,6 +1569,19 @@ classDiagram
         +save(file) «IOException si no se puede escribir»
     }
 
+    class SfxMap {
+        <<PURA (sin libGDX) — F4 fase 1: mapa evento → SFX. El catálogo de 38 SFX sintetizados (SFX_NAMES) lo carga GameAudio; aquí solo se emiten nombres de esa lista (test de integridad). V6: bonusCue da variante por tipo y los 8 eventos M1-M9 tienen cue>>
+        +List~String~ SFX_NAMES$ = 38 nombres «sfx/ sin extensión»
+        +record SfxCue(name, pitch, volume) «pitch aplastado a [0.5,2], volumen a [0,1]»
+        +SfxCue.of(name)$ SfxCue «volumen y pitch neutros»
+        +enum UiCue «HOVER/CLICK/READY/MATCH_START/VICTORY/DEFEAT/TICK»
+        +SfxCue cue() «la cue de este botón de interfaz»
+        +eventCue(GameEventMsg e, int carried)$ SfxCue «null si el evento es silencioso por diseño»
+        +bonusCue(int bonusType)$ SfxCue «4 variantes V6; nacimiento silencioso»
+        +domainCue(GameEvent event, int carried)$ SfxCue «espejo de eventCue (modo solo)»
+        +pickupPitch(int carried)$ float «S8: más agudo según lo que cargas»
+    }
+
     class SettingsForm {
         <<lógica pura del menú de ajustes (sin libGDX, testeable; patrón RoomMenuForm/ConnectForm): volúmenes por pasos + toggles>>
         +float VOLUME_STEP$ = 0.1
@@ -1876,6 +1892,19 @@ classDiagram
         +bounceOf(guardId) AlertBounce
     }
 
+    class NoiseWaves {
+        <<PURA (sin libGDX) — F4 fase 6 M1: olas del ruido. OnlineView las poseé: NOISE_EMITTED agrega una ola (anillos GLOW concéntricos que crecen y se desvanecen); SURGE_FIRED las limpia. Solo display: la simulación no las conoce>>
+        +float WAVE_LIFETIME_SECONDS$ = 1.1
+        +int RINGS$ = 3 «anillos concéntricos por ola»
+        +record Wave(x, y, radius, age) «radio ya escalado por el mutador»
+        +float progress() «0→1 dentro de WAVE_LIFETIME_SECONDS»
+        +spawn(x, y, radius, nowSeconds) «nace con el radio del evento»
+        +update(nowSeconds) «expira las olas viejas»
+        +active(nowSeconds) List~Wave~ «dibujables (OnlineView los pinta tras la niebla)»
+        +isEmpty() boolean
+        +clear() «reset en MatchStart y al limpiar la sobrecarga»
+    }
+
     class ScreenShake {
         <<PURA (sin libGDX) — F4 fase 2 S2: sacudida por trauma², ruido de un Random inyectado>>
         +float MAX_OFFSET_PX$ = 9
@@ -2100,6 +2129,8 @@ classDiagram
     ConnectForm ..> ServerOffer : applyOffer / offerLabel
     OnlineView --> SettingsView : ajustes local (ENTER desde la pausa, el servidor manda)
     OnlineView --> AudioMixer : setAudioMixer (existe aunque audio sea null)
+    OnlineView ..> SfxMap : eventCue/domainCue → SFX (M1-M9, V6)
+    MainView ..> SfxMap : UiCue (clics del menú)
     LanResponder ..> ServerOffer : buildOffer
     LanDiscovery ..> ServerOffer : parse de los OFFER
     EmbeddedServer --> GameServer : envuelve el mismo servidor del VPS
@@ -2189,6 +2220,7 @@ classDiagram
     MatchEffects o-- AlertBounce : rebote del signo por guardia (S9)
     MatchEffects ..> Vignette : alphaAt/pulseAlpha (A11 y borde S7)
     OnlineView ..> Vignette : HP_THRESHOLD (latido de vida crítica)
+    OnlineView --> NoiseWaves : posee las olas M1 (NOISE_EMITTED → anillos GLOW)
 
     %% Relaciones F4 fase 3 de la capa cliente (A1 niebla con luces, A2 minimapa,
     %% A3 flecha de zona). Puras: las vistas construyen las luces y dibujan.

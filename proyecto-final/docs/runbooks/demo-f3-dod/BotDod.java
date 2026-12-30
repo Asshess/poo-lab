@@ -73,7 +73,11 @@ import java.util.concurrent.TimeUnit;
  * zonas, va al barril más cercano y le dispara— y, tras la primera
  * detonación confirmada, espera en el Núcleo. Así nadie deposita, la
  * partida no termina antes de los 180 s y el sabueso (M7) siempre es
- * observable en vivo.</p>
+ * observable en vivo. El valor {@code once} (F4 fase 10) caza un solo
+ * barril y luego vuelve al juego normal: la partida sí termina (el video
+ * {@code demo-f4-video} necesita el MatchEnd y los premios). El anfitrión
+ * puede además encender un mutador con {@code -Dbot.mutator=FRENESI}
+ * (F4 fase 10, video: el lobby muestra el mutador y se juega con él).</p>
  *
  * <p>Marcas que lee el runbook (una por línea, con flush):
  * {@code ID=n}, {@code PEDIDO quick}, {@code SALA code=… slot=…},
@@ -172,8 +176,18 @@ public final class BotDod {
      * primera detonación confirmada espera en el Núcleo. Así nadie
      * deposita, la partida no termina antes de los 180 s y el sabueso
      * (M7) siempre es observable en vivo.
+     *
+     * <p>Valor {@code once} (F4 fase 10, runbook {@code demo-f4-video}):
+     * el bot caza UN barril y, confirmada la detonación, vuelve al juego
+     * normal (cristales y depósitos). Así la partida sí termina (el video
+     * necesita el {@code MatchEnd} y la pantalla de premios) y aun así hay
+     * una detonación M6 garantizada en los primeros segundos.</p>
      */
-    private static final boolean BARREL_PLAY = Boolean.getBoolean("bot.barrelplay");
+    private static final String BARREL_PLAY_MODE =
+            System.getProperty("bot.barrelplay", "");
+    private static final boolean BARREL_PLAY = !BARREL_PLAY_MODE.isEmpty();
+    /** {@code once}: tras la detonación el bot deja de esperar y deposita. */
+    private static final boolean BARREL_PLAY_ONCE = "once".equals(BARREL_PLAY_MODE);
     /** {@code true} cuando ya llegó un {@code BARREL_EXPLODED} (lo escribe
      *  el hilo lector; el bucle de juego solo lee): el bot deja de cazar. */
     private volatile boolean barrilDetonado;
@@ -431,15 +445,16 @@ public final class BotDod {
         // F4 fase 9 (M6): con -Dbot.barrelplay el bot caza barriles y jams
         // toca cristales ni zonas — así nadie deposita, la partida corre
         // hasta los 180 s y el sabueso (M7) es siempre observable. Tras la
-        // primera detonación confirmada espera en el Núcleo.
+        // primera detonación confirmada espera en el Núcleo. Con el valor
+        // "once" (F4 fase 10) vuelve al juego normal tras detonar: la
+        // partida sí termina y el video tiene MatchEnd y premios.
         if (BARREL_PLAY) {
             if (!barrilDetonado) {
                 Target barril = objetivoBarril(x, y);
                 if (barril != null) {
                     return barril;
                 }
-            }
-            if (coreCol >= 0) {
+            } else if (!BARREL_PLAY_ONCE && coreCol >= 0) {
                 return new Target(coreCol, coreRow, coreCol + 0.5, coreRow + 0.5,
                         "núcleo(espera)");
             }
@@ -752,12 +767,27 @@ public final class BotDod {
             boolean dash = Boolean.getBoolean("bot.dash");
             boolean barrels = Boolean.getBoolean("bot.barrels");
             boolean gvar = Boolean.getBoolean("bot.gvar");
-            if ((big || dash || barrels || gvar) && roomAction.equals("create")) {
+            // F4 fase 10 (runbook video demo-f4-video): -Dbot.mutator=NOMBRE
+            // (FRENESI, TURBO, PLOMO, OIDO_FINE, APAGON) enciende el mutador
+            // del anfitrión; un nombre desconocido cae a NONE (defensivo:
+            // una marca mal escrita no debe tumbar la corrida).
+            Mutator mutator = Mutator.NONE;
+            String mutatorName = System.getProperty("bot.mutator", "");
+            if (!mutatorName.isEmpty()) {
+                try {
+                    mutator = Mutator.valueOf(mutatorName);
+                } catch (IllegalArgumentException e) {
+                    print("MUTATOR_DESCONOCIDO nombre=" + mutatorName);
+                }
+            }
+            if ((big || dash || barrels || gvar || mutator != Mutator.NONE)
+                    && roomAction.equals("create")) {
                 send(new SetMatchOptions(
                         new Features(true, true, true, true, big, barrels, gvar, true, dash),
-                        Mutator.NONE));
+                        mutator));
                 print("OPCIONES big=" + big + " dash=" + dash
-                        + " barrels=" + barrels + " gvar=" + gvar);
+                        + " barrels=" + barrels + " gvar=" + gvar
+                        + " mut=" + mutator);
             }
             // Ya con sala: elegir clase y listarse (la partida arranca
             // cuando las 3 plazas están llenas y listas, Room.allReady).
