@@ -41,6 +41,8 @@ crystal-heist/                 (pom padre, packaging pom)
 
 Regla de dependencias: `client → core ← server`. **`client` y `server` nunca se conocen entre sí.** Solo hablan por el protocolo definido en `core`.
 
+> **Excepción (F2 fase 5, `docs/decisiones.md`):** `client` depende también de `server` **solo** para `EmbeddedServer` (el botón "Alojar partida" arranca el mismo `GameServer` del VPS dentro del proceso del cliente; `docs/PROMPT-F2.md` §5 y `13` §4.2). Ninguna otra clase de `client` importa clases de `server`.
+
 ### Paquetes dentro de `core` (base: `ve.ucab.crystalheist`)
 
 ```
@@ -240,10 +242,13 @@ El servidor emite eventos; los manda a los clientes; el cliente los convierte en
 ```
 CrystalSpawned, CrystalPicked, CrystalDropped, CrystalDeposited
 HeroDamaged, HeroDied, HeroRespawned
-AbilityUsed(heroId, tipo), BlockDestroyed(col, fila), BonusSpawned, BonusPicked(tipo)
-GuardAlerted(guardId, heroId), GuardLostTarget
-TrapPlaced, TrapExploded
-CountdownStarted(heroId), CountdownCancelled, MatchEnded(ganador)
+AbilityUsed(heroId, tipo), BlockDestroyed(col, fila)
+BonusSpawned(bonusId, tipo), BonusPicked(heroId, tipo)               (F3 fase 4; por red BONUS_SPAWNED viaja sin payload y BONUS_PICKED lleva heroId)
+WallPlaced(heroId, col, fila), WallRejected(heroId, col, fila)        (F3 fase 3; el cliente marca la casilla en su retícula local)
+GuardAlerted(guardId, heroId), GuardLostTarget                        (F3 fase 3; el signo simple «!»/«?» sobre el guardia llegó en F3 fase 6 —S9— y la animada con rebote es F4)
+TrapPlaced(heroId, col, fila), TrapExploded(col, fila)                (F3 fase 3)
+CountdownStarted(leaderId), CountdownCancelled(stealerId)             (F3 fase 5; por red COUNTDOWN_STARTED/COUNTDOWN_CANCELLED, payload en heroId)
+SuddenDeathStarted                                                    (F3 fase 6; por red SUDDEN_DEATH sin payload: la duración la conoce GameConfig en los dos extremos y el cliente pinta el banner con reloj local)
 NoiseEmitted, SurgeWarning, SurgeFired, LeaderMarked, BarrelExploded   (opcionales, ver 16)
 ```
 

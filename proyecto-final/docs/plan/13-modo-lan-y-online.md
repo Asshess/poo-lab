@@ -219,6 +219,8 @@ Detalles que evitan bugs:
 
 ## 5. Cambios en el protocolo (ver `04`)
 
+> Esta tabla es el diseño original de F2 (algunos nombres no se implementaron: `SALA_INCORRECTA`/`LOBBY_LLENO` nunca existieron; el protocolo de salas de F3 —implementado en fase 7, `VERSION 5`— está en `15` §6 con su nota de estado, y la tabla canónica del subconjunto F2 en `04` §4).
+
 | Mensaje | Campo nuevo | Para qué |
 |---|---|---|
 | `Hello` (reemplaza a `JoinRequest`, ver `15`) | `protocolVersion`, `name`, `serverPassword` | Rechazar cliente desactualizado o clave incorrecta |

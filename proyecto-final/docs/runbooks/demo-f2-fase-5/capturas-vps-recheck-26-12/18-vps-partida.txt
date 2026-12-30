@@ -1,0 +1,2 @@
+journal: Dec 26 02:41:34 ashesvps java[34849]: INFO: sala ECTU: partida empezó con 3 jugadores (semilla 1337667550616529213, estilo LABERINTO)
+seed=1337667550616529213 style=LABERINTO attempts=24 fallback=false

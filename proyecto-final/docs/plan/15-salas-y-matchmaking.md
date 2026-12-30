@@ -165,6 +165,18 @@ En modo LAN (ver `13`) el anfitrión arranca el **mismo** `GameServer` con `maxR
 
 ## 6. Cambios en el protocolo (reemplazan lo de `13`, sección 5)
 
+> **Alcance de F2 (decidido 10/12, ver `docs/PROMPT-F2.md`):** en F2 el servidor tiene **una sola sala pre-creada** al arrancar (`maxRooms = 1`): no hay `QuickPlay`, `CreateRoom`, `JoinRoom`, `ListRooms`, `RoomList` ni `Rematch` (son F3, tareas 3.12–3.15). El jugador entra **automáticamente** al conectarse: `Hello` → `HelloAccepted` → `RoomJoined`, y el lobby usa `ChooseClass`, `ReadyToggle`, `ConfigureMatch` (reemplaza a `SetRoomOptions` en F2: sin `mutator`, que llega con `16`) y `Leave` (reemplaza a `LeaveRoom`). El `RoomUpdate` de F2 no lleva `visibility` (la sala única es pública) y sus opciones son planas: `mapStyle`, `mode`, `state`, `seed` (la semilla del próximo mapa, añadida en la fase 4; `Protocol.VERSION = 2`). Los campos exactos implementados están en `04` §4 (canónico para F2); esta sección es canónica para F3.
+
+> **Estado implementado (F3 fase 7, `Protocol.VERSION = 5`):** de la tabla de diseño se implementaron `QuickPlay`, `CreateRoom(visibility)`, `JoinRoom(code)`, `ListRooms` → `RoomList` y `Rematch`. Dos desviaciones deliberadas (decisión 25/12 en `docs/decisiones.md`): **no** se implementó `LeaveRoom` —se conserva `Leave` de F2 para salir de la sala— ni `SetRoomOptions` —se conserva `ConfigureMatch`; el `mutator` llega con F4 (doc 16)—. `RoomUpdate` += `visibility` (en F2 la sala única era pública y no lo llevaba). `RoomInfo` viaja como `(code, players, maxPlayers, mapStyle, state)`: `maxPlayers` viaja para que el cliente no asuma el tope, y `joinable()` es deducida (`state == OPEN && players < maxPlayers`). Los 6 tipos van apéndiceados al final de `MessageType` (ordinales de F2 intactos); la tabla canónica del subconjunto F2 está en `04` §4.
+
+> **Estado implementado (F4 fase 5, contrato V6, `Protocol.VERSION = 6`):** el `mutator` que este doc anunciaba para F4 llega como `SetMatchOptions(features, mutator)` (apéndice ordinal 24): solo el anfitrión y solo en lobby abierto; con el flag M3 (`mutators`) apagado la sala normaliza a `Mutator.NONE` antes de difundir. `HelloAccepted` += `devMode` (servidor arrancado con `--dev`: el anfitrión ve el panel de interruptores M1-M9 en el lobby; sin `--dev` solo se eligen mutador y estilo — doc 16 §2). `RoomUpdate` y `MatchStart` += `mutator` + `features` (máscara de 9 bits con `Features.mask()`/`fromMask()`; bits altos ignorados al leer). El estilo de mapa y el modo siguen en `ConfigureMatch`. Detalle completo del contrato en `04` §4.
+>
+> **Estado implementado (F4 fase 7, `Protocol.VERSION = 7`):** el snapshot cambia por M5 (doc 16 §M5): `SnapshotCrystal` += `kind` (1 = normal, 3 = mayor de la sobrecarga; el codec lo valida al decodificar) y el `carried` del `SnapshotHero` pasa a ser **unidades de peso** (suma de kinds: el cristal mayor cuenta 3, así el halo del cliente «brilla como tres» sin lógica extra). Con el flag `bigCrystal` apagado ambos campos quedan idénticos al V6 (juego exacto del PDF). Detalle en `04` §4/§5.
+
+> **Estado implementado (F4 fase 8, `Protocol.VERSION = 8`):** un único mensaje nuevo por M9 (doc 16 §M9): `DashIntent` (apéndice ordinal 25, sin payload) — el cliente lo manda al pulsar Shift y el servidor valida todo antes de ejecutar (`World.dash`: interruptor `dash`, héroe vivo, clase ≠ Tanque, cooldown vencido), difundiendo `DASH_USED` solo si ejecutó. Con el flag `dash` apagado (default de `Features.DEFAULT` hasta playtest) el mensaje se ignora y el juego es el exacto del PDF. Los premios M8 no cambiaron el protocolo: `AWARDS_COMPUTED` ya viajaba definido desde V6; la fase 8 lo emite al cerrar la partida (gateado por `features.awards()`, justo antes del `MatchEnd`). Detalle en `04` §4.
+
+> **Estado implementado (F4 fase 9, `Protocol.VERSION = 9`):** sin tipos nuevos (los 26 ordinales V8 quedan intactos). M6 (doc 16 §M6): el código de tile **4 = barril explosivo** entra en la cuadrícula de `MatchStart`; con `barrels` apagado (`Features.DEFAULT`) el servidor los convierte a bloques destructibles antes de anunciar el mapa, así el grid de una partida PDF-exacta nunca muestra un 4. M7 (doc 16 §M7): `SnapshotGuard` += `kind` al final (0 = común, 1 = sabueso; el codec rechaza `kind > 1`) y `Snapshot` += `cameras[]` como noveno componente (`SnapshotCamera(id, xTenths, yTenths, angleTenths)`, no se interpola); con `guardVariety` apagado la lista viaja vacía. Las cámaras nacen en el arranque de la partida (`Room` las siembra desde `WorldMap.cameraSpawns()` cuando el interruptor está prendido). Detalle en `04` §4/§5.
+
 **Saludo (primer mensaje de toda conexión):**
 
 | Mensaje | Campos | Uso |
@@ -195,7 +207,7 @@ En modo LAN (ver `13`) el anfitrión arranca el **mismo** `GameServer` con `maxR
 | `RoomList` | lista de `RoomInfo(code, players, style, state)` | Respuesta a `ListRooms` |
 | `ErrorMsg` | código | Ver abajo |
 
-**Códigos de error nuevos:** `VERSION_INCOMPATIBLE`, `CLAVE_INCORRECTA`, `NOMBRE_INVALIDO`, `SERVIDOR_LLENO`, `SALA_NO_EXISTE`, `SALA_LLENA`, `SALA_EN_PARTIDA`, `NO_ERES_ANFITRION`, `DEMASIADAS_SOLICITUDES`.
+**Códigos de error nuevos:** `VERSION_INCOMPATIBLE`, `CLAVE_INCORRECTA`, `NOMBRE_INVALIDO`, `SERVIDOR_LLENO`, `SALA_NO_EXISTE`, `SALA_LLENA`, `SALA_EN_PARTIDA`, `NO_ERES_ANFITRION`, `DEMASIADAS_SOLICITUDES`, `SERVIDOR_CERRADO` (fase 5: cierre del servidor embebido o apagado del servidor).
 
 ```mermaid
 sequenceDiagram

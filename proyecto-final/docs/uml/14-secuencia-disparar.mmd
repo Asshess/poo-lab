@@ -1,0 +1,47 @@
+%% UML v1 (F3 fase 8, 27/12) — Secuencia: disparar (doc 02 §7 «Secuencia 1»,
+%% responsabilidad F2; el diagrama de un tick en modo solo está en
+%% 04-secuencia-tick.mmd). En online el cliente SOLO envía la intención
+%% (regla 1: el servidor manda): el daño, la perforación y la rotura de
+%% bloques los decide el World del servidor. El proyectil viaja con
+%% colisión DDA (paso por celdas, sin saltarse muros) y perfora hasta
+%% PIERCE_MAX_BLOCKS bloques con PIERCE_DAMAGE. Los eventos vuelven al
+%% cliente como GameEventMsg (SFX y barra de vida los dibuja OnlineView).
+sequenceDiagram
+    autonumber
+    participant C as Cliente (OnlineView)
+    participant CS as ClientSession (lector del servidor)
+    participant RM as RoomManager
+    participant R as Room (hilo de la sala)
+    participant MS as MatchSession
+    participant W as World
+    participant P as Projectile
+
+    C->>CS: ShootIntent(dirección) [framing: longitud+tipo+payload]
+    CS->>RM: dispatch(id, mensaje)
+    RM->>R: submit(RoomCommand.ShootMsg(playerId)) — cola sin lock
+    Note over R: runOnce() drena la inbox en el hilo de la sala
+    R->>MS: applyShoot(playerId, dirección)
+    MS->>W: shoot(heroId, dirección) boolean
+    Note over W: cooldown de ataque (Hero.tryBeginAttack) y<br/>orientación, si procede:
+    W->>P: spawnProjectile(héroe, dirección, daño, perforaciones)
+    W-->>MS: true
+    MS-->>C: (el proyectil vive en el World, el cliente lo ve por Snapshot)
+
+    loop cada tick — Projectile.update(dt, world)
+        P->>P: avance DDA celda a celda (fuera de la retícula → se pierde, <br/>fix de fase 5: límite comprobado antes de tileAt)
+        alt choca con un héroe (no al dueño)
+            P->>W: takeDamage(damage, ownerId) — puerta única de daño<br/>(escudo, invulnerabilidad y camuflaje los consulta Character)
+            W-->>MS: evento HeroDamaged(heroId, damage)
+        else choca con bloque destructible
+            P->>W: destroyBlockAt(col, row) — única puerta de rotura<br/>(drop 25 % de bonus, RF-18)
+            W-->>MS: evento BlockDestroyed(col, row)
+        else choca con guardia (F3 fase 3)
+            P->>W: daño al guardia (ownerId para el crédito de bajas)
+        else perforación agotada / fuera de rango
+            P->>W: se marca muerto (sale de la lista)
+        end
+    end
+
+    MS->>MS: drainEvents() → traducción a mensajes de red
+    MS-->>C: GameEventMsg(HERO_DAMAGED | BLOCK_DESTROYED, …)
+    C->>C: OnlineView: SFX, barra de vida del objetivo, grietas en el bloque

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Galería DoD combate — cierre F2 (fase 6)</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 24px; background: #111; color: #eee; }
+  h1 { font-size: 1.3em; }
+  table { border-collapse: collapse; margin: 12px 0; }
+  td, th { border: 1px solid #444; padding: 6px 10px; text-align: left; }
+  img { max-width: 100%; border: 1px solid #444; margin: 8px 0; }
+  .ok { color: #6f6; }
+  code { background: #222; padding: 2px 5px; border-radius: 3px; }
+  figure { margin: 16px 0; }
+  figcaption { color: #aaa; font-size: 0.9em; }
+</style>
+</head>
+<body>
+<h1>DoD final de combate — F2 fase 6 (25/12/2026)</h1>
+<p>«Tres clientes se mueven, disparan y se hacen daño» (plan 03 línea 94) — localhost,
+Xvfb <code>:95</code>, ventanas 768×448 en x=0/768/1536. Script:
+<code>docs/runbooks/cierre-f6/run-dod-combate.sh</code>.</p>
+
+<table>
+  <tr><th>Dato</th><th>Valor</th></tr>
+  <tr><td>Intento</td><td>1 de un máximo de 20 (fila 9 sin muros a la primera)</td></tr>
+  <tr><td>Sala / semilla / estilo</td><td><code>3354655185147011426</code> · ABIERTO (anfitriona pulsó <code>M</code>) · sin respaldo</td></tr>
+  <tr><td>Fila 9 (col 3..27)</td><td><code>......+...........+......</code> — 2 crates, sin muros; la descarga los abrió</td></tr>
+  <tr><td>Barra Luis (TANK, 140 HP)</td><td class="ok">160 → 137 px (−23 px = −20 HP = 2 impactos × 10 del SABOTEUR)</td></tr>
+  <tr><td>Barra Sofi (SABOTEUR, 100 HP)</td><td class="ok">160 → 122 px (−38 px = −24 HP = 3 impactos × 8 del TANK)</td></tr>
+  <tr><td>Proyectil en vuelo</td><td class="ok">27 px blancos en la ventana de Luis (<code>dod-shot-vuelo.png</code>)</td></tr>
+  <tr><td>Disparos</td><td>los 3 clientes (Ana SHOOTER al este, Sofi al oeste, Luis al este)</td></tr>
+  <tr><td>Movimiento</td><td>verificado en el livecheck de fase 5 (1061/1073/417 px) + giro de Sofi en este escenario</td></tr>
+</table>
+
+<figure>
+  <img src="dod-match-t0.png" alt="Inicio de partida: barras llenas (160 px)">
+  <figcaption>t0 — partida empezada: barras de vida llenas (Luis 160 px, Sofi 160 px).</figcaption>
+</figure>
+<figure>
+  <img src="dod-shot-vuelo.png" alt="Proyectil en vuelo (~0,7 s tras el primer disparo de Sofi)">
+  <figcaption>t+0,7 s — proyectil en vuelo (27 px blancos) camino de Luis por la fila 9.</figcaption>
+</figure>
+<figure>
+  <img src="dod-match-t2.png" alt="Tras la descarga: barras de vida reducidas">
+  <figcaption>t2 — tras la descarga: Luis 137 px (−23), Sofi 122 px (−38).</figcaption>
+</figure>
+
+<p><code>mapa-grid.txt</code>: cuadrícula regenerada con <code>GenMap</code> (semilla del
+log del servidor) — la fila 9 se inspecciona antes de disparar. <code>resumen.txt</code>:
+cifras crudas.</p>
+</body>
+</html>

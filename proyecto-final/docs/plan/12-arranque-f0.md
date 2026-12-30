@@ -314,7 +314,7 @@ void tenCrystalsLeaveSpeedAtFortyPercent() {
 
 > Actualización (29/11): los mapas se **generan por partida** (ver `14`). `vault01` sigue siendo útil como **mapa de respaldo**, para las primeras semanas (F1) y para las pruebas.
 
-Guardar en `core/src/main/resources/maps/vault01.txt`. Es **simétrico izquierda/derecha** (juego justo para P2 y P3) y **verificado por código**: desde cada spawn se llega a su zona de escape y al Núcleo **sin romper ningún bloque**, así que los bloques son una opción táctica y nunca un candado.
+Guardar en `core/src/main/resources/maps/vault01.txt`. Es **simétrico izquierda/derecha** (juego justo para P2 y P3) y **verificado por código**: desde cada spawn se llega a su zona de escape y al Núcleo **sin romper ningún bloque**, así que los bloques son una opción táctica y nunca un candado. También cumple las 8 reglas de `14` §6 (el muro de `(col 15, fila 5)` se añadió el 24/12 para que P1 no quedara a menos distancia del Núcleo que P2/P3 y pasara R3/R4).
 
 ```
 ##############111##############
@@ -322,7 +322,7 @@ Guardar en `core/src/main/resources/maps/vault01.txt`. Es **simétrico izquierda
 #...+.##...+.#...#.+...##.+...#
 #..+..#....+..+.+..+....#..+..#
 #.##..+.##..#.....#..##.+..##.#
-#.+...+.....#.+.+.#.....+...+.#
+#.+...+.....#.+#+.#.....+...+.#
 #.....#..+...........+..#.....#
 #.+...+....###...###....+...+.#
 2..........#.......#..........3

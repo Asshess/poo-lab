@@ -1,0 +1,31 @@
+%% UML v1 (F3 fase 8, 27/12) — Estados del héroe (doc 02 §7, plan 02 §7:
+%% Vivo → Muerto → Reaparición → Invulnerable → Vivo).
+%% Implementado en F3 fase 2 (RF-14..17): la muerte y el respawn los orquesta
+%% World (die/respawn), el estado lo lleva Hero (beginDeath/finishDeath,
+%% respawnSecondsLeft) y la invulnerabilidad vive en Character
+%% (setInvulnerable por segundos; takeDamage la ignora — puerta única de
+%% daño). El héroe muerto no se mueve ni actúa; su inventario se derrama
+%% EN EL SITIO EXACTO de la muerte (RF-14 literal, sin dispersión).
+%% Timings: RESPAWN_SECONDS = 5 s y SPAWN_INVULNERABLE_SECONDS = 2 s.
+%% Estados paralelos que NO son esta máquina: el camuflaje (bonus, 5 s —
+%% los guardias no lo detectan, RF-20) y la invulnerabilidad por golpe de
+%% guardia (GUARD_HIT_INVULN_SECONDS = 0.5 s, 05 §6) comparten el mismo
+%% flag de Character pero nacen en otro sitio.
+stateDiagram-v2
+    [*] --> Vivo
+    Vivo --> Muerto : hp ≤ 0 — World.die: beginDeath, evento HeroDied, crédito de bajas al último atacante identificado, inventario derramado en el sitio (CrystalDropped por cristal)
+    Muerto --> Invulnerable : transcurridos RESPAWN_SECONDS = 5 s — World.respawn: finishDeath, posición = Spawn Point, hp = máx, restore(), evento HeroRespawned, setInvulnerable(2 s) (RF-17)
+    Invulnerable --> Vivo : expira la invulnerabilidad de spawn (2 s) — takeDamage vuelve a hacer daño
+    note right of Muerto
+        No se mueve, no dispara ni usa
+        habilidad; viaja muerto en el
+        snapshot (el cliente lo dibuja
+        translúcido) y los guardias no
+        lo detectan
+    end note
+    note right of Invulnerable
+        takeDamage ignora el daño
+        (invulnerable por tick); los
+        guardias tampoco lo detectan
+        (VisionSensor)
+    end note

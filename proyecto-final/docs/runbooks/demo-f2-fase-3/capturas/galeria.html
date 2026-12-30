@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Capturas — F2 fase 3 (cliente de red, verificación en vivo)</title>
+<style>
+  body { background:#0a0e14; color:#e8f4ff; font-family:system-ui,sans-serif; margin:24px; }
+  h1 { color:#46e0ff; } h2 { color:#a8f3ff; margin-top:32px; border-bottom:1px solid #2c3e57; }
+  .grid { display:flex; flex-wrap:wrap; gap:16px; }
+  .card { background:#1c2940; padding:8px; border-radius:6px; width:384px; }
+  .card.wide { width:768px; }
+  .card img { width:100%; display:block; image-rendering:pixelated; }
+  .card p { margin:6px 0 0; font-size:13px; color:#c8d8ea; }
+  .ok { color:#7ee0a0; font-weight:600; }
+  code { color:#ffd27e; }
+</style>
+</head>
+<body>
+<h1>F2 · fase 3 — cliente de red (3 ventanas Xvfb + pixel scan)</h1>
+<p>Servidor <code>server.jar --port 5555</code> (sala YJTT / TRNW) + 3 clientes
+<code>client.jar --mode online --name Ana/Luis/Sofi</code> en Xvfb <code>:95</code>
+(2400×520, tres ventanas de 768×448, y=36, x=0/768/1536). Las capturas son de la
+ventana real; el análisis de píxeles y el OCR confirman cada punto del DoD
+(<code>docs/PROMPT-F2.md</code> §5, fase 3). Datos sintéticos.</p>
+
+<h2>(1) Lobby con 3 tarjetas y el código de sala</h2>
+<div class="grid">
+  <div class="card"><img src="01-lobby-inicial-A.png"><p><span class="ok">✓</span> OCR: «SALA YJTT · Puesto 1 · Ana/Luis/Sofi · A/D: clase · J o ENTER: elegir · R: listo». Tres tarjetas con los tres nombres.</p></div>
+</div>
+
+<h2>(2) Clases distintas, listo con glow, countdown → MatchStart</h2>
+<div class="grid">
+  <div class="card"><img src="02-lobby-clases-A.png"><p><span class="ok">✓</span> Pixel scan de las tarjetas: Ana <code>Tanque</code> (naranja 0xff9a3d, 107 px), Luis <code>Saboteador</code> (violeta 0xb07cff, 167 px), Sofi <code>Tirador</code> (cian 0x46e0ff, 102 px). Tras <code>R</code>: marco GLOW en las 3.</p></div>
+  <div class="card"><img src="03-countdown-A.png"><p><span class="ok">✓</span> OCR: «CRYSTAL HEIST · SALA YJTT · ¡Comenzando!». El log del servidor: <code>sala YJTT: partida empezó con 3 jugadores</code>.</p></div>
+</div>
+
+<h2>(3) Las 3 ventanas dibujan el mismo mapa</h2>
+<div class="grid">
+  <div class="card"><img src="04-match-A.png"><p><span class="ok">✓</span> Ana (TANQUE, spawn a 15,1): 317/317 celdas identificadas = 100 % contra <code>vault01.txt</code>.</p></div>
+  <div class="card"><img src="04-match-L.png"><p><span class="ok">✓</span> Luis (SABOTEADOR, spawn b 1,9): 307/307 celdas = 100 %.</p></div>
+  <div class="card"><img src="04-match-S.png"><p><span class="ok">✓</span> Sofi (TIRADOR, spawn c 29,9): 307/307 celdas = 100 %. Cámaras distintas según spawn, mismo mapa.</p></div>
+</div>
+
+<h2>(4) Movimiento con WASD → el héroe se mueve en las otras 2 ventanas (interpolado)</h2>
+<div class="grid">
+  <div class="card"><img src="05-mov-t1-A.png"><p>Ana mantiene <code>S</code>; t1: tanque en (383, 48) en su ventana.</p></div>
+  <div class="card"><img src="05-mov-t3-A.png"><p>t3: tanque en (383, 91) — avance continuo.</p></div>
+  <div class="card"><img src="05-mov-t4-A.png"><p>t4: tanque en (383, 112).</p></div>
+  <div class="card"><img src="05-mov-end-A.png"><p>Final: (383, 164) — sin saltos ni retrocesos en la serie 48→70→91→112→164.</p></div>
+  <div class="card"><img src="05-mov-end-L.png"><p><span class="ok">✓</span> En la ventana de Luis el tanque aparece en (495, 83) — mismo avance, interpolado desde los snapshots del servidor.</p></div>
+</div>
+
+<h2>(5) J → proyectil visible en las 3 ventanas</h2>
+<div class="grid">
+  <div class="card"><img src="06-shot-t2-A.png"><p>Ana dispara (hacia el sur): proyectil blanco 6×6 en (383, 233) en su ventana…</p></div>
+  <div class="card"><img src="06-shot-t2-L.png"><p>…en la de Luis en (495, 153)…</p></div>
+  <div class="card"><img src="06-shot-t2-S.png"><p>…y en la de Sofi en (271, 153). Mismas coordenadas de mundo (Δx=32 por cámara).</p></div>
+  <div class="card"><img src="06-shot-t3-A.png"><p>t3: el mismo proyectil en (383, 274).</p></div>
+  <div class="card"><img src="06-shot-t3-L.png"><p>t3 en L: (495, 194).</p></div>
+  <div class="card"><img src="06-shot-t3-S.png"><p>t3 en S: (271, 194).</p></div>
+</div>
+
+<h2>(6) Un disparo daña a un rival → baja su barra de vida en su ventana</h2>
+<div class="grid">
+  <div class="card"><img src="07-hp-antes-L.png"><p>Antes: barra de vida de Luis llena = <b>160 px</b> (x=8..167, fila y=22 del recorte, color FLOOR_A 0x223047).</p></div>
+  <div class="card"><img src="07-hp-despues-L.png"><p><span class="ok">✓</span> Sofi (Tirador, daño 10) dispara al oeste y acierta a Luis (Saboteador, 100 HP): la barra baja a <b>144 px</b> (−16 px ≈ −10 % de 160).</p></div>
+</div>
+
+<h2>(7) kill -9 a un cliente → los otros 2 siguen y el héroe dormido se ve translúcido</h2>
+<div class="grid">
+  <div class="card"><img src="08-dormido-A.png"><p><span class="ok">✓</span> Tras <code>kill -9</code> a Sofi: en la ventana de Ana su héroe pasa de color pleno (0x46e0ff) a la mezcla a alpha 0.4 (≈ 0x30,0x76,0x91; 360 px).</p></div>
+  <div class="card"><img src="08-dormido-6s-A.png"><p><span class="ok">✓</span> 6 s después sigue dormido y translúcido (360 px); el servidor mantiene 2 conexiones y Ana/Luis se mueven y se ven entre sí.</p></div>
+</div>
+
+<h2>Reconciliación: cámara local (A) vs posición servidor (L)</h2>
+<p>Ana se mueve al este por la fila 1. En A se mide <code>camX</code> por la
+posición de los crates de la fila 2; en L la x del tanque (cámara de Luis fija).
+Series (frames 0→5, ~0,1 s entre capturas): camX 107→117→128→138→149→150 y
+tanque 489→490→500→513→522→534. Ambas avanzan igual (Δ≈43-45 px), monótonas,
+sin retroceso: no hay doble conteo ni saltos (la posición final coincide al
+píxel: 534−384 = 150).</p>
+<div class="grid">
+  <div class="card wide"><img src="09-reconciliacion-f0-root.png"><p>Frame 0: las 3 ventanas en el instante inicial de la serie.</p></div>
+  <div class="card wide"><img src="09-reconciliacion-f2-root.png"><p>Frame 2.</p></div>
+  <div class="card wide"><img src="09-reconciliacion-f4-root.png"><p>Frame 4.</p></div>
+  <div class="card wide"><img src="09-reconciliacion-f5-root.png"><p>Frame 5: Ana queda bloqueada por el muro de la fila 2 (col 17); la posición local y la del servidor coinciden.</p></div>
+</div>
+
+<h2>Menú Solo/Online y errores en pantalla</h2>
+<div class="grid">
+  <div class="card"><img src="10-menu.png"><p><span class="ok">✓</span> Menú principal: tarjetas SOLO / ONLINE, «Elige un modo», pistas de teclas y «Online: localhost:5555 como Jugador».</p></div>
+  <div class="card"><img src="10-menu-solo-antes-fix.png"><p>Bug encontrado: al confirmar SOLO con J, GameView leía la misma pulsación y saltaba la selección de clase entrando a la partida con la clase por defecto.</p></div>
+  <div class="card"><img src="10-menu-solo-despues-fix.png"><p><span class="ok">✓</span> Corregido (el modo se abre al soltar J/ENTER): OCR «Elige tu clase · Tirador · Tanque · Saboteador · …». <code>MainViewTest</code>.</p></div>
+  <div class="card"><img src="10-error-conexion.png"><p><span class="ok">✓</span> Error de conexión en pantalla: «No se pudo conectar a localhost:5999 · DECONEXION · R: reintentar · ESC: salir».</p></div>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Capturas — F2 fase 4 (mapas procedurales, verificación en vivo)</title>
+<style>
+  body { background:#0a0e14; color:#e8f4ff; font-family:system-ui,sans-serif; margin:24px; }
+  h1 { color:#46e0ff; } h2 { color:#a8f3ff; margin-top:32px; border-bottom:1px solid #2c3e57; }
+  .grid { display:flex; flex-wrap:wrap; gap:16px; }
+  .card { background:#1c2940; padding:8px; border-radius:6px; width:768px; }
+  .card img { width:100%; display:block; image-rendering:pixelated; }
+  .card p { margin:6px 0 0; font-size:13px; color:#c8d8ea; }
+  .ok { color:#7ee0a0; font-weight:600; }
+  code { color:#ffd27e; }
+  pre { background:#0a0e14; color:#c8d8ea; padding:8px; font-size:11px; line-height:1.15; overflow-x:auto; }
+</style>
+</head>
+<body>
+<h1>F2 · fase 4 — mapas procedurales (3 estilos, pixel scan de las 3 ventanas)</h1>
+<p>Servidor <code>server.jar --port 5555</code> (default: <code>RuleBasedMapGenerator</code>)
++ 3 clientes <code>client.jar --mode online --name Ana/Luis/Sofi</code> en Xvfb
+<code>:95</code> (2400×520, tres ventanas de 768×448, y=36, x=0/768/1536).
+Cada corrida: el anfitrión cicla el estilo con <code>M</code>, se lee la semilla
+anunciada en el lobby (OCR en las 3 ventanas), los 3 marcan listo, el servidor
+loguea la semilla y el estilo en <code>partida empezó</code>, y la cuadrícula
+de la partida se compara casilla por casilla contra la que genera
+<code>RuleBasedMapGenerator.standard().generate(seed, estilo)</code> para esa
+semilla. Datos sintéticos.</p>
+
+<h2>LABERINTO — semilla 8873123899901512278 (9 intentos, sin respaldo)</h2>
+<div class="grid">
+  <div class="card"><img src="lobby-LABERINTO.png"><p><span class="ok">✓</span> OCR en las 3 ventanas: «Mapa: LABERINTO · Modo: EXTRACCION» y «Semilla: 8873123899901512278» (idéntica en A, L y S).</p></div>
+  <div class="card"><img src="match-LABERINTO.png"><p><span class="ok">✓</span> Pixel scan contra el mapa generado (piso 57,4 %, 204 muros, 47 bloques; 183/589 casillas distintas de <code>vault01</code>): Ana 318/318 (100 %), Luis 306/308 (99,4 %), Sofi 306/308 (99,4 %); <b>TOTAL 930/934 = 99,57 %</b>. Las 4 discrepancias por ventana son las casillas que tapa el HUD (fila 3, arriba a la izquierda).</p></div>
+</div>
+<details><summary>Cuadrícula esperada (GenMap)</summary><pre>##############...##############
+##+.........................+##
+#...####..+.........+..####...#
+#..+##....+#+.....+#+....##+..#
+#.+###.#.+###########+.#.###+.#
+#....#.#....+.....+....#.#....#
+#+.+.#.##.............##.#.+.+#
+#....#.##..###...###..##.#....#
+.....#.##+.#.......#.+##.#.....
+....+#.#...............#.#+....
+.....#.#...#.......#...#.#.....
+#..#...#...###...###...#...#..#
+#..#+.+.................+.+#..#
+#..#......++.++.++.++......#..#
+#..#.######+.+...+.+######.#..#
+#.+#...........+...........#+.#
+#.+#...#####.......#####...#+.#
+#....+...................+....#
+###############################</pre></details>
+
+<h2>ABIERTO — semilla 4670426735293724686 (27 intentos, sin respaldo)</h2>
+<div class="grid">
+  <div class="card"><img src="lobby-ABIERTO.png"><p><span class="ok">✓</span> OCR en las 3 ventanas: «Mapa: ABIERTO · Modo: EXTRACCION» y «Semilla: 4670426735293724686».</p></div>
+  <div class="card"><img src="match-ABIERTO.png"><p><span class="ok">✓</span> Pixel scan (piso 61,6 %, 169 muros, 57 bloques; 188/589 casillas distintas de <code>vault01</code>): Ana 318/318 (100 %), Luis 306/308 (99,4 %), Sofi 308/308 (100 %); <b>TOTAL 932/934 = 99,79 %</b>.</p></div>
+</div>
+<details><summary>Cuadrícula esperada (GenMap)</summary><pre>##############...##############
+#####++...+.........+...++#####
+#####+..+...+.....+...+..+#####
+##+....+...............+....+##
+##....#+..###########..+#....##
+#..+.+#....+.......+....#+.+..#
+#.+.....+.............+.....+.#
+#..........###...###..........#
+.....+.+##.#.......#.##+.+.....
+.....+.+#.............#+.+.....
+.......+#..#.......#..#+.......
+#.......#..###...###..#.......#
+#.++..+.................+..++.#
+#.......+.....+.+.....+.......#
+#.##.......................##.#
+#..#.++####.+.....+.####++.#..#
+#..#......+....+....+......#..#
+#............#####............#
+###############################</pre></details>
+
+<h2>CRUCES — semilla 3190951677461504241 (12 intentos, sin respaldo)</h2>
+<div class="grid">
+  <div class="card"><img src="lobby-CRUCES.png"><p><span class="ok">✓</span> OCR en las 3 ventanas: «Mapa: CRUCES · Modo: EXTRACCION» y «Semilla: 3190951677461504241».</p></div>
+  <div class="card"><img src="match-CRUCES.png"><p><span class="ok">✓</span> Pixel scan (piso 61,6 %, 186 muros, 40 bloques; 170/589 casillas distintas de <code>vault01</code>): Ana 318/318 (100 %), Luis 307/308 (99,7 %), Sofi 307/308 (99,7 %); <b>TOTAL 932/934 = 99,79 %</b>.</p></div>
+</div>
+<details><summary>Cuadrícula esperada (GenMap)</summary><pre>##############...##############
+#..+#########.....#########+..#
+#..++.....................++..#
+#...+..##.............##..+...#
+#.........###########.........#
+#.+.++..+..+..+#+..+..+..++.+.#
+#.............................#
+#...#....+.###...###.+....#...#
+....#..#...#.......#...#..#....
+....#.+#+.............+#+.#....
+....#.+#...#.......#...#+.#....
+#...#......###...###......#...#
+#..##.##...............##.##..#
+#..#...#.#...........#.#...#..#
+#..#...#.#.....#.....#.#...#..#
+#.+#+..#.#.+...#...+.#.#..+#+.#
+#..#+..#.....+.#.+.....#..+#..#
+#..........+.......+..........#
+###############################</pre></details>
+
+<h2>Lo que confirma este recorrido</h2>
+<ul>
+  <li><b>El mapa lo decide el servidor.</b> La semilla que el lobby anuncia
+      (OCR) es la misma que el servidor loguea al empezar y la que reproduce
+      <code>GenMap</code>; las 3 ventanas dibujan exactamente esa cuadrícula.</li>
+  <li><b>Mapa distinto de <code>vault01</code></b> en los 3 estilos (170–188
+      celdas distintas de 589: 29–32 %).</li>
+  <li><b>Cambio de estilo en vivo</b> con <code>M</code> del anfitrión: las 3
+      ventanas reciben el <code>RoomUpdate</code> y muestran el estilo y la
+      semilla nuevos.</li>
+  <li><b>Sin respaldo</b> en ninguna de las 3 corridas (<code>fallback=false</code>;
+      9, 12 y 27 intentos — muy por debajo de los 200 del límite).</li>
+</ul>
+<p>Repetir: <code>bash docs/runbooks/demo-f2-fase-4/run-livecheck.sh</code>.
+Detalle completo en <code>docs/runbooks/checkpoint-F2-fase-4.md</code>.</p>
+</body>
+</html>

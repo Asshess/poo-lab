@@ -1,0 +1,2 @@
+journal: Dec 25 06:47:12 vps java[21910]: INFO: sala BWUX: partida empezó con 3 jugadores (semilla 3566692783517656797, estilo LABERINTO)
+seed=3566692783517656797 style=LABERINTO attempts=4 fallback=false

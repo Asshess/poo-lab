@@ -1,0 +1,50 @@
+%% UML v1 (F3 fase 8, 27/12) — Salas múltiples: partida rápida, creación,
+%% unión con código, lista de públicas y revancha (PROMPT-F3 fase 8;
+%% protocolo F3 fase 7, VERSION 5; doc 15 §5/§6).
+%% RoomManager gestiona hasta maxRooms salas (online 4; LAN/embebido 1 —
+%% en modo sala única no hay menú: quickPlay entra o reintenta). Los
+%% códigos son 4 letras ABCDEFGHJKLMNPQRSTUVWXYZ (sin I ni O), tolerantes
+%% a minúsculas y espacios (normalizeCode). Cada Room tiene su propio hilo
+%% y su propia partida: las salas NO se mezclan (DoD de fase 7, verificado
+%% en vivo con 6 clientes en 2 salas — runbook demo-f3-fase-7).
+sequenceDiagram
+    autonumber
+    participant A as Cliente A (rápida)
+    participant D as Cliente D (crea)
+    participant E as Clientes E/F (rápida)
+    participant RM as RoomManager
+    participant R1 as Room ZWAC
+    participant R2 as Room MTFX
+
+    A->>RM: Hello → tryRegister → HelloAccepted(idA)
+    A->>RM: QuickPlay
+    RM->>RM: quickPlay: ¿hay pública OPEN más antigua<br/>con puesto libre? (orden createdAt+código)
+    Note over RM: no hay → crea una
+    RM->>R1: new Room(código ZWAC, PUBLIC)
+    R1-->>A: RoomJoined + RoomUpdate(OPEN, 1/3)
+
+    D->>RM: CreateRoom(PUBLIC)
+    RM->>RM: límite 15 §7: 2 salas seguidas desde la misma conexión<br/>→ DEMASIADAS_SOLICITUDES, tope → SERVIDOR_LLENO
+    RM->>R2: new Room(código MTFX, PUBLIC)
+    R2-->>D: RoomJoined + RoomUpdate(OPEN, 1/3)
+
+    E->>RM: ListRooms
+    RM-->>E: RoomList([ZWAC 1/3 abierta, MTFX 1/3 abierta])<br/>— las privadas NO salen, las en partida se ven<br/>pero joinable() = false (state==OPEN && players<max)
+    E->>RM: QuickPlay (ZWAC tiene puesto → la más antigua)
+    RM->>R1: join (host = seat 0 = A)
+    Note over E: F: QuickPlay → ZWAC llena/en partida → cae en MTFX
+
+    Note over R1,R2: cada sala con sus 3 listos (ReadyToggle/Rematch)<br/>→ COUNTDOWN → MatchStart propio (hostId = seat 0)
+
+    par partida en ZWAC (A, B, Ana)
+        R1-->>R1: MatchEnd(ids 1,2,3) — disjunto del otro
+    and partida en MTFX (D, E, F)
+        R2-->>R2: MatchEnd(ids 4,5,6)
+    end
+
+    R2->>R2: afterMatch: reabre OPEN con semilla NUEVA y ready=false
+    D->>RM: Rematch (ready=true)
+    E->>RM: Rematch (ready=true)
+    F->>RM: Rematch (ready=true)
+    RM->>R2: allReady() → COUNTDOWN → 2.º MatchStart(semilla nueva)
+    Note over R1,R2: en IN_MATCH, Rematch → SALA_EN_PARTIDA, <br/>en COUNTDOWN se ignora (ya va a empezar)

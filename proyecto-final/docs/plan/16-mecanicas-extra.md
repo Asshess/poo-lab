@@ -219,17 +219,17 @@ El cliente convierte cada uno en sonido y efecto, igual que el resto (ver `07`).
 
 F4 dura 3 días (13 a 15/12) y es también el día de arte y sonido, así que **no caben todas**. Orden sugerido, con una **línea de corte el 12/12**:
 
-| Prioridad | Mecánica | Quién | Tamaño | Condición |
-|---|---|---|---|---|
-| 1 | **M3 Mutadores** (sistema + 3 mutadores) | P1 | M | F3 terminada |
-| 2 | **M1 Ruido** | P2 | S | F3 terminada |
-| 3 | **M2 Sobrecarga** | P2 | S | F3 terminada |
-| 4 | **M4 Líder marcado** | P1 | S | F3 terminada |
-| 5 | **M8 Cierre de partida** | P1 + P3 | S a M | F3 terminada |
-| 6 | M5 Cristal mayor | P2 | S a M | Solo si 1 a 5 pasaron la prueba arcade |
-| 7 | M6 Barriles | P2 | M | Idem |
-| 8 | M9 Esquiva | P2 | S | Idem |
-| 9 | M7 Guardias con variedad | P2 | M a L | Solo si sobra tiempo real |
+| Prioridad | Mecánica | Quién | Tamaño | Condición | Estado |
+|---|---|---|---|---|---|
+| 1 | **M3 Mutadores** (sistema + 3 mutadores) | P1 | M | F3 terminada | ✅ F4 5a/5b |
+| 2 | **M1 Ruido** | P2 | S | F3 terminada | ✅ F4 fase 6 |
+| 3 | **M2 Sobrecarga** | P2 | S | F3 terminada | ✅ F4 fase 6 |
+| 4 | **M4 Líder marcado** | P1 | S | F3 terminada | ✅ F4 fase 7 |
+| 5 | **M8 Cierre de partida** | P1 + P3 | S a M | F3 terminada | ✅ F4 fase 8 (premios on en DEFAULT) |
+| 6 | M5 Cristal mayor | P2 | S a M | Solo si 1 a 5 pasaron la prueba arcade | ✅ F4 fase 7 (flag apagado en DEFAULT hasta playtest) |
+| 7 | M6 Barriles | P2 | M | Idem | ✅ F4 fase 9 (flag apagado en DEFAULT hasta playtest) |
+| 8 | M9 Esquiva | P2 | S | Idem | ✅ F4 fase 8 (flag apagado en DEFAULT hasta playtest) |
+| 9 | M7 Guardias con variedad | P2 | M a L | Solo si sobra tiempo real | ✅ F4 fase 9 (flag apagado en DEFAULT hasta playtest; cámara incluida) |
 
 - **Si F3 termina después del 12/12**, se cortan de la 6 a la 9 sin discutirlo, y se hacen solo 1 a 5 (o menos).
 - **Compuerta de calidad:** el 14/12 se hace el playtest A/B del punto 3. Lo que no pase, se apaga con su flag **sin borrar el código**, y se anota en `docs/decisiones.md`.

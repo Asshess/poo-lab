@@ -1,0 +1,56 @@
+%% UML v2 (F4 fase 6, 28/12) — Estados del guardia (doc 02 §7, plan 02 §7).
+%% Patrón State: interfaz GuardState + PatrolState/ChaseState/SearchState,
+%% singletones sin estado (INSTANCE — todos los datos viven en el Guard:
+%% ruta, objetivo, timers). La detección es VisionSensor con DOS fuentes
+%% (basta una): cono de visión (90°, GUARD_VISION_RANGE = 5 casillas,
+%% línea de vista libre) o brillo del botín (dist ≤ detectRadius del
+%% héroe —crece con los cristales— con ≤ 2 muros entre medias,
+%% GUARD_GLOW_WALL_LIMIT; el brillo no necesita cono). Camuflado, muerto
+%% e invulnerable no se detectan (RF-20/RF-17/05 §6).
+%% Timings del doc 05 §2 (canónico): CHASE→SEARCH a los 1 s sin verlo
+%% (GUARD_LOSE_SIGHT_SECONDS) y SEARCH→PATROL a los 3 s (GUARD_SEARCH_TIMEOUT_SECONDS).
+%% Contradicción anotada: 01 §4.5 dice «3 s sin verlo» para entrar en
+%% Búsqueda; manda 05 (docs/decisiones.md).
+%% La muerte del guardia queda fuera de la máquina: hp ≤ 0 → beginDeath
+%% (viaja hp=0 en el snapshot) y reaparece en su celda de spawn a los
+%% GUARD_RESPAWN_SECONDS = 8 s.
+%% F4 F6 (M1/M2): el RUIDO también entra por Búsqueda — World.emitNoise lleva
+%% a los guardias que oyen (BFS por camino, muros bloquean) a través de
+%% Guard.hearNoise (Patrulla/CHASE/SEARCH → Búsqueda hacia el punto del ruido,
+%% signo «?» del cliente; cooldown GUARD_NOISE_REACTION_COOLDOWN_SECONDS = 3 s
+%% entre ruidos) y la sobrecarga del Núcleo los alarma globalmente con
+%% Guard.alertTo (ignora la espera).
+%% F4 F9 (M7): el Sabueso (subclase de Guard) comparte esta máquina — sus
+%% hooks detectTarget/chaseSpeed/contactDamage/noiseSensitivity solo cambian
+%% CÓMO detecta (sin cono: brillo ×1,5 y ruido ×1,5) y sus números
+%% (5,0 celdas/s, daño 15, 40 HP); entra por scaleGuards a los 180 s. Las
+%% cámaras (Camera) NO son guardias: su cono rotatorio alerta a los 2
+%% guardias más cercanos vía alertTo (mismo camino que la sobrecarga).
+stateDiagram-v2
+    [*] --> Patrulla
+    Patrulla --> Persecucion : detecta un héroe (VisionSensor; evento GuardAlerted)
+    Patrulla --> Busqueda : oye un ruido (F4 F6 M1: World.emitNoise, BFS por camino ≤ radio; evento NoiseEmitted)
+    Persecucion --> Persecucion : sigue viéndolo — GUARD_CHASE_SPEED 4.0 celdas/s, daño por contacto 20 (cooldown 1 s, invulnerabilidad mínima 0.5 s)
+    Persecucion --> Busqueda : 1 s sin verlo (GUARD_LOSE_SIGHT_SECONDS; evento GuardLostTarget) — conserva el ímpetu hacia la última posición conocida
+    Persecucion --> Busqueda : oye un ruido o suena la sobrecarga (F4 F6 M1/M2: hearNoise/alertTo)
+    Busqueda --> Persecucion : lo vuelve a detectar (evento GuardAlerted)
+    Busqueda --> Busqueda : oye otro ruido fuera de cooldown (F4 F6 M1) — re-apunta al nuevo punto
+    Busqueda --> Patrulla : 3 s sin detectar (GUARD_SEARCH_TIMEOUT_SECONDS)
+    note right of Patrulla
+        Recorre los waypoints de su PatrolRoute
+        a GUARD_PATROL_SPEED; al llegar a uno
+        pasa al siguiente (ciclo) y recalcula
+        la ruta (A* cada GUARD_REPATH_SECONDS)
+    end note
+    note right of Busqueda
+        Va a la última posición conocida a
+        GUARD_SEARCH_SPEED y, al llegar, gira
+        mirando (barrido de 1/4 de vuelta cada
+        GUARD_SEARCH_ROTATE_SECONDS) — 05 §2
+    end note
+    note left of Persecucion
+        La detección se verifica CADA TICK
+        (fix 05 §6): si el camuflaje se activa
+        a mitad de persecución, el objetivo se
+        limpia y no persigue a un fantasma
+    end note

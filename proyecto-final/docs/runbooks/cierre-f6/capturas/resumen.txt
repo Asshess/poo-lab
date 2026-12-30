@@ -1,0 +1,5 @@
+intento=1 semilla=3354655185147011426 estilo=ABIERTO respaldo=0
+fila9=......+...........+......
+Luis: 160 -> 137 px (-23)
+Sofi: 160 -> 122 px (-38)
+proyectil_en_vuelo_px_blancos=27

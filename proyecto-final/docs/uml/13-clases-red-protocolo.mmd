@@ -1,0 +1,405 @@
+%% UML v16 (F4 fase 9, 29/12) — Clases de red/protocolo (doc 02 §7,
+%% responsabilidad F2; el diagrama de dominio 02 no incluye los mensajes).
+%% Protocolo binario con prefijo de longitud: [int longitud][byte tipo]
+%% [payload] sobre DataInputStream/DataOutputStream (prohibido
+%% ObjectOutputStream), máx. Protocol.MAX_MESSAGE_BYTES = 64 KB por mensaje.
+%% VERSION = 9 (F4 fase 9, M6/M7: sin tipos nuevos —los 26 ordinales V8
+%% intactos—; el grid de MatchStart admite el código 4 (barril explosivo),
+%% SnapshotGuard += kind (0 común, 1 sabueso, validado por el codec) y
+%% Snapshot += cameras[] —SnapshotCamera(id, xTenths, yTenths,
+%% angleTenths)—. VERSION = 8 (F4 fase 8, M9: DashIntent —apéndice ordinal
+%% 25, sin payload—; los premios M8 no cambiaron el mensaje:
+%% AWARDS_COMPUTED y Award(heroId, titleCode) ya viajaban definidos desde
+%% V6, la fase 8 los emite). VERSION = 7 (F4 fase 7, M5: SnapshotCrystal
+%% viaja con kind —1 normal, 3 mayor— y carried del SnapshotHero pasa a
+%% unidades de peso; el
+%% V6 —F4 fase 5— trajo contrato V6: SetMatchOptions, devMode en
+%% HelloAccepted, mutator/features en RoomUpdate y MatchStart, GameEventMsg
+%% de 12 componentes con awards, PlayerResult con stats S10 y 8 EventKind
+%% nuevos para M1-M9).
+%% MessageType tiene 26 valores: los 18 ordinales de F2 intactos + 6
+%% apéndiceados en F3 (QUICK_PLAY..ROOM_LIST) + 2 en F4
+%% (SET_MATCH_OPTIONS, DASH_INTENT);
+%% EventKind tiene 28 valores (20 + 8 de M1-M9), todos apéndiceados al final —
+%% compatibilidad de codec.
+%% Cada mensaje es un record inmutable que implementa Message; los mensajes
+%% sin payload son singletones (INSTANCE). Test de ida y vuelta por mensaje
+%% en MessageCodecRoundTripTest; rechazos en MessageCodecRejectTest.
+classDiagram
+    direction LR
+
+    class Protocol {
+        <<constants>>
+        +int VERSION$ = 9 «F4 fase 9 (M6/M7): código de tile 4 en el grid, SnapshotGuard.kind, Snapshot.cameras; sin tipos nuevos»
+        +int MAX_MESSAGE_BYTES$ = 65536
+    }
+
+    class Message {
+        <<interface>>
+        +type() MessageType*
+    }
+
+    class MessageType {
+        <<enumeration — 26 valores>>
+        HELLO
+        CHOOSE_CLASS
+        READY_TOGGLE
+        CONFIGURE_MATCH
+        MOVE_INTENT
+        SHOOT_INTENT
+        ABILITY_INTENT
+        PING
+        LEAVE
+        HELLO_ACCEPTED
+        ROOM_JOINED
+        ROOM_UPDATE
+        MATCH_START
+        SNAPSHOT
+        GAME_EVENT
+        MATCH_END
+        PONG
+        ERROR_MSG
+        QUICK_PLAY «F3 fase 7»
+        CREATE_ROOM «F3 fase 7»
+        JOIN_ROOM «F3 fase 7»
+        LIST_ROOMS «F3 fase 7»
+        REMATCH «F3 fase 7»
+        ROOM_LIST «F3 fase 7»
+        SET_MATCH_OPTIONS «F4 fase 5 — apéndice 24»
+        DASH_INTENT «F4 fase 8 — apéndice 25 (M9)»
+        +fromCode(int) MessageType$
+    }
+
+    class MessageCodec {
+        +write(Message, DataOutputStream)$
+        +read(DataInputStream) Message$
+    }
+
+    class ProtocolException {
+        <<excepción de dominio>>
+    }
+
+    class HelloValidator {
+        <<puro: versión → clave → nombre>>
+        +validate(Hello) ErrorCode$
+    }
+
+    class Hello {
+        <<record C→S>>
+        +int protocolVersion
+        +String name
+        +String serverPassword
+    }
+    class HelloAccepted {
+        <<record S→C>>
+        +int yourId
+        +boolean devMode «F4 fase 5 — el servidor arrancó con bandera dev»
+    }
+    class RoomJoined {
+        <<record S→C>>
+        +String code
+        +int hostId
+        +int slot
+    }
+    class RoomUpdate {
+        <<record S→C — cualquier cambio del lobby>>
+        +String code
+        +List~RoomPlayer~ players
+        +MapStyle mapStyle
+        +GameMode mode
+        +RoomState state
+        +long seed «F2 fase 4»
+        +RoomVisibility visibility «F3 fase 7»
+        +Mutator mutator «F4 fase 5 — V6»
+        +Features features «F4 fase 5 — V6, máscara 9 bits»
+    }
+    class RoomPlayer {
+        <<record anidado>>
+        +int id
+        +String name
+        +int slot
+        +HeroClass heroClass «nulo si no eligió»
+        +boolean ready
+        +boolean isHost
+    }
+    class QuickPlay {
+        <<record C→S singleton INSTANCE — F3 fase 7>>
+    }
+    class CreateRoom {
+        <<record C→S — F3 fase 7>>
+        +RoomVisibility visibility
+    }
+    class JoinRoom {
+        <<record C→S — F3 fase 7>>
+        +String code «tolerante a minúsculas/espacios»
+    }
+    class ListRooms {
+        <<record C→S singleton INSTANCE — F3 fase 7>>
+    }
+    class Rematch {
+        <<record C→S singleton INSTANCE — F3 fase 7>>
+    }
+    class RoomList {
+        <<record S→C — F3 fase 7>>
+        +List~RoomInfo~ rooms
+    }
+    class RoomInfo {
+        <<record — F3 fase 7>>
+        +String code
+        +int players
+        +int maxPlayers «el cliente no asume el tope»
+        +MapStyle mapStyle
+        +RoomState state
+        +boolean joinable() «state==OPEN && players < max»
+    }
+    class ChooseClass {
+        <<record C→S>>
+        +HeroClass heroClass
+    }
+    class ReadyToggle {
+        <<record C→S>>
+        +boolean ready
+    }
+    class ConfigureMatch {
+        <<record C→S — solo anfitrión>>
+        +MapStyle mapStyle
+        +GameMode mode
+    }
+    class SetMatchOptions {
+        <<record C→S — solo anfitrión — F4 fase 5>>
+        +Features features «interruptores M1-M9, máscara 9 bits»
+        +Mutator mutator «NONE si M3 apagado — la sala normaliza»
+    }
+    class MoveIntent {
+        <<record C→S>>
+        +int mask «bits NORTH/EAST/SOUTH/WEST»
+        +int sequence
+    }
+    class ShootIntent {
+        <<record C→S>>
+        +Direction direction
+    }
+    class AbilityIntent {
+        <<record C→S>>
+        +Direction direction
+    }
+    class DashIntent {
+        <<record C→S — F4 fase 8 (M9), V8 — SIN payload: el wire mide prefijo (4) + byte de tipo (1), lo fija MessageCodecRoundTripTest. El servidor valida todo (World.dash: interruptor dash, héroe vivo, clase ≠ Tanque, cooldown vencido) y difunde DASH_USED solo si ejecutó>>
+    }
+    class Ping {
+        <<record C↔S keep-alive>>
+        +long timestamp
+    }
+    class Pong {
+        <<record S→C>>
+        +long timestamp
+    }
+    class Leave {
+        <<record C→S singleton INSTANCE>>
+    }
+    class MatchStart {
+        <<record S→C — el servidor genera el mapa>>
+        +long seed
+        +MapStyle mapStyle
+        +int cols
+        +int rows
+        +byte[] grid «cuadrícula byte a byte; desde V9 admite el código 4 (barril explosivo, F4 M6)»
+        +Cell core
+        +List~Cell~ spawns
+        +List~List~Cell~~ zonas
+        +int hostId «F3 fase 7: distingue salas»
+        +Features features «F4 fase 5 — V6»
+        +Mutator mutator «F4 fase 5 — V6»
+    }
+    class Cell {
+        <<record anidado>>
+        +int col
+        +int row
+    }
+    class Snapshot {
+        <<record S→C 20 Hz — estado del mundo>>
+        +long tick
+        +List~SnapshotHero~ heroes
+        +List~SnapshotProjectile~ projectiles
+        +List~SnapshotCrystal~ crystals «F3 fase 1; V7 (F4 M5): cada cristal viaja con kind (1 normal, 3 mayor)»
+        +List~SnapshotGuard~ guards «F3 fase 3»
+        +List~SnapshotTrap~ traps «F3 fase 3»
+        +List~SnapshotBonus~ bonuses «F3 fase 4»
+        +List~SnapshotCamera~ cameras «F4 F9 M7 — V9: no se interpolan, van del reference(); vacía con guardVariety apagado»
+    }
+    class SnapshotCamera {
+        <<record anidado — F4 F9 M7 (V9)>>
+        +int id
+        +short xTenths «décimas de casilla»
+        +short yTenths
+        +short angleTenths «ángulo del cono en décimas de grado (gira a 60°/s)»
+    }
+    class SnapshotGuard {
+        <<record anidado — F3 fase 3; V9 añade kind>>
+        +int id
+        +short xTenths «décimas de casilla»
+        +short yTenths
+        +short hp «0 = muerto (el cliente lo oculta)»
+        +GuardStateType state
+        +short facingXTenths
+        +short facingYTenths
+        +int kind «F4 F9 M7: 0 = común, 1 = sabueso (sin cono, cuerpo violeta); el codec rechaza > 1»
+    }
+    class SnapshotHero {
+        <<record anidado>>
+        +int id
+        +float xTenths «décimas de casilla»
+        +float yTenths
+        +Direction facing
+        +int hp
+        +HeroState state
+        +int carried «unidades de peso desde V7 (F4 M5: mayor = 3); con bigCrystal apagado = nº de cristales»
+        +int deposited
+        +int respawnTicks
+        +boolean camouflaged «F3 fase 4»
+        +int boosterTicks «F3 fase 4»
+        +int superchargeTicks «F3 fase 4»
+    }
+    class SnapshotCrystal {
+        <<record anidado — F3 fase 1; V7 añade kind>>
+        +int id
+        +float xTenths «décimas de casilla»
+        +float yTenths
+        +int carrierId «-1 = suelto»
+        +int kind «F4 F7 M5: 1 = normal, 3 = mayor de la sobrecarga; el codec lo valida al decodificar»
+    }
+    class GameEventMsg {
+        <<record S→C — eventos de juego>>
+        +EventKind kind
+        +int heroId
+        +int guardId
+        +int damage
+        +AbilityType ability
+        +int col
+        +int row
+        +int bonusType «F4 fase 5 — V6, -1 = no aplica»
+        +int radius «F4 M1 — radio del ruido en casillas»
+        +int seconds «F4 M2 — segundos del aviso»
+        +int source «F4 M1 — 1 disparo, 2 perforante, 3 embestida, 4 trampa, 5 bloque»
+        +List~Award~ awards «F4 M8 — null salvo AWARDS_COMPUTED»
+        +28 fábricas estáticas (heroDamaged, crystalPicked, noiseEmitted, …)
+    }
+    class Award {
+        <<record anidado — F4 M8>>
+        +int heroId
+        +int titleCode «0-5, orden de la tabla doc 16 §M8»
+    }
+    class EventKind {
+        <<enumeration — 28 valores>>
+        HERO_DAMAGED «F2»
+        ABILITY_USED «F2»
+        BLOCK_DESTROYED «F2»
+        WALL_REJECTED «F2»
+        CRYSTAL_SPAWNED..CRYSTAL_DEPOSITED «F3 fase 1-2»
+        GUARD_ALERTED..WALL_PLACED «F3 fase 3»
+        BONUS_SPAWNED, BONUS_PICKED «F3 fase 4»
+        COUNTDOWN_STARTED, COUNTDOWN_CANCELLED «F3 fase 5»
+        SUDDEN_DEATH «F3 fase 6»
+        NOISE_EMITTED «F4 M1»
+        SURGE_WARNING, SURGE_FIRED «F4 M2»
+        LEADER_MARKED, LEADER_CLEARED «F4 M4»
+        BARREL_EXPLODED «F4 M6»
+        DASH_USED «F4 M9»
+        AWARDS_COMPUTED «F4 M8»
+        +fromCode(int) EventKind$
+    }
+    class MatchEnd {
+        <<record S→C>>
+        +int winnerId «NO_WINNER = -1»
+        +List~PlayerResult~ results «stats por jugador»
+    }
+    class PlayerResult {
+        <<record anidado>>
+        +int playerId
+        +int kills
+        +int crystals
+        +int deaths «F4 fase 5 — S10»
+        +int blocksBroken «F4 fase 5 — S10»
+        +int damageDealt «F4 fase 5 — S10, daño a rivales»
+    }
+    class ErrorMsg {
+        <<record S→C>>
+        +ErrorCode code
+    }
+    class ErrorCode {
+        <<enumeration>>
+        VERSION_INCOMPATIBLE
+        CLAVE_INCORRECTA
+        NOMBRE_INVALIDO
+        SERVIDOR_LLENO
+        NO_ERES_ANFITRION
+        DEMASIADAS_SOLICITUDES
+        SALA_EN_PARTIDA
+        SALA_LLENA
+        SALA_NO_EXISTE «en uso desde F3 fase 7»
+        SERVIDOR_CERRADO
+    }
+    class RoomVisibility {
+        <<enumeration — F3 fase 7>>
+        PUBLIC
+        PRIVATE
+    }
+    class RoomState {
+        <<enumeration>>
+        OPEN
+        COUNTDOWN
+        IN_MATCH
+        FINISHED
+        CLOSED
+    }
+
+    Message <|.. Hello
+    Message <|.. HelloAccepted
+    Message <|.. RoomJoined
+    Message <|.. RoomUpdate
+    Message <|.. QuickPlay
+    Message <|.. CreateRoom
+    Message <|.. JoinRoom
+    Message <|.. ListRooms
+    Message <|.. Rematch
+    Message <|.. RoomList
+    Message <|.. ChooseClass
+    Message <|.. ReadyToggle
+    Message <|.. ConfigureMatch
+    Message <|.. SetMatchOptions
+    Message <|.. MoveIntent
+    Message <|.. ShootIntent
+    Message <|.. AbilityIntent
+    Message <|.. DashIntent
+    Message <|.. Ping
+    Message <|.. Pong
+    Message <|.. Leave
+    Message <|.. MatchStart
+    Message <|.. Snapshot
+    Message <|.. GameEventMsg
+    Message <|.. MatchEnd
+    Message <|.. ErrorMsg
+
+    MessageCodec ..> Message : serializa / deserializa
+    MessageCodec ..> ProtocolException : lanza
+    MessageCodec ..> Protocol : VERSION y límite
+    HelloValidator ..> Hello
+    HelloValidator ..> ErrorCode
+    RoomUpdate o-- RoomPlayer
+    RoomList o-- RoomInfo
+    CreateRoom --> RoomVisibility
+    RoomInfo --> RoomState
+    Snapshot o-- SnapshotHero
+    Snapshot o-- SnapshotCrystal
+    Snapshot ..> EventKind : (los eventos viajan aparte)
+    GameEventMsg --> EventKind
+    GameEventMsg o-- Award
+    MatchStart o-- Cell
+    MatchEnd o-- PlayerResult
+    ErrorMsg --> ErrorCode
+    SetMatchOptions --> MessageType : SET_MATCH_OPTIONS
+    DashIntent --> MessageType : DASH_INTENT
+
+    note for MessageType "Los apéndices van al final: los ordinales de F2 no se mueven (compatibilidad de codec). Lo mismo aplica a EventKind y a los GameEvent del dominio. En V6 (F4 fase 5) se apéndicea SET_MATCH_OPTIONS (ordinal 24); en V8 (F4 fase 8) DASH_INTENT (ordinal 25, sin payload)."
+    note for Snapshot "SnapshotHero viaja en décimas de casilla (xTenths) para ahorrar bytes; el cliente interpola (SnapshotBuffer, retardo 100 ms). V7 (F4 M5): SnapshotCrystal += kind y carried son unidades de peso (el mayor cuenta 3)."
+    note for GameEventMsg "V6: los campos que no usa un tipo van a 0 / null / -1 (bonusType -1 = no aplica). Features y Mutator viajan como máscara de 9 bits (Features.mask/fromMask) y ordinal; los bits altos se ignoran al leer. V8 (F4 fase 8): el servidor EMITE AWARDS_COMPUTED justo antes del MatchEnd (mismo broadcaster, orden TCP), gateado por features.awards() — DASH_USED solo si World.dash ejecutó (flag, clase ≠ Tanque y cooldown)."

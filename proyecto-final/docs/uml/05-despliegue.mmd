@@ -1,0 +1,29 @@
+%% Despliegue (F2 fase 6, 25/12/2026) — los tres escenarios que existen de
+%% verdad en el código. Solo TCP 5555. El descubrimiento UDP (LanDiscovery /
+%% LanResponder, puerto 5556) es F4 (doc 13 §11) y NO se representa aquí:
+%% un diagrama que no coincide con el código cuenta como bug.
+%% El MISMO GameServer (server) arranca desde ServerMain (VPS) y desde el
+%% EmbeddedServer del cliente (anfitrión LAN); el NetworkClient solo conoce un
+%% ConnectionTarget (PUBLIC / LOCAL / OTHER), de ahí el polimorfismo del doc 13 §1.
+flowchart TB
+    subgraph ONLINE["Online — VPS (systemd 24/7 · usuario crystal · JRE 21)"]
+        VPS["GameServer (server.jar)<br/>crystalheist.service · TCP 5555<br/>RoomManager · Room · MatchSession · GameLoop"]
+        OA["Cliente A<br/>Online → Público"]
+        OB["Cliente B"]
+        OC["Cliente C"]
+        OA -->|"TCP 5555<br/>Hello · Snapshot"| VPS
+        OB -->|"TCP 5555"| VPS
+        OC -->|"TCP 5555"| VPS
+    end
+
+    subgraph LAN["LAN — anfitrión embebido (IP manual · F2)"]
+        HOST["Laptop anfitrión<br/>EmbeddedServer.start(5555)<br/>+ su propio cliente por localhost"]
+        LB["Laptop B<br/>«Otro (IP)» → IP del anfitrión"]
+        LC["Laptop C<br/>«Otro (IP)» → IP del anfitrión"]
+        LB -->|"TCP 5555<br/>IP WiFi del anfitrión"| HOST
+        LC -->|"TCP 5555"| HOST
+    end
+
+    subgraph LOCAL["Local — solo / pruebas"]
+        SOLO["Una máquina<br/>LocalSession (sin red, modo solo)<br/>o server + clientes por 127.0.0.1"]
+    end

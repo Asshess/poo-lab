@@ -29,11 +29,11 @@ Si un comando falla, **lee el error y arréglalo en la causa**. No desactives te
 ```
 core/     dominio puro + protocolo (SIN libGDX, SIN Swing)      paquete base: ve.ucab.crystalheist
 server/   servidor headless: salas, game loop, snapshots        depende de core
-client/   libGDX: render, audio, input, menús                   depende de core
+client/   libGDX: render, audio, input, menús                   depende de core y server (solo EmbeddedServer)
 docs/     plan, UML (.mmd), informe, decisiones, playtests
 ```
 
-- Regla de dependencias: `client → core ← server`. **`client` y `server` nunca se importan entre sí.** Solo hablan por el protocolo de `core.net`.
+- Regla de dependencias: `client → core ← server`. **`client` y `server` nunca se importan entre sí.** Solo hablan por el protocolo de `core.net`. **Única excepción (F2 fase 5, `docs/decisiones.md`):** `client.EmbeddedServer` (botón "Alojar partida") envuelve `server.GameServer`; ningún otro archivo de `client` importa `server`.
 - `core` **no importa** nada gráfico ni de audio. Si necesitas algo de libGDX, va en `client`.
 - Paquetes de `core`: `model`, `map`, `hero`, `ability`, `guard`, `item`, `combat`, `rules`, `event`, `net`, `util`. Antes de crear un paquete nuevo, mira `docs/plan/02-arquitectura-y-uml.md`.
 
@@ -64,6 +64,7 @@ docs/     plan, UML (.mmd), informe, decisiones, playtests
 ## Pruebas
 
 - JUnit 5. Los tests del dominio viven en `core/src/test/java` y **no dependen de libGDX**.
+- **Todo lo que se escribe lleva test** (regla del usuario, 21/12): dominio → unitarios en `core`; servidor → tests de integración con clientes falsos; cliente → lo que sea puro (sesión, input, cámara, síntesis de SFX) se testea sin libGDX y lo que exija GL se verifica en vivo (Xvfb + pixel scan) con los puntos del DoD listados uno por uno.
 - Toda lógica nueva lleva su test: fórmulas, cooldowns, daño, A\*, visión, reglas de mapa, protocolo, salas y reglas de victoria.
 - Un test de regla se escribe con **un caso que la viola y otro que la cumple**.
 - Nada de `Thread.sleep` en tests del dominio: inyecta el reloj.

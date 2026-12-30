@@ -1,0 +1,2650 @@
+%% UML v18 (F5, 30/12) — Clases del dominio (core) + mapas procedurales
+%% (MapGenerator, RuleBasedMapGenerator, MapValidator, MapRule y las 8 reglas,
+%% MapStyle, GeneratedMap, FixedMapGenerator) + capa cliente (modo solo y red)
+%% + cliente de red (menú Solo/Online-LAN/Alojar, ConnectionTarget, ConnectForm,
+%%   ConnectView, EmbeddedServer, LaggySocket, NetSession, ClientSocket,
+%%   SnapshotBuffer, HeroPrediction, CollisionGrid, RoomMenuView/RoomMenuForm,
+%%   FogOfWar, HeroEffects) + servidor headless (salas, game loop, sesiones de
+%%   red). F3 agrega: cristales/inventario (fase 1), muerte/respawn (fase 2),
+%%   guardias con patrón State + A* + visión (fase 3), bonus (fase 4), victoria
+%%   con cuenta final, robo y muerte súbita (fases 5-6) y salas múltiples con
+%%   revancha (fase 7). F4 fase 2 agrega la caja de jugos (MatchEffects y sus
+%%   piezas puras); F4 fase 3 agrega niebla con luces (FogOfWar.Light),
+%%   Minimap y EdgeArrow; F4 fase 4 agrega UX (menú de ajustes SettingsForm/
+%%   SettingsView + ControlsHelp, mezcla AudioMixer, descubrimiento UDP LAN
+%%   ServerOffer/LanDiscovery/LanResponder) y cierre de sala inactiva en el
+%%   servidor (Room.lastActivityMillis + ServerConfig.inactiveRoomCloseMillis).
+%%   F4 fase 5a agrega el patrón Strategy de balance (doc 16 §M3): Features
+%%   (interruptores M1-M9), Mutator (enum con modificadores) y MatchRules
+%%   (valores finales GameConfig × mutador, inyectado en World/HeroFactory).
+%%   F4 fase 6 agrega M1 ruido (World.emitNoise + Guard.hearNoise/alertTo,
+%%   eventos NoiseEmitted/SurgeWarning/SurgeFired) y M2 sobrecarga
+%%   (EnergyCore.tickSurge, Crystal.isSurge, World.spawnSurgeCrystal).
+%%   F4 fase 7 agrega M4 líder marcado (World.updateLeaderMark + markedLeaderId,
+%%   eventos LeaderMarked/LeaderCleared) y M5 cristal mayor (Crystal.kind
+%%   NORMAL=1/MAYOR=3, Hero.weightUnits, EnergyCore.burstCrystals suelta uno
+%%   grande; el SnapshotCrystal viaja con kind y carried son unidades de peso).
+%%   F4 fase 8 agrega M8 premios (Hero: contadores M8 —maxWeightUnits,
+%%   camouflageSeconds, guardsAttracted, trapDamage—; AwardsComputer/AwardTitle
+%%   puros en rules; evento DashUsed; World.dash valida flag+clase) y M9 esquiva
+%%   (Hero.tryDash/update: dash con distancia exacta y cooldown, sin
+%%   invulnerabilidad; beginDeath lo cancela).
+%%   F4 fase 9 agrega M6 barriles explosivos (ExplosiveBarrel: Tile código 4
+%%   con onHit propio — polimorfismo—; el generador convierte 2-4 bloques con
+%%   regla par-o-nada para no romper la simetría; World.stripBarrels los quita
+%%   con el flag apagado y updateBarrels/explodeBarrel orquestran la cadena
+%%   con retardo visible; evento BarrelExploded) y M7 variedad de guardias
+%%   (Sabueso: subclase de Guard con hooks detectTarget/chaseSpeed/
+%%   contactDamage/noiseSensitivity/kindCode — herencia y polimorfismo—, entra
+%%   por scaleGuards a los 180 s; Camera: NO es un Guard, cono rotatorio que
+%%   alerta a los 2 guardias más cercanos; WorldMap.cameraSpawns).
+%%   F4 fase 10 (checklist 16 §9): cierra la cobertura de las clases públicas
+%%   de F4 que faltaban — SfxMap (evento → SFX, pura; catálogo de 38) y
+%%   NoiseWaves (olas M1 del cliente, puras, poseídas por OnlineView).
+%%   F5 (endurecer y entregar): se retira MatchOptions (record de rules que
+%%   nunca se cableó — el protocolo viaja con SetMatchOptions y MatchStart
+%%   llevan sus campos por separado—) y RoomManager.liveConnections (duplicado
+%%   exacto de playersConnected); GameServer siembra su Random con el reloj
+%%   (regla 4: nunca new Random() suelto) y ServerMain acepta --seed para
+%%   partidas reproducibles; el límite de guardias alertados por cámara vive en
+%%   GameConfig.CAMERA_ALERT_LIMIT (regla 3: sin números de balance sueltos).
+%%   Los mensajes de red/protocolo tienen diagrama propio:
+%%   13-clases-red-protocolo.mmd; los estados, 03 (partida), 09 (guardia) y
+%%   12 (héroe).
+%% Debe coincidir con el código: si cambia una clase pública, se actualiza este
+%% diagrama en la misma PR (regla de AGENTS.md).
+%% El flujo input → LocalSession → World.tick → eventos → render tiene su
+%% diagrama de secuencia en 04-secuencia-tick.mmd.
+classDiagram
+    direction LR
+
+    class GameConfig {
+        <<constantes de balance>>
+        +int TILE_SIZE$
+        +int TICK_RATE$
+        +int SNAPSHOT_RATE$
+        +int MATCH_SECONDS$
+        +int FINAL_COUNTDOWN_SECONDS$
+        +int CRYSTALS_TO_WIN$
+        +float WEIGHT_COEFFICIENT$
+        +float GLOW_BASE$
+        +float GLOW_PER_CRYSTAL$
+        +float DETECT_BASE$
+        +float DETECT_PER_CRYSTAL$
+        +float CRYSTAL_SPAWN_SECONDS$
+        +int MAX_LOOSE_CRYSTALS$
+        +float RESPAWN_SECONDS$
+        +float SPAWN_INVULNERABLE_SECONDS$
+        +float BONUS_DROP_CHANCE$
+        +float HERO_SIZE$
+        +int CRATE_HP$
+        +int SHOOTER_MAX_HP$
+        +float SHOOTER_BASE_SPEED$
+        +int SHOOTER_PRIMARY_DAMAGE$
+        +float SHOOTER_FIRE_RATE$
+        +int SHOOTER_ABILITY_COOLDOWN_SECONDS$
+        +int TANK_MAX_HP$
+        +float TANK_BASE_SPEED$
+        +int TANK_PRIMARY_DAMAGE$
+        +float TANK_FIRE_RATE$
+        +int TANK_ABILITY_COOLDOWN_SECONDS$
+        +int SABOTEUR_MAX_HP$
+        +float SABOTEUR_BASE_SPEED$
+        +int SABOTEUR_PRIMARY_DAMAGE$
+        +float SABOTEUR_FIRE_RATE$
+        +int SABOTEUR_ABILITY_COOLDOWN_SECONDS$
+        +float PROJECTILE_SPEED$
+        +float PROJECTILE_SIZE$
+        +int PIERCE_DAMAGE$
+        +int PIERCE_MAX_BLOCKS$
+        +float SHIELD_DURATION_SECONDS$
+        +int SHIELD_ABSORB$
+        +float CHARGE_DURATION_SECONDS$
+        +float CHARGE_SPEED_MULT$
+        +int MAX_ARTIFICIAL_WALLS$
+        +int TRAP_MAX_ACTIVE$ «F3 fase 3»
+        +float TRAP_RADIUS$ «F3 fase 3»
+        +int TRAP_DAMAGE$ «F3 fase 3»
+        +int GUARD_INITIAL_COUNT$ «F3 fase 3»
+        +int GUARD_MAX_COUNT$ «F3 fase 3»
+        +float GUARD_SCALE_INTERVAL_SECONDS$ «F3 fase 3»
+        +int GUARD_MAX_HP$ «F3 fase 3»
+        +float GUARD_PATROL_SPEED$ «F3 fase 3»
+        +float GUARD_CHASE_SPEED$ «F3 fase 3»
+        +float GUARD_SEARCH_SPEED$ «F3 fase 3»
+        +float GUARD_VISION_RANGE$ «F3 fase 3»
+        +float GUARD_VISION_HALF_ANGLE_DEGREES$ «F3 fase 3»
+        +float GUARD_LOSE_SIGHT_SECONDS$ «F3 fase 3»
+        +float GUARD_SEARCH_TIMEOUT_SECONDS$ «F3 fase 3»
+        +float GUARD_SEARCH_ROTATE_SECONDS$ «F3 fase 3»
+        +float GUARD_REPATH_SECONDS$ «F3 fase 3»
+        +float GUARD_ARRIVE_EPSILON$ «F3 fase 3»
+        +float GUARD_SIZE$ «F3 fase 3»
+        +int GUARD_CONTACT_DAMAGE$ «F3 fase 3»
+        +float GUARD_HIT_COOLDOWN_SECONDS$ «F3 fase 3»
+        +float GUARD_HIT_INVULN_SECONDS$ «F3 fase 3»
+        +float GUARD_RESPAWN_SECONDS$ «F3 fase 3»
+        +int GUARD_GLOW_WALL_LIMIT$ «F3 fase 3»
+        +int PATROL_WAYPOINT_COUNT$ «F3 fase 3»
+        +float STEAL_SECONDS$ «F3 fase 5»
+        +int SUDDEN_DEATH_SECONDS$ «F3 fase 5»
+        +float CRYSTAL_SPAWN_SCATTER$ «F3 fase 1»
+        +float BONUS_SIZE$ «F3 fase 4»
+        +int HEAL_AMOUNT$ «F3 fase 4»
+        +float BOOSTER_WEIGHT_COEFFICIENT$ «F3 fase 4»
+        +float BOOSTER_SPEED_MULT$ «F3 fase 4»
+        +float BOOSTER_DURATION_SECONDS$ «F3 fase 4»
+        +float SUPERCHARGER_DURATION_SECONDS$ «F3 fase 4»
+        +float CAMOUFLAGE_DURATION_SECONDS$ «F3 fase 4»
+        +int MAP_GENERATION_ATTEMPTS$
+        +int MAP_FAIRNESS_SPAWN_CORE$
+        +int MAP_FAIRNESS_CORE_ZONE$
+        +float MAP_FLOOR_MIN_RATIO$
+        +float MAP_FLOOR_MAX_RATIO$
+        +int MAP_GUARD_MIN_SPAWN_DISTANCE$
+        +int MAP_GUARD_MIN_CORE_DISTANCE$
+        +int MAP_GUARD_MIN_ZONE_DISTANCE$ «F3 fase 3»
+        +effectiveSpeed(base, crystals)$ float
+        +effectiveSpeed(base, crystals, weightCoefficient)$ float «F3 fase 4: el booster pasa coeficiente 0»
+        +glowRadius(crystals)$ float
+        +detectRadius(crystals)$ float
+    }
+
+    class Vec2 {
+        <<record inmutable>>
+        -float x
+        -float y
+        +Vec2()$ Vec2
+        +plus(o) Vec2
+        +minus(o) Vec2
+        +times(k) Vec2
+        +length() float
+        +distanceTo(o) float
+        +normalized() Vec2
+    }
+
+    class Rect {
+        <<record inmutable>>
+        -float x
+        -float y
+        -float width
+        -float height
+        +contains(px, py) boolean
+        +intersects(o) boolean
+        +intersectsSegment(x0, y0, x1, y1) boolean
+        +center() Vec2
+    }
+
+    class Direction {
+        <<enumeration: 8 direcciones>>
+        NORTH
+        EAST
+        SOUTH
+        WEST
+        +dx() int
+        +dy() int
+        +isCardinal() boolean
+        +opposite() Direction
+    }
+
+    class Tile {
+        <<interface: tipos de casilla>>
+        +isWalkable() boolean
+        +isDestructible() boolean
+        +code() byte «0 piso, 1 muro, 2 bloque, 3 muro artificial, 4 barril (F4 F9 M6)»
+        +onHit(damage) Tile
+        +fromCode(code)$ Tile «lanza si el código es inválido (5, −1…)»
+        +fromChar(c)$ Tile «null en marcadores (G, K, Z…)»
+    }
+
+    class FloorTile {
+        <<valor inmutable>>
+        +FloorTile$
+    }
+
+    class IndestructibleWall {
+        <<valor inmutable>>
+        +IndestructibleWall$
+    }
+
+    class DestructibleBlock {
+        -int hp
+        +DestructibleBlock(hp)
+        +hp() int
+    }
+
+    class ArtificialWall {
+        <<valor inmutable>>
+        +ArtificialWall$
+    }
+
+    class ExplosiveBarrel {
+        «F4 F9 M6: bloque explosivo (código 4, char B) — polimorfismo: onHit propio»
+        -int hp «GameConfig.BARREL_HP (constante nueva documentada)»
+        +ExplosiveBarrel(hp)
+        +hp() int
+        +onHit(damage) Tile «al llegar a 0 el World programa la detonación (no revienta en el golpe: la cadena lleva 0,2 s visible)»
+        +code() byte «4 — lo lee Tile.fromCode y el generador»
+    }
+
+    class WorldMap {
+        +width() int
+        +height() int
+        +inBounds(col, row) boolean
+        +grid() Tile[][]
+        +tileAt(col, row) Tile
+        +core() Vec2
+        +spawn(player) Vec2
+        +spawnCenter(player) Vec2
+        +spawnCount() int
+        +zoneCells(player) List~Vec2~
+        +guardSpawns() List~Vec2~
+        +crateCount() int
+        +cameraSpawns() List~Vec2~ «F4 F9 M7: casillas de cámara (quedan muro en el grid; la K solo existe en la cuadrícula del generador)»
+        +isWalkable(col, row) boolean
+    }
+
+    class MapLoader {
+        <<utilidad estática>>
+        +String VAULT01$
+        +load(source)$ WorldMap
+        +loadVault01()$ WorldMap
+    }
+
+    class MapIntegrityException {
+        <<excepción de dominio>>
+    }
+
+    class MapStyle {
+        <<record inmutable: parámetros de un estilo (doc 14 §5)>>
+        +String name
+        +int targetWalls
+        +int minSegment
+        +int maxSegment
+        +int targetBlocks
+        +double barrierChance
+        +MapStyle LABERINTO$
+        +MapStyle ABIERTO$
+        +MapStyle CRUCES$
+        +from(netStyle)$ MapStyle
+    }
+
+    class Violation {
+        <<record inmutable>>
+        +String rule
+        +String detail
+    }
+
+    class MapRule {
+        <<interface: Strategy de validación (R1–R8)>>
+        +id() String*
+        +check(map) Optional~Violation~*
+    }
+
+    class MapValidator {
+        <<composición de reglas>>
+        -List~MapRule~ rules
+        +MapValidator(rules)
+        +standard()$ MapValidator
+        +rules() List~MapRule~
+        +validate(map) List~Violation~
+    }
+
+    class ConnectivityRule {
+        <<R1 conectividad total>>
+    }
+
+    class EssentialRoutesRule {
+        <<R2 rutas esenciales>>
+    }
+
+    class FairnessRule {
+        <<R3 justicia de ida / R4 de entrega>>
+        -Kind kind
+        -int tolerance
+        +ida()$ FairnessRule
+        +entrega()$ FairnessRule
+    }
+
+    class NoChokepointRule {
+        <<R5 sin cuello de botella>>
+    }
+
+    class DensityRule {
+        <<R6 densidad 55–85 % piso>>
+    }
+
+    class NoDeadEndRule {
+        <<R7 sin callejones>>
+    }
+
+    class GuardPlacementRule {
+        <<R8 guardias lejos de spawns y Núcleo>>
+    }
+
+    class GeneratedMap {
+        <<record inmutable>>
+        +WorldMap map
+        +long seed
+        +MapStyle style
+        +int attempts
+        +boolean fallback
+    }
+
+    class MapGenerator {
+        <<interface: Strategy de generación>>
+        +generate(seed, style) GeneratedMap*
+    }
+
+    class RuleBasedMapGenerator {
+        <<puerto de mapgen_prototype.py + fillDeadEnds tras bloques>>
+        -MapValidator validator
+        -MapGenerator fallback
+        -int maxAttempts
+        +RuleBasedMapGenerator(validator, fallback, maxAttempts)
+        +standard()$ RuleBasedMapGenerator
+        +generate(seed, style) GeneratedMap
+    }
+
+    class FixedMapGenerator {
+        <<respaldo: devuelve vault01 marcado como fallback>>
+        +generate(seed, style) GeneratedMap
+    }
+
+    class MapGraph {
+        <<package-private: BFS y camino más corto>>
+        +bfs(map, srcCol, srcRow, bannedCol, bannedRow)$ int[]
+        +shortestPath(map, srcCol, srcRow, goals)$ List~int[]~
+    }
+
+    class ProtectedCells {
+        <<package-private: celdas protegidas del generador>>
+        +forTemplate()$ boolean[][]
+        +forMap(map)$ boolean[][]
+    }
+
+    class MapTemplate {
+        <<package-private: esqueleto fijo de 31 × 19>>
+        +baseGrid()$ char[][]
+    }
+
+    class ProtocolException {
+        <<excepción de dominio (red)>>
+    }
+
+    class Clock {
+        <<interface: reloj inyectable (regla 4)>>
+        +millis() long*
+    }
+
+    class SystemClock {
+        <<reloj de tiempo de pared>>
+        +millis() long
+    }
+
+    class GameObject {
+        <<abstract>>
+        -int id
+        -Vec2 position
+        +id() int
+        +position() Vec2
+        +setPosition(p)
+        +bounds()* Rect
+    }
+
+    class Entity {
+        <<abstract>>
+        -Vec2 velocity
+        +velocity() Vec2
+        +setVelocity(v)
+        +update(dt, world)*
+    }
+
+    class Character {
+        <<abstract — puerta única de daño (regla 5)>>
+        -int maxHp
+        -float baseSpeed
+        -int hp
+        -Shield shield
+        -float invulnerableSecondsLeft «F3: por tick, la ignora takeDamage»
+        -int lastAttackerId «F3 fase 5: crédito de bajas (-1 = nadie)»
+        +maxHp() int
+        +hp() int
+        +baseSpeed() float
+        +isAlive() boolean
+        +takeDamage(damage) boolean «delega con atacante -1»
+        +takeDamage(damage, attackerId) boolean «ignora si muerto (isAlive) o invulnerable; escudo absorbe; F3 fase 5 deja rastro del atacante»
+        +lastAttackerId() int «F3 fase 5»
+        +setLastAttackerId(id) «F3 fase 5»
+        +isInvulnerable() boolean «F3 fase 2»
+        +setInvulnerable(seconds) «F3 fase 2: spawn 2 s; golpe de guardia 0.5 s»
+        +restore() «F3 fase 2: revive sin arrastrar rastro de atacante»
+        +heal(amount) «F3 fase 4: poción de vida (+30)»
+        +shield() Shield
+        +setShield(s)
+        +tickTimers(dt)
+    }
+
+    class Shield {
+        <<escudo temporal (RF-06b)>>
+        -int absorbCapacity
+        -int absorbLeft
+        -float secondsLeft
+        +Shield(capacity, duration)
+        +isActive() boolean
+        +absorb(damage) int
+        +tick(dt)
+        +absorbCapacity() int
+        +absorbLeft() int
+        +secondsLeft() float
+    }
+
+    class Cooldown {
+        <<reloj del mundo (regla 4)>>
+        -float durationSeconds
+        -float readyAtSeconds
+        +Cooldown(duration)
+        +isReady(now) boolean
+        +start(now)
+        +reset() «F3 fase 4: el Supercharger lo pone a cero»
+        +remainingAt(now) float
+        +durationSeconds() float
+    }
+
+    class Hero {
+        <<abstract>>
+        -HeroClass heroClass
+        -String name
+        -SpecialAbility ability
+        -MatchRules rules «F4 5a: multiplicadores del mutador (Strategy)»
+        -Cooldown attackCooldown
+        -Cooldown abilityCooldown
+        -Inventory~Crystal~ inventory «F3 fase 1»
+        -Vec2 moveIntent
+        -Vec2 facing
+        -float chargeSecondsLeft
+        -float respawnSecondsLeft «F3 fase 2»
+        -boolean dead «F3 fase 2»
+        -int depositedCount «F3 fase 2»
+        -int killCount «F3 fase 5»
+        -boolean camouflaged «F3 fase 4»
+        -boolean boosterActive «F3 fase 4»
+        -boolean supercharged «F3 fase 4»
+        -int maxWeightUnits «F4 F8 M8: peso máximo cargado a la vez (solo sube al recoger)»
+        -float camouflageSeconds «F4 F8 M8: segundos con Camuflaje activo («El Fantasma»)»
+        -int guardsAttracted «F4 F8 M8: detecciones de guardias («El Cebo» / desempate del Fantasma)»
+        -int trapDamage «F4 F8 M8: daño con trampas acreditado («El Artificiero», distinto del daño general)»
+        -Cooldown dashCooldown «F4 F8 M9: DASH_COOLDOWN_SECONDS × cooldownMul»
+        -float dashSecondsLeft «F4 F8 M9: > 0 mientras el salto dura»
+        -float dashDistance «F4 F8 M9: casillas totales (ya escalada por peso)»
+        -Vec2 dashDirection «F4 F8 M9: fija al inicio (no gira a mitad)»
+        +heroClass() HeroClass
+        +name() String
+        +facing() Vec2
+        +moveIntent() Vec2
+        +setMoveIntent(d)
+        +pickUp(crystal) «F3 fase 1: RF-13»
+        +crystalCount() int
+        +weightUnits() int «F4 F7 M5: suma de kinds (mayor = 3); con flag apagado = crystalCount»
+        +drainInventory() List~Crystal~ «F3 fase 2: muerte y depósito»
+        +depositedCount() int
+        +addDeposited(delta) «F3 fase 2/5: el robo resta 1; F4 F7: el depósito suma unidades»
+        +killCount() int «F3 fase 5: stats del MatchEnd»
+        +addKill()
+        +isDead() boolean «F3 fase 2»
+        +respawnSecondsLeft() float
+        +beginDeath() / finishDeath() «F3 fase 2: los orquesta World; F4 F8: beginDeath cancela el dash en curso»
+        +glowRadius() float «F3 fase 1: crece con los cristales; F4 5a: × glowMul; F4 F7: n = weightUnits»
+        +detectRadius() float «F4 F7: n = weightUnits (el mayor se detecta como 3)»
+        +isCamouflaged() / setCamouflaged(b) «F3 fase 4: RF-20»
+        +isBoosterActive() / setBoosterActive(b) «F3 fase 4»
+        +isSupercharged() / setSupercharged(b) «F3 fase 4»
+        +weightCoefficient() float «F3 fase 4: el booster usa 0.075; F4 5a: × weightMul»
+        +speedMultiplier() float
+        +isCharging() boolean
+        +setCharge(seconds)
+        +attackCooldown() Cooldown
+        +abilityCooldown() Cooldown
+        +tryBeginAttack(now) boolean
+        +useAbility(world) boolean
+        +maxWeightUnits() int «F4 F8 M8: solo sube al recoger (pickUp hace max)»
+        +camouflageSeconds() float «F4 F8 M8: los acumula World.updateActiveBonuses»
+        +addCamoSeconds(dt) «F4 F8 M8»
+        +guardsAttractedCount() int «F4 F8 M8: acredita Guard.startChase»
+        +addGuardAttracted() «F4 F8 M8»
+        +trapDamageCount() int «F4 F8 M8: acredita World.explodeTrap al dueño»
+        +addTrapDamage(amount) «F4 F8 M8»
+        +tryDash(world) boolean «F4 F8 M9: vida+cooldown; consume el cooldown; distancia = DASH_DISTANCE_TILES × factor de peso; emite DashUsed»
+        +isDashing() boolean «F4 F8 M9»
+        +dashSecondsLeft() float «F4 F8 M9: display (la posición la manda el snapshot)»
+        +tickTimers(dt)
+        +bounds() Rect
+        +update(dt, world)
+    }
+
+    class Shooter {
+        +Shooter(id, name, position)
+        +Shooter(id, name, position, rules) «F4 5a»
+    }
+
+    class Tank {
+        +Tank(id, name, position)
+        +Tank(id, name, position, rules) «F4 5a»
+        +update(dt, world) «F4 5a: la sonda de embestida usa world.rules().speedMul()»
+    }
+
+    class Saboteur {
+        +Saboteur(id, name, position)
+        +Saboteur(id, name, position, rules) «F4 5a»
+    }
+
+    class HeroClass {
+        <<enumeration: stats de clase>>
+        SHOOTER
+        TANK
+        SABOTEUR
+        +maxHp() int
+        +baseSpeed() float
+        +primaryDamage() int
+        +fireRate() float
+        +abilityCooldownSeconds() int
+    }
+
+    class HeroFactory {
+        <<fábrica (patrón Factory)>>
+        +create(id, name, heroClass, position)$ Hero «reglas NONE»
+        +create(id, name, heroClass, position, rules)$ Hero «F4 5a: con MatchRules»
+    }
+
+    class SpecialAbility {
+        <<interface (Strategy, RF-06)>>
+        +type() AbilityType
+        +activate(hero, world) boolean*
+    }
+
+    class AbilityType {
+        <<enumeration>>
+        PIERCING_SHOT
+        TANK_SHIELD
+        ARTIFICIAL_WALL
+    }
+
+    class PiercingShot {
+        <<Tirador (RF-06a)>>
+    }
+
+    class TankShield {
+        <<Tanque (RF-06b)>>
+    }
+
+    class ArtificialWallAbility {
+        <<Saboteador (RF-06c)>>
+    }
+
+    class Projectile {
+        -int ownerId
+        -int damage
+        -int pierceLeft
+        -boolean alive
+        +Projectile(id, position, direction, ownerId, damage, pierceLeft)
+        +isAlive() boolean
+        +ownerId() int
+        +damage() int
+        +pierceLeft() int
+        +bounds() Rect
+        +update(dt, world)
+    }
+
+    class GameEvent {
+        <<interface: eventos del World (doc 02 §6)>>
+    }
+
+    class HeroDamaged {
+        -int heroId
+        -int damage
+    }
+
+    class BlockDestroyed {
+        -int col
+        -int row
+    }
+
+    class AbilityUsed {
+        -int heroId
+        -AbilityType type
+    }
+
+    class WallRejected {
+        -int heroId
+        -int col
+        -int row
+    }
+
+    class WallPlaced {
+        -int heroId «F3 fase 3»
+        -int col
+        -int row
+    }
+
+    class CrystalSpawned {
+        -int crystalId «F3 fase 1»
+    }
+
+    class CrystalPicked {
+        -int crystalId «F3 fase 1»
+        -int heroId
+    }
+
+    class HeroDied {
+        -int heroId «F3 fase 2»
+    }
+
+    class HeroRespawned {
+        -int heroId «F3 fase 2»
+    }
+
+    class CrystalDropped {
+        -int crystalId «F3 fase 2: derrame EN EL SITIO de la muerte»
+        -int heroId
+    }
+
+    class CrystalDeposited {
+        -int heroId «F3 fase 2»
+        -int count «en lote; F4 F7 M5: en UNIDADES de peso (mayor = 3)»
+    }
+
+    class GuardAlerted {
+        -int guardId «F3 fase 3»
+        -int heroId
+    }
+
+    class GuardLostTarget {
+        -int guardId «F3 fase 3»
+    }
+
+    class TrapPlaced {
+        -int heroId «F3 fase 3»
+        -int col
+        -int row
+    }
+
+    class TrapExploded {
+        -int col «F3 fase 3»
+        -int row
+    }
+
+    class BonusSpawned {
+        -int bonusId «F3 fase 4»
+        -int bonusType
+    }
+
+    class BonusPicked {
+        -int heroId «F3 fase 4»
+        -int bonusType
+    }
+
+    class CountdownStarted {
+        -int leaderId «F3 fase 5: cuenta final de 10 s»
+    }
+
+    class CountdownCancelled {
+        -int stealerId «F3 fase 5: el robo bajó de 10»
+    }
+
+    class SuddenDeathStarted {
+        «F3 fase 6: SIN payload — la duración la conoce GameConfig en los dos extremos»
+    }
+
+    class NoiseEmitted {
+        «F4 F6 M1: el ruido viaja con radio ya escalado (OIDO_FINE ×2)»
+        -int heroId «0 = entorno»
+        -int col
+        -int row
+        -int radius «casillas por camino»
+        -int source «1 disparo, 2 perforante, 3 embestida, 4 trampa, 5 bloque»
+    }
+
+    class SurgeWarning {
+        «F4 F6 M2: banner + luz roja + sirena en el cliente»
+        -int seconds «restantes para la ráfaga»
+    }
+
+    class SurgeFired {
+        «F4 F6 M2: SIN payload — los cristales viajan en el Snapshot»
+    }
+
+    class LeaderMarked {
+        «F4 F7 M4: el cliente pinta flecha pulsante de borde y el ícono Marcado»
+        -int heroId «líder con total ≥ LEADER_MARK_TOTAL (6)»
+    }
+
+    class LeaderCleared {
+        «F4 F7 M4: SIN payload — el cliente limpia flecha e ícono»
+    }
+
+    class DashUsed {
+        «F4 F8 M9: el cliente suena el SFX y pinta el polvo; la posición del salto la manda el Snapshot»
+        -int heroId
+    }
+
+    class BarrelExploded {
+        «F4 F9 M6: casilla del barril que detonó — el cliente pinta la explosión y suena el SFX; el ruido (radio 10, M1) y el daño (30, radio 1,5, incluye al rompedor) los orquestra World.explodeBarrel en el servidor»
+        -int col
+        -int row
+    }
+
+    %% --- F3 fases 1-5: cristales, Núcleo, bonus, trampas, guardias y victoria ---
+
+    class Crystal {
+        <<mutable: id, posición y portador — no es GameObject>>
+        +int LOOSE$ = -1 «centinela: sin portador»
+        +int KIND_NORMAL$ = 1 «F4 F7 M5: vale y pesa 1»
+        +int KIND_MAYOR$ = 3 «F4 F7 M5: vale y pesa 3 (brilla como tres)»
+        -int id
+        -Vec2 position
+        -int carrierId
+        -boolean surge «F4 F6 M2: nació de la ráfaga; no cuenta para el tope»
+        -int kind «F4 F7 M5: NORMAL (1) o MAYOR (3); viaja en el SnapshotCrystal»
+        +Crystal(id, position)
+        +id() int
+        +position() Vec2
+        +carrierId() int
+        +isLoose() boolean
+        +assignTo(heroId)
+        +release()
+        +setPosition(p)
+        +markSurge() «F4 F6 M2: lo llama World.spawnSurgeCrystal»
+        +isSurge() boolean
+        +markMayor() «F4 F7 M5: lo llama EnergyCore.burstCrystals (1º de la ráfaga)»
+        +isMayor() boolean
+        +kind() int
+    }
+
+    class Inventory~T~ {
+        <<genérico (composición)>>
+        +Inventory()
+        +count() int
+        +isEmpty() boolean
+        +items() List~T~
+        +add(item)
+        +drainAll() List~T~ «muerte y depósito lo vacían»
+    }
+
+    class Bonus {
+        <<abstract — jerarquía de CLASES (UML 02 §3/§5: apply/expire/getDuration)>>
+        +int CODE_HEALTH$
+        +int CODE_BOOSTER$
+        +int CODE_SUPERCHARGER$
+        +int CODE_CAMOUFLAGE$
+        +bounds() Rect
+        +apply(hero)* «efecto al recoger»
+        +expire(hero)* «efecto al caducar»
+        +getDuration()* float «0 = instantáneo»
+        +typeCode()* int
+        +codeName(code)$ String
+    }
+
+    class HealthPotion {
+        <<+30 HP instantáneo (RF-18)>>
+        +apply(hero) «heal(HEAL_AMOUNT)»
+        +expire(hero) «no-op»
+        +getDuration() «0»
+    }
+
+    class SpeedBooster {
+        <<6 s: coeficiente de peso 0.075 y ×1.25 de velocidad>>
+        +apply(hero)
+        +expire(hero)
+        +getDuration() «BOOSTER_DURATION_SECONDS»
+    }
+
+    class Supercharger {
+        <<ventana de 5 s: cooldowns a cero, useAbility no consume>>
+        +apply(hero)
+        +expire(hero)
+        +getDuration() «SUPERCHARGER_DURATION_SECONDS»
+    }
+
+    class Camouflage {
+        <<5 s: glowRadius=0 y detectRadius=0 — RF-20>>
+        +apply(hero) «setCamouflaged(true)»
+        +expire(hero)
+        +getDuration() «CAMOUFLAGE_DURATION_SECONDS»
+    }
+
+    class BonusFactory {
+        <<Factory: elección con el Random inyectado>>
+        +create(random, id, position)$ Bonus
+        +byCode(code, id, position)$ Bonus «para el snapshot del cliente»
+    }
+
+    class EnergyCore {
+        <<Núcleo de Energía (RF-12): generador periódico>>
+        -Vec2 center
+        -int surgeCount «F4 F6 M2: tope SURGE_MAX_PER_MATCH»
+        -float nextSurgeSeconds «F4 F6 M2: reloj de mundo de la próxima»
+        -boolean surgeWarningIssued «F4 F6 M2: una vez por sobrecarga»
+        +EnergyCore(center)
+        +center() Vec2
+        +tick(dt, world) «CrystalSpawned cada world.rules().crystalSpawnSeconds() con ready latch y dispersión determinista (F4 5a: el periodo y el tope los da MatchRules); F4 F6 M2: tickSurge — aviso 5 s antes, ráfaga de 4 al vencer, guardias al centro (flag surge); F4 F7 M5: el 1º cristal de la ráfaga es MAYOR (flag bigCrystal)»
+    }
+
+    class Trap {
+        <<record: trampa del Saboteador (RF-06c)>>
+        +Trap(id, ownerHeroId, col, row)
+        +center() Vec2
+        +id() int
+        +ownerHeroId() int «no se daña a sí mismo; sí a guardias que reaparecen encima»
+        +col() int
+        +row() int
+    }
+
+    class ExtractionVictory {
+        <<clase CON ESTADO (no la interfaz VictoryCondition del UML 02: colaborador tick-eado por World tras updateDeposits — precedente EnergyCore.tick; decisión anotada en docs/plan/02)>>
+        +int NO_LEADER$ = -1
+        +update(world, dt) «cuenta final, robo, límite de tiempo y súbita»
+        +isFinished() boolean
+        +winnerId() int
+        +isCountdownActive() boolean
+        +leaderId() int
+        +countdownSecondsLeft() float
+        +isInSuddenDeath() boolean
+        +suddenDeathSecondsLeft() float
+    }
+
+    class Features {
+        <<record: interruptores M1-M9 (doc 16 §2) — F4 fase 5a>>
+        +boolean noise «M1»
+        +boolean surge «M2»
+        +boolean mutators «M3»
+        +boolean leaderMark «M4»
+        +boolean bigCrystal «M5»
+        +boolean barrels «M6»
+        +boolean guardVariety «M7»
+        +boolean awards «M8»
+        +boolean dash «M9»
+        +Features NONE$ «todo apagado = PDF exacto»
+        +Features DEFAULT$ «prioridades 1-5 encendidas»
+    }
+
+    class Mutator {
+        <<enumeration: mutadores M3 (doc 16 §M3) — F4 fase 5a>>
+        NONE
+        APAGON «glowMul 0.6»
+        FRENESI «spawn ×0.5, sueltos ×1.5, duración ×0.75»
+        PLOMO «weightMul 1.5»
+        OIDO_FINE «visión ×0.5, ruido ×2»
+        TURBO «speedMul 1.2, cooldownMul 0.8»
+        +speedMul() float
+        +weightMul() float
+        +cooldownMul() float
+        +crystalSpawnMul() float
+        +maxLooseMul() float
+        +matchSecondsMul() float
+        +visionMul() float
+        +glowMul() float
+        +noiseMul() float
+        +randomPick(rng)$ Mutator «Aleatorio: NONE 40 % (rng inyectado)»
+    }
+
+    class MatchRules {
+        <<record: valores finales de balance (Strategy, doc 16 §M3) — F4 fase 5a>>
+        +float speedMul
+        +float weightMul
+        +float cooldownMul
+        +float crystalSpawnSeconds
+        +int maxLooseCrystals
+        +int matchSeconds
+        +float guardVisionRange
+        +float glowMul
+        +float noiseMul
+        +of(mutator)$ MatchRules «GameConfig × mutador; NONE ≡ GameConfig»
+    }
+
+    class AwardTitle {
+        <<enumeration: títulos de cierre M8 (doc 16 §M8) — F4 fase 8; el code() viaja por la red (moverlos sería cambio de protocolo)>>
+        CODICIOSO «code 0: más peso cargado a la vez»
+        FANTASMA «code 1: más camuflaje; a igual, menos guardias atraídos»
+        DEMOLEDOR «code 2: más bloques rotos»
+        ARTIFICIERO «code 3: más daño con trampas»
+        CEBO «code 4: más guardias atraídos»
+        SUPERVIVIENTE «code 5: menos muertes»
+        +code() int
+        +fromCode(int) AwardTitle «null si desconocido (defensivo)»
+    }
+
+    class AwardsComputer {
+        <<pura y determinista (doc 16 §M8) — F4 fase 8; sin libGDX ni estado>>
+        +Stats(heroId, maxWeightUnits, camouflageSeconds, guardsAttracted, blocksBroken, trapDamage, deaths) «record de entrada»
+        +Award(heroId, title) «record de salida»
+        +compute(List~Stats~)$ List~Award~ «un título por jugador (mayor margen); empate → id menor; margen ≤ 0 no premia; < 2 jugadores → vacía»
+    }
+
+    class Guard {
+        <<extiende Character (F3 fase 3): patrulla, persigue y golpea>>
+        -GuardState state «Strategy/State: singletones sin datos»
+        -PatrolRoute route
+        -Vec2 spawnCell
+        +Guard(id, position, facing, route, map)
+        +route() PatrolRoute
+        +spawnCell() Vec2
+        +state() GuardState
+        +stateType() GuardStateType «viaja en el snapshot»
+        +facing() Vec2
+        +isDead() / respawnSecondsLeft() / beginDeath() / respawn() «muerte y reaparición a los 8 s»
+        +hearNoise(point) boolean «F4 F6 M1: → Búsqueda hacia el punto; cooldown 3 s (GUARD_NOISE_REACTION_COOLDOWN_SECONDS); el radio efectivo escala con noiseSensitivity() (F4 F9 M7: sabueso ×1,5)»
+        +alertTo(point) «F4 F6 M1/M2: Búsqueda forzada ignorando la espera (sobrecarga)»
+        +bounds() Rect
+        +tickTimers(dt)
+        +update(dt, world) «delega en state().update(this, world, dt)»
+        ~detectTarget(world) Hero «F4 F9 M7: hook — los estados preguntan aquí en vez de VisionSensor fijo; el sabueso no ve (detecta por brillo ×1,5 y ruido ×1,5)»
+        ~chaseSpeed() float «F4 F9 M7: hook — común GUARD_CHASE_SPEED (4,0), sabueso SABUESO_CHASE_SPEED (5,0)»
+        ~contactDamage() int «F4 F9 M7: hook — común 20, sabueso SABUESO_CONTACT_DAMAGE (15)»
+        +noiseSensitivity() float «F4 F9 M7: 1,0 común / 1,5 sabueso (lo lee emitNoise del World)»
+        +kindCode() int «F4 F9 M7: 0 común / 1 sabueso — viaja en SnapshotGuard.kind»
+    }
+
+    class Sabueso {
+        «F4 F9 M7: subclase de Guard (herencia + polimorfismo) — no ve: detecta por brillo ×1,5 (SABUESO_SENSE_RADIUS_MUL, límite de muros GUARD_GLOW_WALL_LIMIT=2) y ruido ×1,5; 40 HP, daño 15, persecución 5,0; entra por scaleGuards pasados SABUESO_AFTER_SECONDS (180 s) con el mismo intervalo y tope que los comunes»
+        +Sabueso(id, position, spawnCell, route, map)
+        +noiseSensitivity() float «1,5»
+        +kindCode() int «1 — el cliente pinta cuerpo violeta y SALTA el cono»
+    }
+
+    class Camera {
+        «F4 F9 M7: NO es un Guard — fija en su casilla de muro (WorldMap.cameraSpawns), cono de 120° y 7 casillas que gira a CAMERA_ROTATE_SPEED_DEGREES (60°/s); al detectar un héroe (LOS incluida) alerta a los 2 guardias más cercanos (alertTo + GuardAlerted + addGuardAttracted) con cooldown CAMERA_ALERT_COOLDOWN_SECONDS (5 s); nace con la partida (Room.spawnCameras, flag guardVariety)»
+        +Camera(id, position)
+        +id() int
+        +position() Vec2
+        +angleDegrees() float «viaja en SnapshotCamera.angleTenths»
+        +update(dt, world) «gira y detecta; el World la ticka tras los guardias»
+    }
+
+    class GuardState {
+        <<interface (patrón State)>>
+        +type() GuardStateType*
+        +update(guard, world, dt)*
+    }
+
+    class GuardStateType {
+        <<enumeration: viaja en el snapshot (código de evento)>>
+        PATROL
+        CHASE
+        SEARCH
+        +fromCode(int)$ GuardStateType
+    }
+
+    class PatrolState {
+        <<singleton INSTANCE — recorre waypoints a GUARD_PATROL_SPEED>>
+        +type() GuardStateType
+        +update(guard, world, dt)
+    }
+
+    class ChaseState {
+        <<singleton INSTANCE — GUARD_CHASE_SPEED; daño por contacto>>
+        +type() GuardStateType
+        +update(guard, world, dt) «detección CADA TICK (fix 05 §6: el camuflaje a mitad de persecución limpia el objetivo)»
+    }
+
+    class SearchState {
+        <<singleton INSTANCE — va a la última posición y gira mirando>>
+        +type() GuardStateType
+        +update(guard, world, dt)
+    }
+
+    class PathFinder {
+        <<A* sobre 4 vecinos (05 §4), recálculo cada GUARD_REPATH_SECONDS>>
+        +PathFinder(map)
+        +findPath(world, fromCol, fromRow, toCol, toRow) List~Vec2~ «sobre la retícula VIVA del world»
+        +isConnected(world, fromCol, fromRow, toCol, toRow) boolean «rechaza muros que cierran rutas»
+    }
+
+    class PatrolRoute {
+        <<waypoints del mapa (05 §5): compute valida el origen>>
+        +compute(map, origin, random)$ PatrolRoute «lanza IllegalArgumentException si el origen no es pisable en la retícula GENERADA»
+        +waypoints() List~Vec2~
+        +size() int
+        +waypointAt(i) Vec2
+    }
+
+    class VisionSensor {
+        <<detección (05 §3): cono 90°/5 casillas + LOS, o brillo ≤ detectRadius con ≤ 2 muros>>
+        +canSee(guard, hero, world)$ boolean «camuflado, muerto e invulnerable no se detectan»
+        +pickTarget(guard, heroes, world)$ Hero «el más cercano, desempata por más cristales»
+    }
+
+    class GuardSpawner {
+        <<celdas de reaparición del escalado (fix 05 §6: spawn camping)>>
+        +extraSpawn(world, random, occupied)$ Vec2 «pisable en AMBAS retículas (fix de fase 7: un bloque roto reventaba PatrolRoute) y lejos de spawns/Núcleo/zonas en distancia de grafo»
+    }
+
+    class World {
+        <<el corazón del servidor (doc 02 §8) — tick con orden fijo>>
+        +World(map, random) «reglas NONE (delega)»
+        +World(map, random, rules) «F4 5a: inyecta MatchRules; features NONE»
+        +World(map, random, rules, features) «F4 F6: inyecta Features (M1/M2)»
+        +map() WorldMap
+        +random() Random
+        +rules() MatchRules «F4 5a: los subsistemas leen el balance de aquí»
+        +features() Features «F4 F6: interruptores M1-M9 de la partida»
+        +tickCount() long
+        +now() float
+        +addHero(hero, playerIndex) «F3 fase 2: índice 1..3 = spawn/respawn/zona»
+        +playerIndexOf(heroId) Integer
+        +heroes() List~Hero~
+        +hero(id) Hero
+        +removeHero(id) «F2 fase 2: desconexión»
+        +setMoveIntent(id, direction)
+        +tick(dt)
+        +spawnInitialGuards() «F3 fase 3: lo llama la sala al arrancar (solo online); sin él no hay guardias ni escalado»
+        +guards() List~Guard~
+        +spawnCameras() «F4 F9 M7: siembra una Camera por casilla de WorldMap.cameraSpawns (flag guardVariety; lo llama Room al arrancar la partida)»
+        +cameras() List~Camera~ «F4 F9 M7: vacía sin spawnCameras (el snapshot viaja con lista vacía)»
+        +guardOnSegment(x0, y0, x1, y1) Guard «F3 fase 3»
+        +tryPlaceTrap(hero) boolean «F3 fase 3: habilidad dual del Saboteador»
+        +traps() List~Trap~
+        +victory() ExtractionVictory «F3 fase 5: colaborador tick-eado tras updateDeposits»
+        +shoot(heroId, direction) boolean
+        +spawnProjectile(owner, direction, damage, pierceLeft) Projectile
+        +projectiles() List~Projectile~
+        +spawnCrystal(position) Crystal «F3 fase 1»
+        +spawnSurgeCrystal(position) Crystal «F4 F6 M2: marcado surge, no cuenta para el tope»
+        +crystals() List~Crystal~
+        +looseCrystalCount() int
+        +looseCrystalCountExcludingSurge() int «F4 F6 M2: los que ocupan plaza del tope»
+        +emitNoise(heroId, point, baseRadius, source) «F4 F6 M1: evento + BFS por camino → hearNoise»
+        +alertGuardsToPoint(point) «F4 F6 M2: alarma global de la sobrecarga»
+        +markedLeaderId() int «F4 F7 M4: id del líder marcado, -1 si nadie (flag leaderMark)»
+        +dash(heroId) boolean «F4 F8 M9: valida flag dash + clase (Tanque no) + delega en Hero.tryDash (regla 1: el servidor manda)»
+        +activateAbility(heroId) boolean
+        +drainEvents() List~GameEvent~
+        +emitEvent(event)
+        +tileAt(col, row) Tile
+        +placeTile(col, row, tile)
+        +isWalkable(col, row) boolean «retícula VIVA (copia del mapa que el World muta)»
+        +hasLineOfSight(from, to) boolean «F3 fase 3: sobre la retícula viva»
+        +wallsBetween(from, to) int «F3 fase 3: brillo del botín»
+        +resolveMovement(from, delta) Vec2
+        +resolveMovement(from, delta, speedMultiplier) Vec2 «F3 fase 4: el booster corre más»
+        +collides(area) boolean
+        +heroOnSegment(x0, y0, x1, y1, excludeId) Hero
+        +breakDestructibleBlocksIn(area)
+        +destroyBlockAt(col, row, breakerId) boolean «única puerta de rotura (drop 25 % bonus, RF-18); F4 F6: el breakerid autoriza el ruido de rotura»
+        +dropBonusAt(col, row) Bonus «F3 fase 4»
+        +bonuses() List~Bonus~
+        +activeBonusType(heroId) int «F3 fase 4: reloj de activos en el World»
+        +activeBonusSecondsLeft(heroId) float
+        +wallTargetCell(hero) Vec2
+        +tryPlaceArtificialWall(cell) boolean
+        +countArtificialWalls() int
+        +connected(from, to) boolean
+    }
+
+    %% --- Capa cliente (modo solo de F1; decisión 8, libGDX en GameView/MainView/OnlineView) ---
+
+    class InputState {
+        <<record inmutable: input de un fotograma (doc 07)>>
+        -float moveX
+        -float moveY
+        -boolean shooting
+        -boolean ability
+        -boolean pause
+        +InputState(moveX, moveY, shooting, ability, pause)
+    }
+
+    class CameraController {
+        <<cámara pura (sin libGDX)>>
+        -float x
+        -float y
+        +follow(heroX, heroY, worldW, worldH, viewW, viewH)
+        +x() float
+        +y() float
+    }
+
+    class LocalSession {
+        <<un proceso, un hilo (decisión 8) — desde F3 el modo solo juega Extracción (cristales, bonus y victoria) sin guardias; el héroe local ocupa el puesto 1>>
+        +int LOCAL_HERO_ID$ «F3: addHero(héroe, 1)»
+        -World world
+        -Hero hero
+        -WorldMap map
+        -State state
+        -float accumulator
+        -boolean abilityWasDown
+        -boolean pauseWasDown
+        +LocalSession(heroClass, playerName, map, seed)
+        +advance(dtSeconds, input)
+        -applyIntents(input)
+        +world() World
+        +hero() Hero
+        +map() WorldMap
+        +isPaused() boolean
+        +drainEvents() List~GameEvent~
+    }
+
+    class LocalSession_State {
+        <<enumeration>>
+        PLAYING
+        PAUSED
+    }
+
+    class SfxSynth {
+        <<utilidad build-time (sin estado)>>
+        +shoot(sampleRate)$ short[]
+        +hit(sampleRate)$ short[]
+        +blockBreak(sampleRate)$ short[]
+        +ability(sampleRate)$ short[]
+    }
+
+    class WavWriter {
+        <<utilidad build-time: escribe PCM 16-bit mono>>
+        +writeOrThrow(path, samples, sampleRate)$
+    }
+
+    class SfxGenerator {
+        <<dev: genera los wav en resources/sfx>>
+        +main(args)$
+    }
+
+    class GameView {
+        <<libGDX: ApplicationListener del modo solo — desde F3 juega Extracción completa (cristales, bonus y victoria) sin guardias>>
+        -LauncherConfig config
+        -CameraController camera
+        -LocalSession session
+        -SpriteBatch batch
+        -BitmapFont font
+        -Texture whiteSprite
+        -Sound shootSfx
+        -Sound hitSfx
+        -Sound blockBreakSfx
+        -Sound abilitySfx
+        +GameView(config)
+        +create()
+        +resize(width, height)
+        +render()
+        +pause()
+        +resume()
+        +dispose()
+        +claseColor(HeroClass)$ Color «paleta compartida con OnlineView»
+        +bonusColor(int)$ Color «F3 fase 4: color por tipo de bonus (placeholder del arte final)»
+        -renderSelection()
+        -startMatch(clase)
+        -readInput() InputState
+        -handleEvents()
+        -renderWorld()
+        -dibujarNiebla(...) «F4 fase 3 A1: FogOfWar.alphaAt con luces por casilla (rivales con brillo, cristales, Núcleo)»
+        -dibujarMinimap(...) «F4 fase 3 A2: Minimap + puntos del mundo»
+        -dibujarFlechaZona(...) «F4 fase 3 A3: EdgeArrow.forTarget + triángulo ShapeRenderer tras batch.end()»
+        -renderPauseOverlay()
+    }
+
+    %% --- Capa cliente de red (F2 fase 3: menú, online, máquina de estados, predicción) ---
+
+    class LauncherConfig {
+        <<record inmutable: arranque del cliente (args + client.properties; --lag y alias)>>
+        +String host
+        +int port
+        +String name
+        +String mode
+        +String key
+        +long lagMillis
+        +parse(args)$ LauncherConfig
+        +parse(base, args)$ LauncherConfig
+        +load(file, args)$ LauncherConfig
+        +isOnline() boolean
+        +isSolo() boolean
+        +isHost() boolean
+        +hasSimulatedLag() boolean
+        +withConnection(host, port, key) LauncherConfig
+        ~connectionTarget() ConnectionTarget
+    }
+
+    class DesktopLauncher {
+        <<punto de entrada: ventana 768×448 con tope 60 FPS + CLI --mode/--host/--port/--name/--key>>
+        +int FOREGROUND_FPS$
+        +int IDLE_FPS$
+        +windowConfig()$ Lwjgl3ApplicationConfiguration
+        +main(args)$
+    }
+
+    class MainView {
+        <<libGDX: ApplicationListener, menú Solo / Online-LAN / Alojar partida; F4 fase 4: ajustes (tecla S) + rescriptor LAN en el anfitrión>>
+        -LauncherConfig config
+        -GameView soloView
+        -OnlineView onlineView
+        -ConnectView connectView
+        -EmbeddedServer hostedServer
+        -LanResponder lanResponder «F4 fase 4: responde DISCOVER en el anfitrión (doc 13 §4.4); no en el servidor standalone»
+        -SettingsView settingsView «F4 fase 4: modal de ajustes (tecla S)»
+        -GameAudio audio «dueño: lo crea y libera esta clase»
+        -AudioMixer audioMixer «F4 fase 4: carga/guarda audio.properties; se pasa a OnlineView (setAudioMixer)»
+        -SpriteBatch batch
+        -BitmapFont font
+        -Texture whiteSprite
+        -int menuCursor
+        -int pendingMode
+        -int menuInputLock «F4 fase 4: enfriamiento tras cerrar ajustes (la tecla de cierre no la lee el menú)»
+        -String menuError
+        +MainView(config)
+        +create()
+        +resize(width, height)
+        +render()
+        +pause()
+        +resume()
+        +dispose()
+        -renderMenu()
+        -startSolo()
+        -startConnect()
+        -startHosting() «F4 fase 4: arranca EmbeddedServer + startLanResponder()»
+        -startLanResponder() «F4 fase 4: LanResponder en el puerto UDP de descubrimiento»
+        -openOnline(target, onlineConfig, hosted, hostedIps) «F4 fase 4: setAudio(audio) + setAudioMixer(audioMixer)»
+        -openSettings() «F4 fase 4: new SettingsView(audioMixer, this::closeSettings)»
+        -closeSettings() «F4 fase 4: settingsView=null; menuInputLock=2»
+        -disposeMenu()
+        ~debeEsperarConfirmacion(hayModoPendiente, confirmPulsada)$ boolean
+        ~describeHostError(error)$ String
+    }
+
+    class OnlineView {
+        <<libGDX: vista online (conexión, menú de salas, lobby con código enorme, countdown, partida con niebla/efectos/guardias/trampas/bonus y pantalla de fin; panel de alojamiento)>>
+        -ConnectionTarget target
+        -LauncherConfig config
+        -EmbeddedServer hosted
+        -List~String~ hostedIps
+        -CameraController camera
+        -Map~Integer,String~ nombresPorId
+        -NetSession session
+        -RoomMenuView roomMenu «F3 fase 7: se crea perezosamente»
+        -GameAudio audio «F4: dueño MainView (setAudio); null = sin audio»
+        -AudioMixer audioMixer «F4 fase 4: mezcla para el menú de ajustes local (setAudioMixer; existe aunque audio sea null)»
+        -SettingsView matchSettings «F4 fase 4: ajustes local sobre la partida viva (ENTER desde la pausa; el servidor manda, NetSession sigue recibiendo)»
+        -int matchInputLock «F4 fase 4: enfriamiento tras cerrar el menú de ajustes»
+        -SpriteBatch batch
+        -BitmapFont font
+        -BitmapFont codeFont «código de sala 2.3× (setColor en ESTA instancia)»
+        -Texture whiteSprite
+        -Sound shootSfx
+        -Sound hitSfx
+        -Sound blockBreakSfx
+        -Sound abilitySfx
+        -CollisionGrid grid
+        -MatchStart matchStart
+        -HeroPrediction prediction
+        -int countdownLeaderId «F3 fase 5: banner de cuenta final»
+        -long countdownStartMillis «F3 fase 5: reloj local sólo display»
+        -int lastSentMask
+        -int sequence
+        -Direction facing
+        -Set~Integer~ seenProjectiles
+        -boolean shootSfxArmed
+        -boolean paused
+        +OnlineView(config)
+        +OnlineView(target, config, hosted, hostedIps)
+        +create()
+        +resize(width, height)
+        +render()
+        +dispose()
+        +setAudio(audio) «F4: MainView inyecta el GameAudio (dueño)»
+        +setAudioMixer(audioMixer) «F4 fase 4: inyecta la mezcla para el menú de ajustes local»
+        -renderRoomMenu() «F3 fase 7: delega en RoomMenuView»
+        -reconnect()
+        -renderLobby() «código enorme + chip de visibilidad + tarjetas»
+        -drawHostingInfo(h)
+        -renderCountdown()
+        -renderGameOver() «F3 fase 5: ganador, stats y revancha»
+        -renderMatch(dt) «F4 fase 4: early-return si matchSettings != null (dibuja el menú; el servidor manda)»
+        -resetMatch() «F3 fase 5/6: retícula, predicción, banners y cooldown en cada MatchStart nuevo»
+        -iniciarPartida(m)
+        -updateMatch(dt, sample) «F4 fase 4: matchInputLock; ESC conmuta pausa; ENTER desde la pausa abre el menú de ajustes»
+        -openMatchSettings() «F4 fase 4: new SettingsView(audioMixer, this::closeMatchSettings) sobre la partida»
+        -closeMatchSettings() «F4 fase 4: matchSettings=null; matchInputLock=2»
+        -procesarEventos(sample)
+        -drawMatch(sample)
+        -dibujarNiebla(...) «F3 fase 6 + F4 fase 3 A1: FogOfWar.alphaAt con luces por casilla, tras entidades y ANTES del HUD»
+        -dibujarMinimap(...) «F4 fase 3 A2: Minimap + puntos del mundo»
+        -dibujarFlechaZona(...) «F4 fase 3 A3: EdgeArrow.forTarget + triángulo ShapeRenderer tras batch.end()»
+        -dibujarEfectos(...) «F3 fase 6: HeroEffects.of — puntos sobre la cabeza»
+        -dibujarBannerCuentaFinal() «F3 fase 5»
+        -dibujarBannerMuerteSubita() «F3 fase 6: mutuamente excluyente con el de cuenta»
+        -drawGuardsAndCones(sample, ...) «F3 fase 3: guardias, cono con LOS local y signos symbolFor»
+        -drawTraps(sample, ...) «F3 fase 3: no se interpolan»
+        -drawBonuses(sample, ...) «F3 fase 4: color por tipo (GameView.bonusColor)»
+        -hasLineOfSight(c0, r0, c1, r1) boolean «cono del guardia sobre la retícula del cliente»
+        -localHero() SnapshotHero
+        -hud() «HP, cristales, depositados, respawn, cooldown, ping, semilla»
+        ~symbolFor(GuardStateType)$ char «CHASE→«!» / SEARCH→«?» / PATROL→nada (F3 fase 6)»
+        ~alphaFor(state)$ float
+        ~cooldownRemaining(cdSeconds, sentMillis, nowMillis)$ float «F3 fase 6: estimación display-only (el snapshot no lleva cooldown)»
+        ~directionFromMask(mask)$ Direction
+    }
+
+    class NetSession {
+        <<máquina de estados CONNECTING→ROOM_MENU→LOBBY→COUNTDOWN→MATCH→GAME_OVER→DISCONNECTED; un hilo lector. GAME_OVER es pegajoso (F3 fase 5): el RoomUpdate(OPEN) de la sala reabierta no lo pisa; dismissGameOver() vuelve a LOBBY>>
+        +int CONNECT_TIMEOUT_MILLIS$
+        -ConnectionFactory factory
+        -String host
+        -int port
+        -String name
+        -String password
+        -LongSupplier clock
+        -ConcurrentLinkedQueue~GameEventMsg~ events
+        -SnapshotBuffer snapshotBuffer
+        -Thread readerThread
+        -Object closeLock
+        -volatile NetConnection connection
+        -volatile State state
+        -volatile boolean closed
+        -volatile int localId
+        -volatile int slot
+        -volatile String roomCode
+        -volatile RoomUpdate roomUpdate
+        -volatile List~RoomInfo~ roomList «F3 fase 7»
+        -volatile MatchStart matchStart
+        -volatile MatchEnd matchEnd
+        -volatile long pingMillis
+        -volatile String errorMessage
+        +NetSession(factory, host, port, name, password, clock)
+        +connect(host, port, name, password)$ NetSession
+        +connect(host, port, name, password, lagMillis)$ NetSession
+        +connect(target, name, password, lagMillis)$ NetSession
+        +factoryOf(connection)$ ConnectionFactory
+        +dismissGameOver() «F3 fase 5: GAME_OVER → LOBBY»
+        +leaveRoom() «F3 fase 7: Leave + vuelta a ROOM_MENU»
+        +requestQuickPlay() «F3 fase 7»
+        +requestCreateRoom(visibility) «F3 fase 7»
+        +requestJoinRoom(code) «F3 fase 7»
+        +requestListRooms() «F3 fase 7»
+        +requestRematch() «F3 fase 7»
+        +clearError()
+        +send(message)
+        +close()
+        +state() State
+        +isClosed() boolean
+        +localId() int
+        +slot() int
+        +roomCode() String
+        +latestRoomUpdate() RoomUpdate
+        +latestRoomList() List~RoomInfo~ «F3 fase 7»
+        +matchStart() MatchStart
+        +matchEnd() MatchEnd
+        +snapshotBuffer() SnapshotBuffer
+        +drainEvents() List~GameEventMsg~
+        +pingMillis() long
+        +errorMessage() String
+        -runReader()
+        -handle(message)
+        -transition(next)
+        -setDisconnected(message)
+        ~describeError(code)$ String
+    }
+
+    class NetSession_State {
+        <<enumeration — ROOM_MENU y GAME_OVER son de F3>>
+        CONNECTING
+        ROOM_MENU «F3 fase 7»
+        LOBBY
+        COUNTDOWN
+        MATCH
+        GAME_OVER «F3 fase 5»
+        DISCONNECTED
+    }
+
+    class NetSession_ConnectionFactory {
+        <<interface funcional: crea el canal (socket real o falso)>>
+        +create() NetConnection
+    }
+
+    class NetConnection {
+        <<interface: canal de mensajes cliente-servidor (AutoCloseable)>>
+        +read() Message
+        +write(message)
+        +close()
+    }
+
+    class ClientSocket {
+        <<transporte TCP con framing, TCP_NODELAY, keep-alive y Ping cada 2 s>>
+        +long PING_INTERVAL_MILLIS$
+        +int SOCKET_TIMEOUT_MILLIS$
+        -Socket socket
+        -DataInputStream in
+        -DataOutputStream out
+        -Thread pingThread
+        -volatile NetConnection pingOutbound
+        -Object writeLock
+        -volatile boolean closed
+        +ClientSocket(socket, clock, pingIntervalMillis)
+        +connect(host, port, connectTimeoutMillis)$ ClientSocket
+        +read() Message
+        +write(message)
+        +close()
+        +isClosed() boolean
+        ~routePingsThrough(outbound)
+        +protocolVersion()$ int
+    }
+
+    class ConnectionTarget {
+        <<record en core.net: a dónde se conecta el cliente (modo, host, puerto)>>
+        +String LOCAL_HOST$
+        +Mode mode
+        +String host
+        +int port
+        +publicServer(host, port)$ ConnectionTarget
+        +local(port)$ ConnectionTarget
+        +other(host, port)$ ConnectionTarget
+        +isLocal() boolean
+    }
+
+    class ConnectionTarget_Mode {
+        <<enumeration>>
+        PUBLIC
+        LOCAL
+        OTHER
+    }
+
+    class LaggySocket {
+        <<decorador de NetConnection: RTT simulado y 5 % de pérdida de snapshots>>
+        +long DEFAULT_RTT_MILLIS$
+        +double DEFAULT_SNAPSHOT_LOSS$
+        -NetConnection delegate
+        -long oneWayNanos
+        -double snapshotLoss
+        -Random random
+        -DelayQueue~Outgoing~ incoming
+        -DelayQueue~Outgoing~ outgoing
+        -AtomicInteger droppedSnapshots
+        -Thread readerThread
+        -Thread writerThread
+        +LaggySocket(delegate, rttMillis, snapshotLoss, random)
+        +wrap(delegate, rttMillis, random)$ LaggySocket
+        +read() Message
+        +write(message)
+        +close()
+        ~droppedSnapshots() int
+    }
+
+    class EmbeddedServer {
+        <<servidor embebido del cliente (botón Alojar partida): envuelve GameServer>>
+        +long START_TIMEOUT_MILLIS$
+        -GameServer server
+        -volatile boolean started
+        -AtomicBoolean closed
+        -volatile Thread shutdownHook
+        +EmbeddedServer(port, password)
+        +EmbeddedServer(server)
+        +start()
+        +port() int
+        +roomCode() String
+        +playersConnected() int
+        +isRunning() boolean
+        +close()
+        +localIpv4()$ List~String~
+        ~isLanIpv4(address)$ boolean
+        ~isPhysicalAdapter(line)$ boolean
+        ~isVirtualBridge(name)$ boolean
+    }
+
+    class ConnectForm {
+        <<lógica pura del menú Online/LAN (sin libGDX, testeable): destino y campos>>
+        +Mode mode()
+        +Field field()
+        +publicHost() String
+        +hostInput() String
+        +portInput() String
+        +keyInput() String
+        +effectiveHost() String
+        +effectivePort() int
+        +effectiveKey() String
+        +visibleFields() List~Field~
+        +cycleMode(delta)
+        +moveField(delta)
+        +selectField(next)
+        +typeChar(c)
+        +backspace()
+        +validationError() String
+        +target() ConnectionTarget
+        +toConfig(base) LauncherConfig
+        +applyOffer(offer) «F4 fase 4: rellena el formulario con una partida LAN descubierta (modo OTRO + IP/puerto TCP)»
+        +offerLabel(offer)$ String «F4 fase 4: «Ana  192.168.1.5:5555  (1/3)» para la lista de resultados»
+        +modeLabel(mode)$ String
+    }
+
+    class ConnectForm_Field {
+        <<enumeration>>
+        TARGET
+        HOST
+        PORT
+        KEY
+        CONNECT
+        LAN_SCAN «F4 fase 4: botón BUSCAR LAN (descubrimiento UDP)»
+    }
+
+    class ConnectView {
+        <<libGDX: pantalla de conexión Online/LAN (destino, puerto, clave, CONECTAR; F4 fase 4: BUSCAR LAN + overlay de descubrimiento)>>
+        -LauncherConfig base
+        -Consumer~LauncherConfig~ onConnect
+        -ConnectForm form
+        -SpriteBatch batch
+        -BitmapFont font
+        -Texture whiteSprite
+        -String error
+        -volatile LanState lanState «F4 fase 4: IDLE/SCANNING/RESULTS/EMPTY»
+        -volatile List~ServerOffer~ lanOffers «F4 fase 4: partidas descubiertas»
+        -AtomicInteger lanScanGeneration «F4 fase 4: invalida un scan cancelado/reemplazado»
+        -int lanSelected «F4 fase 4: cursor de la lista (single-threaded: hilo de render)»
+        +ConnectView(base, onConnect)
+        +create()
+        +render()
+        +dispose()
+        ~form() ConnectForm
+        -drawActionButton(label, buttonField, ...) «F4 fase 4: CONECTAR y BUSCAR LAN»
+        -drawLanOverlay(w, h) «F4 fase 4: Buscando… / resultados / sin partidas»
+        -startLanScan() «F4 fase 4: hilo daemon → LanDiscovery.scan()»
+        -cancelLanScan()
+        -selectLanOffer() «F4 fase 4: applyOffer de la oferta del cursor»
+        -lanKeyDown(keycode, state) boolean «F4 fase 4: navegación modal del overlay»
+    }
+
+    class ConnectView_LanState {
+        <<enumeration anidada: F4 fase 4>>
+        IDLE
+        SCANNING
+        RESULTS
+        EMPTY
+    }
+
+    class AudioMixer {
+        <<configuración de audio VIVA (volúmenes + silencio); persiste en audio.properties; clase pura (sin libGDX)>>
+        +String FILE_NAME$ = "audio.properties"
+        +float DEFAULT_MASTER$ = 0.8
+        +float DEFAULT_MUSIC$ = 0.55
+        +float DEFAULT_SFX$ = 0.9
+        +AudioMixer() «defaults»
+        +setMaster(value) / setMusic(value) / setSfx(value) «aplasta a [0,1]»
+        +master() float / music() float / sfx() float
+        +setMuted(muted) / isMuted() boolean / toggleMute()
+        +effectiveMusic() float / effectiveSfx() float «master × canal; 0 en mute»
+        +toProperties() Properties
+        +fromProperties(p)$ AudioMixer
+        +load(file)$ AudioMixer «ausente/corrupto → defaults»
+        +save(file) «IOException si no se puede escribir»
+    }
+
+    class SfxMap {
+        <<PURA (sin libGDX) — F4 fase 1: mapa evento → SFX. El catálogo de 38 SFX sintetizados (SFX_NAMES) lo carga GameAudio; aquí solo se emiten nombres de esa lista (test de integridad). V6: bonusCue da variante por tipo y los 8 eventos M1-M9 tienen cue>>
+        +List~String~ SFX_NAMES$ = 38 nombres «sfx/ sin extensión»
+        +record SfxCue(name, pitch, volume) «pitch aplastado a [0.5,2], volumen a [0,1]»
+        +SfxCue.of(name)$ SfxCue «volumen y pitch neutros»
+        +enum UiCue «HOVER/CLICK/READY/MATCH_START/VICTORY/DEFEAT/TICK»
+        +SfxCue cue() «la cue de este botón de interfaz»
+        +eventCue(GameEventMsg e, int carried)$ SfxCue «null si el evento es silencioso por diseño»
+        +bonusCue(int bonusType)$ SfxCue «4 variantes V6; nacimiento silencioso»
+        +domainCue(GameEvent event, int carried)$ SfxCue «espejo de eventCue (modo solo)»
+        +pickupPitch(int carried)$ float «S8: más agudo según lo que cargas»
+    }
+
+    class SettingsForm {
+        <<lógica pura del menú de ajustes (sin libGDX, testeable; patrón RoomMenuForm/ConnectForm): volúmenes por pasos + toggles>>
+        +float VOLUME_STEP$ = 0.1
+        +Field field()
+        +moveField(delta) «arriba/abajo/TAB, da la vuelta»
+        +selectField(next)
+        +adjust(delta) «←/→: volúmenes ±un paso; silencio/pantalla completa conmutan»
+        +master() float / music() float / sfx() float «fuente: AudioMixer»
+        +muted() boolean
+        +fullscreen() boolean / setFullscreen(value) «la vista lo sincroniza con Gdx.graphics»
+        +volumePercent(volumeField) int «0..100 para dibujar la barra»
+        +fieldLabel() String «etiqueta legible de la opción actual»
+    }
+
+    class SettingsForm_Field {
+        <<enumeration: opciones navegables del menú de ajustes>>
+        VOLUME_MASTER
+        VOLUME_MUSIC
+        VOLUME_SFX
+        MUTE
+        FULLSCREEN
+        CONTROLS «acción: la vista muestra la lista de teclas»
+        DONE «acción: la vista guarda y cierra»
+    }
+
+    class SettingsView {
+        <<libGDX: menú de ajustes/pausa local (A4) — InputProcessor modal sobre la vista que lo abrió (menú principal o, con ESC, la partida online); no pausa el servidor>>
+        -AudioMixer mixer «fuente de verdad de los volúmenes»
+        -Runnable onClose «la vista dueño se deshace de ella»
+        -SettingsForm form
+        -boolean showingControls «pantalla de ControlsHelp»
+        +SettingsView(mixer, onClose)
+        +create() «recursos GL + sincroniza fullscreen + toma el teclado»
+        +render()
+        +close() «guarda audio.properties + aplica fullscreen (best effort) + onClose»
+        +dispose() «idempotente»
+        +keyDown(keycode) boolean «↑/↓/TAB mueven; ←/→ ajustan; ENTER acción; ESC cierra»
+    }
+
+    class ControlsHelp {
+        <<pura: lista de teclas del juego (07 §6), visible en ajustes y lobby>>
+        +controls()$ List~Control~ «WASD/flechas Mover; J Disparar; K Habilidad; ESC Pausa/menú»
+        +oneLiner()$ String «versión compacta para el lobby»
+    }
+
+    class ControlsHelp_Control {
+        <<record anidado: tecla(s) y acción>>
+        +String keys
+        +String action
+    }
+
+    class ServerOffer {
+        <<record inmutable + pura: partida descubierta por el UDP de descubrimiento (doc 13 §4.4); parseo y construcción sin sockets>>
+        +InetAddress address «IP de origen del paquete (a donde conectar por TCP)»
+        +String hostName «nombre del anfitrión (puede venir de red)»
+        +int tcpPort
+        +int players
+        +int maxPlayers
+        +parse(message, from)$ Optional~ServerOffer~ «vacía si no es un OFFER válido»
+        +buildOffer(hostName, tcpPort, players, maxPlayers)$ String
+    }
+
+    class LanDiscovery {
+        <<pura: descubrimiento UDP LAN del cliente (doc 13 §4.4); broadcast DISCOVER y recoge OFFER>>
+        +int PORT$ = 5556 «UDP (el juego usa TCP 5555)»
+        +int VERSION$ = 1
+        +String PREFIX$ = "CRYSTALHEIST"
+        +long SCAN_MILLIS$ = 1500
+        +discoverMessage()$ String «CRYSTALHEIST|DISCOVER|1»
+        +scan()$ List~ServerOffer~ «broadcast a 255.255.255.255 + cada interfaz»
+        +scanOn(addr, port, timeoutMillis)$ List~ServerOffer~ «loopback/puerto fijo (tests y runbook)»
+    }
+
+    class LanResponder {
+        <<Runnable/AutoCloseable: rescriptor UDP del ANFITRION (MainView.startHosting), no del servidor standalone; responde OFFER a un DISCOVER>>
+        -String hostName
+        -int tcpPort
+        -IntSupplier players «jugadores actuales de la sala»
+        -int maxPlayers
+        -DatagramSocket socket
+        -Thread thread «daemon»
+        +LanResponder(hostName, tcpPort, players) «puerto 5556 por defecto»
+        ~LanResponder(hostName, tcpPort, players, maxPlayers, udpPort) «puerto efímero (tests)»
+        +start() «lanza el hilo daemon (idempotente)»
+        +localPort() int «el puerto UDP local»
+        +run() «escucha DISCOVER, responde OFFER; ignora basura»
+        +close()
+    }
+
+    class SnapshotBuffer {
+        <<buffer de snapshots para interpolación (100 ms por defecto)>>
+        +int CAPACITY$
+        +long DEFAULT_DRAW_DELAY_MILLIS$
+        -Deque~Entry~ entries
+        +add(snapshot, arrivalMillis)
+        +isEmpty() boolean
+        +latest() Snapshot
+        +sample(nowMillis, drawDelayMillis) Sample
+    }
+
+    class SnapshotBuffer_Sample {
+        <<record anidado: muestra interpolada — cristales, trampas y bonus NO se interpolan (se leen de reference())>>
+        +List~InterpolatedHero~ heroes
+        +List~InterpolatedProjectile~ projectiles
+        +List~InterpolatedGuard~ guards «F3 fase 3»
+        +Snapshot reference
+    }
+
+    class SnapshotBuffer_InterpolatedHero {
+        <<record anidado>>
+        +int id
+        +float x
+        +float y
+        +int hp
+        +boolean alive
+        +HeroState state
+        +HeroClass heroClass
+        +int carried «F3 fase 1»
+        +int deposited «F3 fase 2»
+        +int respawnTicks «F3 fase 2: guarda DEAD→ACTIVE, no interpola entre muerte y spawn»
+        +boolean camouflaged «F3 fase 4: estado discreto, no se interpola»
+        +int boosterTicks «F3 fase 4»
+        +int superchargeTicks «F3 fase 4»
+    }
+
+    class SnapshotBuffer_InterpolatedGuard {
+        <<record anidado — F3 fase 3: sin cruzar muerte/respawn>>
+        +int id
+        +float x
+        +float y
+        +int hp «muerto viaja hp=0»
+        +GuardStateType state «signos «!»/«?» del HUD»
+        +float facingX
+        +float facingY
+    }
+
+    class SnapshotBuffer_InterpolatedProjectile {
+        <<record anidado>>
+        +int id
+        +float x
+        +float y
+        +Direction direction
+    }
+
+    class HeroPrediction {
+        <<predicción del héroe local + reconciliación con snapshots>>
+        -int localId
+        -float x
+        -float y
+        -boolean synced
+        -boolean hasSpawn
+        -int mask
+        -int lastSequence
+        -float speed
+        -int hp
+        -boolean alive
+        -HeroState state
+        -HeroClass heroClass
+        +HeroPrediction(localId, heroClass)
+        +onSpawn(x, y)
+        +hasPosition() boolean
+        +onIntentSent(mask, sequence)
+        +onSnapshot(hero) boolean
+        +advance(dt, grid)
+        +x() float
+        +y() float
+        +isSynced() boolean
+        +lastSequence() int
+        +mask() int
+        +hp() int
+        +alive() boolean
+        +state() HeroState
+        +heroClass() HeroClass
+        +isDimmed() boolean
+    }
+
+    class CollisionGrid {
+        <<retícula de colisión local espejo de World (regla 6)>>
+        -int cols
+        -int rows
+        -Tile[][] grid
+        +CollisionGrid(cols, rows, grid)
+        +fromMatchStart(matchStart)$ CollisionGrid
+        +cols() int
+        +rows() int
+        +isWalkable(col, row) boolean
+        +tileAt(col, row) Tile
+        +setTile(col, row, tile)
+        +resolveMovement(x, y, delta) Vec2
+    }
+
+    %% --- F3 fases 6-7: menú de salas, niebla de guerra e indicadores de efectos ---
+
+    class RoomMenuForm {
+        <<PURA (sin libGDX — testeable): estado del menú de salas (F3 fase 7)>>
+        +int CODE_LENGTH$ = 4
+        -Field field «opción con el cursor»
+        -RoomVisibility createVisibility
+        -StringBuffer codeInput
+        -List~RoomInfo~ publicRooms
+        -int listCursor
+        +RoomMenuForm()
+        +field() Field
+        +moveField(delta)
+        +selectField(field)
+        +createVisibility() RoomVisibility
+        +toggleCreateVisibility() «P»
+        +codeInput() String
+        +typeCodeChar(c) boolean «tolerante: mayúsculas y del alfabeto»
+        +backspaceCode()
+        +clearCode()
+        +setPublicRooms(rooms) «refresco ~3 s del ListRooms»
+        +publicRooms() List~RoomInfo~
+        +moveListCursor(delta)
+        +listCursor() int
+        +selectedRoom() RoomInfo
+        +canJoinSelected() boolean «joinable() del RoomInfo»
+        +canSubmitCode() boolean «4 letras del alfabeto»
+        +fieldLabel() String
+        +visibilityLabel(visibility)$ String «PÚBLICA/PRIVADA (chip del lobby)»
+    }
+
+    class RoomMenuForm_Field {
+        <<enumeration: las cuatro opciones del menú>>
+        QUICK_PLAY «default»
+        CREATE_ROOM
+        JOIN_ROOM
+        PUBLIC_LIST
+    }
+
+    class RoomMenuView {
+        <<libGDX: InputProcessor del menú de salas — render con la paleta del juego; sin glifos ▶/flechas (la fuente default no los trae: salen □)>>
+        +RoomMenuView(session, playerName)
+        +create()
+        +render()
+        +dispose()
+        +keyDown(key) boolean «ENTER elige, P alterna, ESC sale, flechas/TAB mueven»
+        +keyTyped(c) boolean «letras del código de 4»
+        +keyUp(key) boolean
+        +touchDown/touchUp/touchDragged/touchCancelled/mouseMoved/scrolled
+    }
+
+    class FogOfWar {
+        <<PURA (sin libGDX) — F3 fase 6: niebla de guerra = oscurecimiento simple (decisión 10); F4 fase 3 A1: fuentes de luz (rivales con brillo, cristales sueltos, Núcleo con pulso) abren agujeros multiplicando la rampa base. El servidor no las conoce>>
+        +float RADIUS_FULL$ = 6
+        +float RADIUS_MAX$ = 10
+        +float MAX_ALPHA$ = 0.8
+        +float CRYSTAL_LIGHT_RADIUS$ = 2.5
+        +float CORE_LIGHT_BASE$ = 3 / CORE_LIGHT_AMP$ = 0.75 / CORE_LIGHT_PERIOD_SECONDS$ = 2 «pulso 3±0.75, período 2 s»
+        +alphaAt(distTiles) float «rampa base lineal entre los radios (sin luces)»
+        +alphaAt(distHero, x, y, lights) float «base × min(1, d/radio) de la luz más cercana»
+        +coreLightRadius(seconds) float «3 + 0.75·sen(2π·t/2)»
+    }
+
+    class FogOfWar_Light {
+        <<record anidado — F4 fase 3 A1: fuente de luz en coordenadas del mundo>>
+        +Light(x, y, radius)
+    }
+
+    class Minimap {
+        <<PURA (sin libGDX) — F4 fase 3 A2: geometría del minimapa (cuadro 150 px, esquina inferior derecha, margen 10, anclaje Y-up); el dibujo lo hacen las vistas>>
+        +int WIDTH_PX$ = 150 / MARGIN_PX$ = 10 / DOT_PX$ = 4
+        +height(cols, rows) float «alto proporcional 150·rows/cols»
+        +left(screenW) / bottom() float «esquina inferior derecha»
+        +px(col, cols) / py(row, rows, boxH) float «mundo→minimapa (Y-up)»
+        +showsRival(carried, camouflaged) boolean «solo rivales con brillo y sin camuflaje»
+    }
+
+    class EdgeArrow {
+        <<PURA (sin libGDX) — F4 fase 3 A3: flecha de objetivo fuera de pantalla (la comparte la flecha al líder de M4 fase 7); rayo origen→objetivo, clamp al rectángulo insetado por margen, ángulo atan2 en Y-up. El triángulo lo dibujan las vistas con ShapeRenderer>>
+        +Placement forTarget(srcX, srcY, tgtX, tgtY, screenW, screenH, margin) «visible=false si el objetivo está en pantalla»
+    }
+
+    class EdgeArrow_Placement {
+        <<record anidado — F4 fase 3 A3: dónde y hacia dónde apuntar>>
+        +Placement(visible, x, y, angleDeg)
+    }
+
+    class HeroEffects {
+        <<PURA (sin libGDX) — F3 fase 6: indicadores de efectos (puntos 6×6 px sobre la cabeza, colores Palette.BONUS_*)>>
+        +int BOOSTER$
+        +int SUPERCHARGER$
+        +int CAMOUFLAGE$
+        +of(booster, supercharger, camouflage) int[] «orden fijo»
+    }
+
+    class MatchEffects {
+        <<Fachada display F4 fase 2: ganchos semánticos (onHeroDamaged…) + dibujo pegamento; la simulación no la conoce. Semillas inyectadas como long y derivadas con splitmix64 (mix64) — determinismo sin Math.random()>>
+        -ScreenShake shake
+        -Particles particles
+        -FloatingTexts floating
+        -DamageFlash flash
+        -HpBarTrail hpTrail
+        -Map guardBounces «guardId → AlertBounce (S9)»
+        +MatchEffects(long seed)
+        +onHeroDamaged(x, y, damage, local) «número + chispas; destello y sacudida si local»
+        +onHeroDied(x, y, local)
+        +onShot(x, y, dirX, dirY) «fogonazo (S3)»
+        +onTrapExploded(col, row) / onBlockDestroyed(col, row)
+        +onCrystalPicked(x, y) «cristal +1 (A8)»
+        +setHpTarget(fraction) «copia roja retrasada (S6)»
+        +update(dt)
+        +shakeOffsetX() / shakeOffsetY() float «se suman a la cámara (S2)»
+        +drawWorld(batch, whiteSprite, font, tile, camX, camY, worldH) «tras la niebla»
+        +drawFlash(batch, whiteSprite, cx, cy, size)
+        +drawVignette(batch, whiteSprite, hpFraction, w, h) «A11»
+        +drawCountdownBorder(batch, whiteSprite, w, h) «S7»
+        +bounceOf(guardId) AlertBounce
+    }
+
+    class NoiseWaves {
+        <<PURA (sin libGDX) — F4 fase 6 M1: olas del ruido. OnlineView las poseé: NOISE_EMITTED agrega una ola (anillos GLOW concéntricos que crecen y se desvanecen); SURGE_FIRED las limpia. Solo display: la simulación no las conoce>>
+        +float WAVE_LIFETIME_SECONDS$ = 1.1
+        +int RINGS$ = 3 «anillos concéntricos por ola»
+        +record Wave(x, y, radius, age) «radio ya escalado por el mutador»
+        +float progress() «0→1 dentro de WAVE_LIFETIME_SECONDS»
+        +spawn(x, y, radius, nowSeconds) «nace con el radio del evento»
+        +update(nowSeconds) «expira las olas viejas»
+        +active(nowSeconds) List~Wave~ «dibujables (OnlineView los pinta tras la niebla)»
+        +isEmpty() boolean
+        +clear() «reset en MatchStart y al limpiar la sobrecarga»
+    }
+
+    class ScreenShake {
+        <<PURA (sin libGDX) — F4 fase 2 S2: sacudida por trauma², ruido de un Random inyectado>>
+        +float MAX_OFFSET_PX$ = 9
+        +ScreenShake(long seed)
+        +addTrauma(amount)
+        +update(dt)
+        +offsetX() / offsetY() float «±MAX_OFFSET×trauma²»
+    }
+
+    class Particles {
+        <<PURA (sin libGDX) — F4 fase 2 S3: partículas con gravedad por tipo (shot/impact/block/explosion)>>
+        +int KIND_SHOT$ / KIND_IMPACT$ / KIND_BLOCK$ / KIND_EXPLOSION$
+        +Particles(int capacity, long seed)
+        +burstShot/burstImpact/burstBlock/burstExplosion(...)
+        +update(dt)
+        +alive(i) / px(i) / py(i) / sizeTiles(i) / alpha(i) / kind(i)
+    }
+
+    class FloatingTexts {
+        <<PURA (sin libGDX) — F4 fase 2 A8: «-N»/«cristal +1» que suben y se desvanecen>>
+        +float RISE_TILES_PER_SEC$ = 0.9
+        +float LIFETIME_SECONDS$ = 0.9
+        +spawn(text, x, y, kind)
+        +update(dt)
+        +alpha(i) float
+    }
+
+    class DamageFlash {
+        <<PURA (sin libGDX) — F4 fase 2 S1: sprite en blanco 80 ms (pico α 0.9); re-disparar reinicia>>
+        +float FLASH_SECONDS$ = 0.08
+        +float PEAK_ALPHA$ = 0.9
+        +trigger() / update(dt) / reset()
+        +alpha() float
+    }
+
+    class HpBarTrail {
+        <<PURA (sin libGDX) — F4 fase 2 S6: copia roja retrasada de la barra de vida (espera y luego desciende)>>
+        +setTarget(fraction)
+        +update(dt)
+        +fraction() float
+    }
+
+    class Vignette {
+        <<PURA (sin libGDX) — F4 fase 2 A11: viñeta roja de vida crítica + pulso; el borde S7 reutiliza el pulso. Constantes de presentación del cliente>>
+        +float HP_THRESHOLD$ = 0.25
+        +float MAX_ALPHA$ = 0.42
+        +float PULSE_PERIOD_SECONDS$ = 0.85
+        +alphaAt(hpFraction) float «0 sobre el umbral, rampa a MAX_ALPHA»
+        +pulseAlpha(seconds, period) float «seno [0,1]»
+    }
+
+    class AlertBounce {
+        <<PURA (sin libGDX) — F4 fase 2 S9: rebote del signo «!»/«?» del guardia al cambiar a Chase/Search>>
+        +trigger() / update(dt)
+        +offset() float
+    }
+
+    SystemClock --|> Clock
+
+    FloorTile --|> Tile
+    IndestructibleWall --|> Tile
+    DestructibleBlock --|> Tile
+    ArtificialWall --|> Tile
+    ExplosiveBarrel --|> Tile : F4 F9 M6
+    DestructibleBlock ..> FloorTile : onHit al romperse
+    Tile ..> GameConfig : CRATE_HP
+
+    Entity --|> GameObject
+    Character --|> Entity
+    Hero --|> Character
+    Shooter --|> Hero
+    Tank --|> Hero
+    Saboteur --|> Hero
+    Hero --> HeroClass : su clase
+    HeroClass ..> GameConfig : stats
+    HeroFactory ..> Shooter : crea
+    HeroFactory ..> Tank : crea
+    HeroFactory ..> Saboteur : crea
+    Hero ..> World : update()
+    Hero ..> GameConfig : HERO_SIZE
+    Hero --> SpecialAbility : habilidad (Strategy)
+    Hero --> Cooldown : cooldowns (disparo y habilidad)
+
+    Character --> Shield : escudo activo
+    TankShield ..> Shield : instala
+
+    SpecialAbility --> AbilityType : type()
+    PiercingShot --|> SpecialAbility
+    TankShield --|> SpecialAbility
+    ArtificialWallAbility --|> SpecialAbility
+    PiercingShot ..> World : spawnProjectile
+    ArtificialWallAbility ..> World : tryPlaceArtificialWall
+    ArtificialWallAbility ..> WallRejected : emite si se rechaza
+
+    Projectile --|> Entity
+    Projectile ..> Character : takeDamage a héroes
+    Projectile ..> Tile : onHit a bloques
+    Projectile ..> GameConfig : PROJECTILE_SPEED, PROJECTILE_SIZE
+
+    HeroDamaged --|> GameEvent
+    BlockDestroyed --|> GameEvent
+    AbilityUsed --|> GameEvent
+    WallRejected --|> GameEvent
+    AbilityUsed --> AbilityType
+
+    World o-- Hero : contiene
+    World o-- Projectile : proyectiles en vuelo
+    World o-- Tile : retícula mutable
+    World --> WorldMap : mapa de origen
+    World --> Random : semilla inyectada
+    World ..> GameEvent : emite
+    World ..> GameConfig : HERO_SIZE, MAX_ARTIFICIAL_WALLS, trampas, guardias (lo que ningún mutador toca)
+    World ..> ArtificialWall : muros del Saboteur
+    World ..> Cooldown : now() como reloj
+    World --> MatchRules : F4 5a — reglas de balance inyectadas (Strategy)
+
+    %% --- Relaciones F3 (fases 1-6: cristales, guardias, bonus, trampas, victoria) ---
+    Guard --|> Character : F3 fase 3
+    Sabueso --|> Guard : F4 F9 M7 herencia, hooks detectTarget/chaseSpeed/contactDamage
+    Guard o-- GuardState : estado actual (State)
+    Guard o-- PatrolRoute : ruta de patrulla
+    GuardState <|.. PatrolState
+    GuardState <|.. ChaseState
+    GuardState <|.. SearchState
+    GuardState --> GuardStateType
+    PatrolState ..> Guard : update delega en el guard
+    ChaseState ..> World : takeDamage por contacto
+    Guard ..> VisionSensor : detección cada tick
+    VisionSensor ..> Hero : canSee / pickTarget
+    GuardSpawner ..> PatrolRoute : waypoints del escalado
+    GuardSpawner ..> World : celda pisable en ambas retículas
+
+    Hero o-- Crystal : inventario (Inventory~Crystal~, RF-13)
+    World o-- Crystal : cristales sueltos (tope MAX_LOOSE_CRYSTALS)
+    World o-- EnergyCore : generador del Núcleo (RF-12)
+    EnergyCore ..> Crystal : genera con Random inyectado
+    EnergyCore ..> World : tick(dt, world)
+    World o-- Bonus : bonus en el mapa (drop 25 % de bloques, RF-18)
+    Bonus <|-- HealthPotion
+    Bonus <|-- SpeedBooster
+    Bonus <|-- Supercharger
+    Bonus <|-- Camouflage
+    Bonus ..> Hero : apply / expire (jerarquía de clases)
+    BonusFactory ..> Bonus : create con Random inyectado
+    World o-- Trap : trampas activas (RF-06c)
+    Trap ..> Character : explosion en radio TRAP_RADIUS
+    World o-- ExtractionVictory : colaborador tick-eado (tras updateDeposits)
+    ExtractionVictory ..> World : update(world, dt)
+    ExtractionVictory ..> Hero : depositedCount / addDeposited
+    ExtractionVictory ..> GameConfig : CRYSTALS_TO_WIN, STEAL_SECONDS, SUDDEN_DEATH_SECONDS
+
+    WallPlaced --|> GameEvent
+    CrystalSpawned --|> GameEvent
+    CrystalPicked --|> GameEvent
+    HeroDied --|> GameEvent
+    HeroRespawned --|> GameEvent
+    CrystalDropped --|> GameEvent
+    CrystalDeposited --|> GameEvent
+    GuardAlerted --|> GameEvent
+    GuardLostTarget --|> GameEvent
+    TrapPlaced --|> GameEvent
+    TrapExploded --|> GameEvent
+    BonusSpawned --|> GameEvent
+    BonusPicked --|> GameEvent
+    CountdownStarted --|> GameEvent
+    CountdownCancelled --|> GameEvent
+    SuddenDeathStarted --|> GameEvent
+
+    WorldMap o-- Tile : retícula
+    WorldMap o-- Vec2 : núcleo, spawns, zonas
+    MapLoader ..> WorldMap : crea
+    MapLoader ..> MapIntegrityException : lanza si es inválido
+    MapLoader ..> Tile : fromChar
+    Rect ..> Vec2 : center()
+    Vec2 ..> Vec2 : plus/minus/normalized
+
+    %% Relaciones de la capa cliente
+    LocalSession o-- World : corre a 30 Hz
+    LocalSession o-- Hero : héroe local (id 1)
+    LocalSession --> WorldMap : origen del héroe
+    LocalSession --> InputState : traduce a intenciones
+    LocalSession --> LocalSession_State : PLAYING/PAUSED
+    LocalSession ..> GameConfig : TICK_SECONDS (30 Hz)
+    LocalSession ..> HeroFactory : crea el héroe
+    LocalSession ..> GameEvent : drainEvents()
+    GameView --> LocalSession : advance(dt, input)
+    GameView --> CameraController : encuadre
+    GameView --> InputState : readInput()
+    GameView ..> World : dibuja tiles/hero/proyectiles
+    GameView ..> GameEvent : convierte en sonido/destello
+    GameView ..> SfxSynth : carga los wav que esta genera
+    SfxGenerator ..> SfxSynth : genera muestras
+    SfxGenerator ..> WavWriter : escribe wav en resources/sfx
+
+    %% Relaciones del cliente de red (F2 fase 3)
+    DesktopLauncher ..> LauncherConfig : load()
+    DesktopLauncher --> MainView : ventana 768×448
+    MainView --> LauncherConfig
+    MainView --> GameView : modo solo (delega)
+    MainView --> ConnectView : Online / LAN (menú de conexión)
+    MainView --> OnlineView : modo online o alojado (delega)
+    MainView --> EmbeddedServer : Alojar partida (start/close)
+    MainView --> ConnectionTarget : destino resuelto
+    ConnectView --> ConnectForm : lógica pura
+    ConnectView --> ConnectionTarget : vía ConnectForm
+    ConnectForm --> ConnectionTarget : target()
+    ConnectForm --> LauncherConfig : toConfig(base)
+    ConnectForm ..> ConnectForm_Field : campo activo
+    %% F4 fase 4 — UX: ajustes (A4), descubrimiento UDP LAN y cierre inactivo
+    MainView --> SettingsView : tecla S (menú de ajustes)
+    MainView --> AudioMixer : carga/guarda audio.properties
+    MainView --> LanResponder : el anfitrión responde DISCOVER (startLanResponder)
+    MainView ..> OnlineView : setAudioMixer(audioMixer)
+    SettingsView --> SettingsForm : lógica pura
+    SettingsView --> AudioMixer : edita volúmenes + save() al cerrar
+    SettingsView ..> SettingsForm_Field : opción activa
+    SettingsView ..> ControlsHelp : pantalla de controles (ENTER en «Ver controles»)
+    ControlsHelp ..> ControlsHelp_Control : lista de teclas
+    ConnectView --> LanDiscovery : BUSCAR LAN (scan en hilo daemon)
+    ConnectView --> ServerOffer : resultados del descubrimiento
+    ConnectView ..> ConnectView_LanState : estado del overlay
+    ConnectForm ..> ServerOffer : applyOffer / offerLabel
+    OnlineView --> SettingsView : ajustes local (ENTER desde la pausa, el servidor manda)
+    OnlineView --> AudioMixer : setAudioMixer (existe aunque audio sea null)
+    OnlineView ..> SfxMap : eventCue/domainCue → SFX (M1-M9, V6)
+    MainView ..> SfxMap : UiCue (clics del menú)
+    LanResponder ..> ServerOffer : buildOffer
+    LanDiscovery ..> ServerOffer : parse de los OFFER
+    EmbeddedServer --> GameServer : envuelve el mismo servidor del VPS
+    EmbeddedServer ..> ServerConfig : defaultConfig(port, password)
+    EmbeddedServer ..> SystemClock : reloj de pared
+    ConnectionTarget ..> ConnectionTarget_Mode : modo
+    GameView --> LauncherConfig : nombre y modo
+    OnlineView --> ConnectionTarget : destino de conexión
+    OnlineView --> EmbeddedServer : panel de alojamiento
+    OnlineView --> LauncherConfig : nombre, clave, lag
+    OnlineView --> NetSession : estado, envío de intenciones
+    OnlineView --> SnapshotBuffer : sample() y latest()
+    OnlineView --> CollisionGrid : retícula local
+    OnlineView --> HeroPrediction : héroe local
+    OnlineView --> CameraController : sigue al héroe local
+    OnlineView ..> NetSession_State : una pantalla por estado
+    OnlineView ..> MatchStart : mapa, spawns, zonas
+    OnlineView ..> RoomUpdate : lobby
+    OnlineView ..> GameEventMsg : SFX y tiles rotos
+    OnlineView ..> MoveIntent : bitmask + secuencia
+    OnlineView ..> ShootIntent : disparo
+    OnlineView ..> AbilityIntent : habilidad
+    OnlineView ..> ChooseClass : lobby
+    OnlineView ..> ReadyToggle : lobby
+    OnlineView ..> ConfigureMatch : anfitrión
+    NetSession --> NetSession_State : estado
+    NetSession --> NetSession_ConnectionFactory : crea el canal
+    NetSession o-- NetConnection : un hilo lector
+    NetSession o-- SnapshotBuffer : snapshots a 20 Hz
+    NetSession ..> ClientSocket : connect() en producción
+    NetSession ..> LaggySocket : --lag envuelve el canal real
+    NetSession ..> ConnectionTarget : host y puerto
+    LaggySocket --|> NetConnection
+    LaggySocket ..> Snapshot : pierde el 5 % al leer
+    LaggySocket ..> Random : semilla inyectada
+    NetSession ..> Hello : primer mensaje
+    NetSession ..> RoomUpdate : latestRoomUpdate()
+    NetSession ..> MatchStart : matchStart()
+    NetSession ..> MatchEnd : matchEnd()
+    NetSession ..> GameEventMsg : drainEvents()
+    NetSession ..> Pong : mide ping
+    NetSession ..> ErrorMsg : errorMessage()
+    NetSession ..> Leave : close()
+    NetSession_ConnectionFactory ..> NetConnection : create()
+    ClientSocket --|> NetConnection
+    ClientSocket ..> MessageCodec : framing
+    ClientSocket ..> Message
+    ClientSocket ..> Ping : cada 2 s
+    ClientSocket ..> Protocol : VERSION
+    SnapshotBuffer o-- Snapshot : últimos 3 con llegada
+    SnapshotBuffer ..> SnapshotBuffer_Sample : sample()
+    SnapshotBuffer_Sample o-- SnapshotBuffer_InterpolatedHero : héroes
+    SnapshotBuffer_Sample o-- SnapshotBuffer_InterpolatedProjectile : proyectiles
+    SnapshotBuffer_Sample --> Snapshot : referencia
+    SnapshotBuffer_InterpolatedHero --> HeroState
+    SnapshotBuffer_InterpolatedHero --> HeroClass
+    SnapshotBuffer_InterpolatedProjectile --> Direction
+    HeroPrediction --> HeroClass : velocidad
+    HeroPrediction --> HeroState : estado
+    HeroPrediction --> CollisionGrid : advance() con colisión
+    HeroPrediction ..> Snapshot : onSnapshot(hero)
+    HeroPrediction ..> MoveIntent : máscara de dirección
+    HeroPrediction ..> Vec2 : avance normalizado
+    CollisionGrid o-- Tile : retícula local mutable
+    CollisionGrid ..> MatchStart : fromMatchStart()
+    CollisionGrid ..> Vec2 : resolveMovement()
+    CollisionGrid ..> Rect : sonda AABB
+    CollisionGrid ..> GameConfig : HERO_SIZE
+
+    %% Relaciones F3 de la capa cliente (fases 6-7: menú de salas, niebla, efectos)
+    OnlineView --> RoomMenuView : delega renderRoomMenu (F3 fase 7)
+    RoomMenuView --> RoomMenuForm : estado y entrada (pura)
+    RoomMenuForm --> RoomMenuForm_Field : campo activo
+    RoomMenuForm ..> RoomInfo : selectedRoom / canJoinSelected
+    RoomMenuView ..> NetSession : request* / leaveRoom
+    OnlineView ..> HeroEffects : of(...) puntos sobre la cabeza
+
+    %% Relaciones F4 fase 2 de la capa cliente (efectos display: caja de jugos).
+    %% Solo display: la simulación no los conoce (mismo patrón que FogOfWar).
+    GameView --> MatchEffects : ganchos + dibujo (modo solo)
+    OnlineView --> MatchEffects : ganchos + dibujo (modo online)
+    MatchEffects o-- ScreenShake : sacudida (S2)
+    MatchEffects o-- Particles : partículas (S3)
+    MatchEffects o-- FloatingTexts : números flotantes (A8)
+    MatchEffects o-- DamageFlash : destello blanco (S1)
+    MatchEffects o-- HpBarTrail : copia roja retrasada (S6)
+    MatchEffects o-- AlertBounce : rebote del signo por guardia (S9)
+    MatchEffects ..> Vignette : alphaAt/pulseAlpha (A11 y borde S7)
+    OnlineView ..> Vignette : HP_THRESHOLD (latido de vida crítica)
+    OnlineView --> NoiseWaves : posee las olas M1 (NOISE_EMITTED → anillos GLOW)
+
+    %% Relaciones F4 fase 3 de la capa cliente (A1 niebla con luces, A2 minimapa,
+    %% A3 flecha de zona). Puras: las vistas construyen las luces y dibujan.
+    GameView ..> FogOfWar : alphaAt(dist, x, y, luces) por casilla (dibujarNiebla)
+    OnlineView ..> FogOfWar : alphaAt(dist, x, y, luces) por casilla (dibujarNiebla)
+    FogOfWar ..> FogOfWar_Light : alphaAt recibe las fuentes del fotograma
+    GameView ..> Minimap : geometría + showsRival (dibujarMinimap)
+    OnlineView ..> Minimap : geometría + showsRival (dibujarMinimap)
+    GameView ..> EdgeArrow : forTarget(zona propia) + triángulo ShapeRenderer
+    OnlineView ..> EdgeArrow : forTarget(zona propia) + triángulo ShapeRenderer
+    EdgeArrow ..> EdgeArrow_Placement : forTarget devuelve colocación
+
+    OnlineView ..> RoomList : latestRoomList() (lista pública)
+    OnlineView ..> RoomInfo : tarjetas de la lista
+    SnapshotBuffer_Sample o-- SnapshotBuffer_InterpolatedGuard : guardias (F3 fase 3)
+    SnapshotBuffer_InterpolatedGuard --> GuardStateType : signos «!»/«?»
+
+    %% Relaciones F4 fase 5a — patrón Strategy de balance (doc 16 §M3):
+    %% MatchRules nace de GameConfig × Mutator y se inyecta en World/Hero;
+    %% EnergyCore, ExtractionVictory y VisionSensor leen world.rules().
+    MatchRules ..> GameConfig : base de los valores absolutos
+    MatchRules ..> Mutator : of(Mutator) aplica los multiplicadores
+    Hero --> MatchRules : cadencia, cooldowns, brillo, peso y velocidad
+    HeroFactory ..> MatchRules : create(..., rules)
+    EnergyCore ..> World : rules().crystalSpawnSeconds() / maxLooseCrystals()
+    ExtractionVictory ..> World : rules().matchSeconds()
+    VisionSensor ..> World : rules().guardVisionRange()
+
+    %% Relaciones F4 fase 8 — M8 premios + M9 esquiva (doc 16 §M8/§M9):
+    %% los contadores M8 viven en Hero (los acumulan World y Guard);
+    %% AwardsComputer es puro y lo usa el servidor al cerrar (MatchSession,
+    %% diagrama 13 para el mensaje de red).
+    Guard ..> Hero : startChase acredita guardsAttracted (M8)
+    World ..> Hero : explodeTrap acredita trapDamage al dueño y updateActiveBonuses acumula camouflageSeconds (M8)
+    AwardsComputer ..> AwardTitle : compute devuelve un título por jugador
+    World ..> DashUsed : tryDash emite el evento (M9) y dash() valida flag+clase
+    Hero ..> DashUsed : tryDash lo emite con el reloj del mundo
+    World ..> BarrelExploded : F4 F9 M6 — explodeBarrel lo emite (cadena con retardo visible)
+    World o-- Camera : F4 F9 M7 — spawnCameras las siembra, updateCameras las ticka tras los guardias
+    Camera ..> Guard : F4 F9 M7 — al detectar alerta a los 2 más cercanos (alertTo)
+    Camera ..> WorldMap : F4 F9 M7 — nace de cameraSpawns (Room.spawnCameras)
+
+    %% --- Capa servidor (F2: salas, game loop, sesiones de red) ---
+
+    class ServerConfig {
+        <<record inmutable: límites de red (doc 10) — 14 componentes desde F4 fase 4>>
+        +int port
+        +String password
+        +int maxTotalConnections
+        +int maxConnectionsPerIp
+        +int maxMessagesPerSecond
+        +long helloTimeoutMillis
+        +long idleTimeoutMillis
+        +long emptyRoomCloseMillis
+        +long inactiveRoomCloseMillis «F4 fase 4: sala OPEN con jugadores pero inactiva 10 min (doc 15 §3); no pisa al cierre de vacía (10 s)»
+        +int snapshotOutboxCapacity
+        +int dormantTicks
+        +long countdownMillis
+        +int maxRooms «F3 fase 7: online 4, LAN/embebido 1»
+        +long roomCreateCooldownMillis «F3 fase 7: límite 15 §7 (crear sala 1 cada 5 s)»
+        +double TICK_MILLIS$
+        +double SNAPSHOT_MILLIS$
+        +defaultConfig(port, password)$ ServerConfig «online: maxRooms 4»
+        +lanConfig(port, password)$ ServerConfig «F3 fase 7: maxRooms 1, sin menú de salas»
+    }
+
+    class MessageRateLimiter {
+        <<ventana deslizante 1 s, un hilo (lector)>>
+        -Clock clock
+        -int limitPerSecond
+        +MessageRateLimiter(clock, limit)
+        +accept() boolean
+        +pending() int
+    }
+
+    class GameLoop {
+        <<30 Hz acumulador, no es hilo (lo llama la sala)>>
+        -MatchSession session
+        -double accumulatorMillis
+        +GameLoop(session)
+        +advance(nowMillis)
+        +tickCount() long
+    }
+
+    class MatchSession {
+        <<partida en curso (un hilo: el de la sala) — cierra el encuentro UNA SOLA VEZ (guarda matchOver, F3 fase 5) y archiva las stats de los dormidos que se van (retiredStats)>>
+        -World world
+        -long seed
+        -MapStyle style
+        -List~MatchPlayer~ players
+        -Consumer~Message~ broadcaster
+        -int dormantTicks
+        -Map~Integer,Long~ dormantSinceTick «F2 fase 2: 30 s dormido → retiro»
+        -boolean matchOver «F3 fase 5: early-return en tick»
+        -Map~Integer,int[]~ retiredStats «F3 fase 5: [kills, deposited] de quien se fue (sin esto la pantalla final daba 0/0)»
+        +MatchSession(world, seed, style, players, broadcaster, dormantTicks)
+        +world() World
+        +players() List~MatchPlayer~
+        +seed() long
+        +style() MapStyle
+        +tick()
+        +markDormant(playerId)
+        +matchEnded() boolean
+        +applyMove(playerId, mask)
+        +applyShoot(playerId, direction)
+        +applyAbility(playerId)
+        +broadcastSnapshot()
+        +buildSnapshot() Message «heroes+proyectiles+cristales+guardias+trampas+bonus»
+        +buildMatchStart(hostId) Message «F3 fase 7: hostId distingue salas»
+        +heroState(hero) HeroState
+        ~toMessage(event)$ GameEventMsg «package-private desde F3»
+        ~maskToVec2(mask)$ Vec2
+        ~velocityToDirection(velocity)$ Direction
+        ~respawnTicks(hero)$ int
+        ~secondsToTicks(seconds)$ short
+        -finishMatch(winnerId) «difunde buildMatchEnd una sola vez»
+        -buildMatchEnd(winnerId) MatchEnd «stats con crédito de bajas»
+        -expireDormantHeroes()
+        -snapshotRetiredStats(playerId)
+        -byId(playerId) MatchPlayer
+    }
+
+    class MatchPlayer {
+        <<record: jugador de la partida>>
+        +int playerId
+        +String name
+        +HeroClass heroClass
+        +int slot
+    }
+
+    class RoomCommand {
+        <<sealed interface: comandos de sala>>
+    }
+
+    class RoomCommand_Join {
+        +int playerId
+        +String name
+    }
+
+    class RoomCommand_ChooseClassMsg {
+        +int playerId
+        +HeroClass heroClass
+    }
+
+    class RoomCommand_ReadyToggleMsg {
+        +int playerId
+        +boolean ready
+    }
+
+    class RoomCommand_ConfigureMatchMsg {
+        +int playerId
+        +MapStyle mapStyle
+        +GameMode mode
+    }
+
+    class RoomCommand_MoveMsg {
+        +int playerId
+        +int mask
+    }
+
+    class RoomCommand_ShootMsg {
+        +int playerId
+        +Direction direction
+    }
+
+    class RoomCommand_AbilityMsg {
+        +int playerId
+    }
+
+    class RoomCommand_LeaveMsg {
+        +int playerId
+    }
+
+    class RoomCommand_RematchMsg {
+        <<F3 fase 7: ready=true; OPEN nomás; IN_MATCH → SALA_EN_PARTIDA>>
+        +int playerId
+    }
+
+    class RoomCommand_Disconnect {
+        +int playerId
+    }
+
+    class Room {
+        <<un hilo por sala; máquina OPEN→COUNTDOWN→IN_MATCH→FINISHED→OPEN (revancha, F3 fase 7) y CLOSED; sin synchronized (regla 2): la inbox concurrente serializa>>
+        +int SLOTS$ = 3
+        -String code
+        -ServerConfig config
+        -Clock clock
+        -RoomManager manager
+        -MapGenerator mapGenerator
+        -Random seedRandom
+        -ConcurrentLinkedQueue~RoomCommand~ inbox
+        -RoomVisibility visibility «F3 fase 7»
+        -long createdAt «F3 fase 7: quickPlay elige la más antigua»
+        -List~Seat~ seats
+        -List~Integer~ waiters «esperan puesto libre (sala llena)»
+        -Set~Integer~ presentIds «F3 fase 7: sentados o esperando (ConcurrentHashMap.newKeySet); el manager lo lee para el guard «ya estás en una sala»»
+        -volatile MapStyle mapStyle
+        -GameMode mode
+        -long seed
+        -volatile RoomState state
+        -volatile int seated
+        -MatchSession session
+        -GameLoop loop
+        -long countdownStartedAt
+        -long emptySince
+        -long lastActivityMillis «F4 fase 4: último comando de jugador / afterMatch; sala OPEN con jugadores pero inactiva 10 min → cierre (doc 15 §3)»
+        -Thread thread
+        -volatile boolean closed
+        +code() String
+        +state() RoomState
+        +visibility() RoomVisibility «F3 fase 7»
+        +isPublic() boolean
+        +seatedCount() int
+        +createdAt() long
+        +currentMapStyle() MapStyle
+        +stillHas(playerId) boolean «F3 fase 7: ¿sigue en la sala?»
+        +nextMatchSeed() long «semilla del PRÓXIMO mapa (revancha: nueva)»
+        ~seed() long
+        ~start() / stop() / submit(command) / runOnce() «package-private: solo el paquete server»
+        -run() «catch RuntimeException → SEVERE con pila; la sala sigue»
+        -waitForWork()
+        -drainInbox()
+        -handle(command)
+        -handleJoin(join)
+        -handleChooseClass(choose)
+        -handleReady(ready)
+        -handleRematch(rematch) «F3 fase 7: ready=true; OPEN nomás; IN_MATCH → SALA_EN_PARTIDA»
+        -handleConfigure(configure)
+        -removeSeat(playerId)
+        -startMatch() «spawnea guardias (solo online)»
+        -endMatch()
+        -afterMatch() «F3 fase 7: reabre OPEN con semilla nueva y ready=false; F4 fase 4: touchActivity()»
+        -nextSeed() long
+        -touchActivity() «F4 fase 4: lastActivityMillis = clock.millis(); lo llaman handle() y afterMatch()»
+        -closeRoom() «F4 fase 4: delega en closeRoom("vacía")»
+        -closeRoom(String motivo) «F4 fase 4: state=CLOSED + manager.roomClosed(code); singleRoom re-abre con el mismo código»
+        -hostId() int «seats.get(0)»
+        -allReady() boolean «sala llena + todos listos»
+        -seatOf(playerId) Seat
+        -broadcastUpdate()
+    }
+
+    class Seat {
+        <<puesto del lobby (clase interna de Room)>>
+        +int playerId
+        +String name
+        +HeroClass heroClass
+        +boolean ready
+    }
+
+    class RoomManager {
+        <<enrutea mensajes de red → comandos de sala; MULTI-SALA desde F3 fase 7 (maxRooms: online 4, LAN/embebido 1 — en modo sala única no hay menú de salas); un hilo por sala, aquí solo enrutado>>
+        +String CODE_ALPHABET$ = "ABCDEFGHJKLMNPQRSTUVWXYZ" «sin I ni O (15 §4)»
+        -ServerConfig config
+        -Clock clock
+        -boolean singleRoom «modo LAN/embebido: una sola sala, sin menú»
+        -AtomicReference~Room~ room «la sala única (modo singleRoom)»
+        -Map~String,Room~ rooms «salas vivas por código (multi-sala)»
+        -Map~Integer,Room~ roomOfClient «sala de cada cliente»
+        -Map~Integer,Long~ lastRoomCreateMillis «límite 15 §7: 2 salas seguidas → DEMASIADAS_SOLICITUDES»
+        -Object roomLock «serializa creación/baja de salas contra el hilo de red»
+        -Map~Integer,ClientSession~ sessions
+        -Map~Integer,String~ names
+        -Map~String,Integer~ connectionsPerIp
+        -AtomicInteger nextClientId
+        -String roomCode «código de la sala única»
+        -AtomicBoolean shuttingDown
+        -MapGenerator mapGenerator «inyectado (determinismo con semilla, regla 4)»
+        -Random seedRandom
+        +roomCode() String «sala única (modo LAN/embebido)»
+        +isSingleRoom() boolean
+        +nextClientId() int
+        +tryRegister(session) boolean
+        +helloAccepted(id, name)
+        +dispatch(id, message) «QuickPlay/CreateRoom/JoinRoom/ListRooms/Rematch enrutan aquí; el resto a la sala del cliente»
+        +quickPlay(id) «F3 fase 7: la pública OPEN más antigua con puesto (createdAt+código) o crea una»
+        +createRoom(id, visibility) «F3 fase 7: con límite de creación y tope de salas»
+        +joinByCode(id, code) «F3 fase 7: normalizeCode + SALA_NO_EXISTE/SALA_LLENA/SALA_EN_PARTIDA»
+        +listPublic(id) «F3 fase 7: RoomList de las públicas (las en partida se ven, joinable()=false)»
+        +clientLeft(id)
+        +sendTo(id, message)
+        +nameOf(id) String
+        +roomClosed(code)
+        +generateRoomCode(random)$ String «4 letras del alfabeto, do/while hasta no usado (15 §4)»
+        +normalizeCode(code)$ String «F3 fase 7: mayúsculas y sin espacios»
+        +currentRoom() Room «modo sala única»
+        +roomByCode(code) Room «F3 fase 7»
+        +roomCount() int «F3 fase 7»
+        +roomCodes() List~String~ «F3 fase 7»
+        +playersConnected() int
+        +shutdown()
+        +config() ServerConfig
+        +clock() Clock
+    }
+
+    class GameServer {
+        <<ServerSocket + hilo de accept; una ClientSession por cliente>>
+        -ServerConfig config
+        -RoomManager manager
+        -ServerSocket serverSocket
+        -Thread acceptor
+        +GameServer(config, clock)
+        +GameServer(config, clock, mapGenerator, random)
+        +port() int
+        +roomCode() String
+        +playersConnected() int
+        +manager() RoomManager
+        +start()
+        +stop()
+        -acceptLoop()
+    }
+
+    class ClientSession {
+        <<una conexión: hilo lector + escritor; outbox con descarte>>
+        -int id
+        -Socket socket
+        -ServerConfig config
+        -RoomManager manager
+        -MessageRateLimiter rateLimiter
+        -ArrayBlockingQueue~Message~ outbox
+        -Object closeLock
+        -DataOutputStream out
+        -Thread writer
+        -volatile boolean open
+        +id() int
+        +remoteAddress() String
+        +send(message)
+        +close()
+        +isOpen() boolean
+        -start()
+        -readLoop(in)
+        -handleHello(hello) boolean
+        -writeLoop()
+    }
+
+    class ServerMain {
+        <<punto de entrada: CLI --port/--password>>
+        +main(args)$
+    }
+
+    %% Relaciones de los mapas procedurales (F2 fase 4)
+    MapGenerator <|.. RuleBasedMapGenerator
+    MapGenerator <|.. FixedMapGenerator
+    RuleBasedMapGenerator --> MapValidator : valida cada candidato
+    RuleBasedMapGenerator --> MapStyle : parámetros del estilo
+    RuleBasedMapGenerator --> MapGenerator : respaldo si agota intentos
+    RuleBasedMapGenerator ..> GeneratedMap : devuelve
+    RuleBasedMapGenerator ..> MapLoader : parse() del intento
+    RuleBasedMapGenerator ..> ProtectedCells : celdas intocables
+    RuleBasedMapGenerator ..> MapTemplate : esqueleto fijo
+    RuleBasedMapGenerator ..> MapGraph : distancias de guardias
+    RuleBasedMapGenerator ..> GameConfig : intentos y distancias
+    MapValidator o-- MapRule : composición
+    MapRule <|.. ConnectivityRule
+    MapRule <|.. EssentialRoutesRule
+    MapRule <|.. FairnessRule
+    MapRule <|.. NoChokepointRule
+    MapRule <|.. DensityRule
+    MapRule <|.. NoDeadEndRule
+    MapRule <|.. GuardPlacementRule
+    ConnectivityRule ..> MapGraph
+    EssentialRoutesRule ..> MapGraph
+    FairnessRule ..> MapGraph
+    FairnessRule ..> GameConfig : tolerancias
+    NoChokepointRule ..> MapGraph
+    NoChokepointRule ..> ProtectedCells
+    DensityRule ..> GameConfig : 55–85 %
+    NoDeadEndRule ..> ProtectedCells
+    GuardPlacementRule ..> MapGraph
+    GuardPlacementRule ..> GameConfig : 9 / 6 pasos
+    ProtectedCells ..> MapTemplate : plantilla estándar
+    FixedMapGenerator ..> MapLoader : loadVault01()
+    FixedMapGenerator ..> GeneratedMap : fallback=true
+    MapStyle ..> GeneratedMap : viaja en la semilla/estilo
+    GeneratedMap o-- WorldMap
+
+    %% Relaciones de la capa servidor
+    MessageRateLimiter --> Clock
+    GameLoop --> MatchSession : tick() / broadcastSnapshot()
+    MatchSession --> World : tick(), removeHero(), drainEvents()
+    MatchSession --> MatchPlayer : contiene
+    MatchSession ..> GameEvent : toMessage()
+    MatchPlayer --> HeroClass
+
+    RoomCommand_Join --|> RoomCommand
+    RoomCommand_ChooseClassMsg --|> RoomCommand
+    RoomCommand_ReadyToggleMsg --|> RoomCommand
+    RoomCommand_ConfigureMatchMsg --|> RoomCommand
+    RoomCommand_MoveMsg --|> RoomCommand
+    RoomCommand_ShootMsg --|> RoomCommand
+    RoomCommand_AbilityMsg --|> RoomCommand
+    RoomCommand_LeaveMsg --|> RoomCommand
+    RoomCommand_RematchMsg --|> RoomCommand
+    RoomCommand_Disconnect --|> RoomCommand
+
+    Room o-- Seat : puestos del lobby
+    Room --> ServerConfig : topes y timeouts, F4 fase 4 añade emptyRoomCloseMillis e inactiveRoomCloseMillis
+    Room --> Clock : temporizadores
+    Room --> RoomManager : sendTo, roomClosed
+    Room o-- MatchSession : partida en curso
+    Room o-- GameLoop : game loop
+    Room ..> RoomCommand : inbox (drainInbox)
+    Room ..> MapGenerator : genera el mapa en startMatch()
+    Room ..> GeneratedMap : mapa, fallback
+    Room ..> HeroFactory : crea héroes en startMatch()
+    Room ..> World : create in startMatch()
+
+    RoomManager --> ServerConfig
+    RoomManager --> Clock
+    RoomManager --> MapGenerator : inyectado por GameServer
+    RoomManager o-- Room : sala actual
+    RoomManager o-- ClientSession : conexiones vivas
+    RoomManager ..> RoomCommand : dispatch → inbox
+
+    GameServer --> ServerConfig
+    GameServer --> MapGenerator : inyectado (standard por defecto)
+    GameServer o-- RoomManager : crea al iniciar
+    GameServer ..> ClientSession : una por conexión
+
+    ClientSession --> ServerConfig
+    ClientSession --> RoomManager : dispatch, sendTo, clientLeft
+    ClientSession --> MessageRateLimiter : límite de mensajes/s
+    ClientSession ..> MessageCodec : read/write (framing)
+    ClientSession ..> HelloValidator : valida el Hello
+
+    ServerMain ..> GameServer : crea y arranca
+    ServerMain ..> SystemClock : reloj de pared

@@ -1,0 +1,49 @@
+==> Lobby: Ana aloja (EmbeddedServer); Luis y Sofi entran por 127.0.0.1
+OK   alojar: EmbeddedServer en 5555
+==> Esperando «partida empezó» en el log de la anfitriona
+OK   partida: semilla 5194266499280906237 estilo LABERINTO
+COLS 31
+ROWS 19
+CORE 15 9
+SPAWN1 15 2
+SPAWN2 2 9
+SPAWN3 28 9
+GUARD_CELLS 9,14 21,14
+PATH_ANA down:1 left:3 down:1 left:2 down:5 right:5
+PATH_SOUTH down:3 left:6 down:2
+TRAP_CELL 15 3
+TRAP_WALL 16 3
+LUIS_OFF 14 3
+PATH_LUIS up:1 right:2 up:1 right:3 up:2 right:3 up:2 right:5
+==> Plan: trampa en (15,3), muro en (16,3); guardias en: 9,14 21,14
+==> Check 0: guardias spawneados (ráfaga 00-t0/t1/t2, región ±100 px)
+OK   guardia spawneado cerca de (9,14): rojo GUARD en la ventana wx=768 (captura 00-t0.png, n=256)
+OK   guardia spawneado cerca de (21,14): rojo GUARD en la ventana wx=768 (captura 00-t0.png, n=256)
+==> Check 1: patrulla (re-escaneando las casillas de aparición)
+OK   patrulla: la casilla de wx=768 (304,384) se vació (n 64 → 0) y el guardia sigue dibujado
+OK   patrulla: la casilla de wx=768 (688,384) se vació (n 32 → 0) y el guardia sigue dibujado
+==> Check 2: Luis (15,3) coloca muro (16,3) + trampa
+==>   Luis cayó en el camino (un guardia del sur lo detectó)
+==> Reintento: esperando respawn (5 s) y volviendo a caminar
+==>   Luis cayó en el camino (un guardia del sur lo detectó)
+FALLA Luis no logró colocar la trampa (SIN VERIFICAR en vivo)
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+  File "/home/ashes/.local/lib/python3.14/site-packages/PIL/Image.py", line 3654, in open
+    fp = builtins.open(filename, "rb")
+FileNotFoundError: [Errno 2] No such file or directory: '/home/ashes/Projects/Uni/POO_lab-F2/proyecto-final/docs/runbooks/demo-f3-fase-3/capturas/02-trampa.png'
+docs/runbooks/demo-f3-fase-3/run-fase3.sh: line 617: [: : integer expected
+AVISO muro no visible en (16,3) (px=): el servidor lo rechazó (válido) o Luis no miraba hacia ahí
+==> Check 3: Ana camina spawn→Núcleo (pasa por la trampa)
+==>   barra Ana: 1285 px (lleno ≈ 1240)
+FALLA centrado ana1: no quedó a <=6px de (400,32) (Δ=25.0,-7.0)
+FALLA caminata Ana spawn→Núcleo
+FALLA no hay trampa que verificar (Luis no logró colocarla)
+==>   Ana tras la caminata: muerte=0 barra=1285 (base 1285)
+OK   guardia visible junto a Ana; cono de visión: px=3484
+==>   lazo cerrado: Ana se acerca al guardia
+==> Espera final: Ana quieta, el patrullaje puede alcanzarla (30 s)
+OK   cono de visión visible en 04-ana-pos.png (px=3484)
+FALLA el guardia no dañó a Ana (SIN VERIFICAR en vivo; detección/persecución/daño cubiertos por tests unitarios)
+==> Recorrido terminado. Capturas en /home/ashes/Projects/Uni/POO_lab-F2/proyecto-final/docs/runbooks/demo-f3-fase-3/capturas
+FALLA hay fallos (ver FALLA/AVISO arriba)

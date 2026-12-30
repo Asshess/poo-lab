@@ -1,0 +1,53 @@
+%% Secuencia lobby → partida (F2 fase 6, 25/12/2026). Refleja el código real:
+%% el cliente envía intenciones (Hello, ChooseClass, ReadyToggle) y el servidor
+%% (Room, en su hilo, consumiendo la inbox de RoomCommand) decide y difunde
+%% RoomUpdate / MatchStart / Snapshot / GameEventMsg. El servidor manda (regla 1).
+%% Sirve igual para Online (VPS) y LAN embebida: el transporte es TCP 5555 y el
+%% cliente solo conoce un ConnectionTarget. Protocol.VERSION = 3.
+sequenceDiagram
+    autonumber
+    participant A as Ana (anfitrión)
+    participant B as Luis
+    participant C as Sofi
+    participant S as Servidor (Room/MatchSession)
+
+    A->>S: TCP connect + Hello(v3, Ana, clave)
+    S-->>A: HelloAccepted + RoomUpdate(código, 1/3, anfitrión)
+    B->>S: TCP connect + Hello(v3, Luis, clave)
+    S-->>B: HelloAccepted + RoomUpdate(2/3)
+    S-->>A: RoomUpdate(2/3)
+    C->>S: TCP connect + Hello(v3, Sofi, clave)
+    S-->>C: HelloAccepted + RoomUpdate(3/3)
+    S-->>A: RoomUpdate(3/3)
+    S-->>B: RoomUpdate(3/3)
+
+    A->>S: ChooseClass(SHOOTER)
+    A->>S: ReadyToggle(true)
+    B->>S: ChooseClass(TANK)
+    B->>S: ReadyToggle(true)
+    C->>S: ChooseClass(SABOTEUR)
+    C->>S: ReadyToggle(true)
+
+    Note over S: 3/3 listos → countdown (3 s)
+    S-->>A: RoomUpdate(estado = cuenta regresiva)
+    S-->>B: RoomUpdate(cuenta regresiva)
+    S-->>C: RoomUpdate(cuenta regresiva)
+
+    S-->>A: MatchStart(seed, estilo, grid 31x19, spawns, núcleo, zonas)
+    S-->>B: MatchStart(...)
+    S-->>C: MatchStart(...)
+
+    loop cada 50 ms (20 Hz) durante la partida
+        S-->>A: Snapshot(héroes en décimas de casilla)
+        S-->>B: Snapshot(...)
+        S-->>C: Snapshot(...)
+    end
+    loop ante eventos del mundo
+        S-->>A: GameEventMsg(HeroDamaged / BlockDestroyed / AbilityUsed)
+        S-->>B: GameEventMsg(...)
+        S-->>C: GameEventMsg(...)
+    end
+    loop ping cada 2 s (mide RTT y atraviesa LaggySocket si hay lag)
+        A->>S: Ping
+        S-->>A: Pong
+    end

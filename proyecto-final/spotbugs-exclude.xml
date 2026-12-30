@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Filtros de SpotBugs de Crystal Heist 2D.
+
+  Regla (AGENTS.md, sección "Estilo"): solo se excluye un hallazgo cuando el
+  patrón es una decisión de diseño documentada, y cada exclusión lleva su
+  porqué. Un bug real se arregla, no se filtra.
+
+  Ejecutar: mvn verify (el check de SpotBugs corre en la fase verify).
+-->
+<FindBugsFilter>
+
+  <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2 en World.random (campo Random).
+       Decisión: el Random se INYECTA con semilla (regla de oro 4,
+       determinismo) y los tests/LocalSession lo consultan para reproducir
+       la secuencia de aleatoriedad. Hacer una copia defensiva de Random
+       rompería el propósito (la semilla ya se fijó en el constructor). -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.World" />
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP" />
+      <Bug pattern="EI_EXPOSE_REP2" />
+    </Or>
+  </Match>
+
+  <!-- CT_CONSTRUCTOR_THROW en Character (validación de invariantes).
+       Decisión: el constructor lanza IllegalArgumentException si maxHp < 1
+       porque el HP es un invariante de la clase (AGENTS.md: excepciones del
+       dominio en lugar de RuntimeException genéricas). El riesgo que señala
+       SpotBugs (finalizer sobre objeto a medio construir) no aplica: la
+       jerarquía Entity->Character no declara finalizers. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.model.Character" />
+    <Bug pattern="CT_CONSTRUCTOR_THROW" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP en LocalSession.world() y LocalSession.hero().
+       Decisión: la vista (GameView) DEBE leer el estado vivo de la
+       simulación cada fotograma para dibujarla (tiles, héroes,
+       proyectiles). Copiar World/Hero por fotograma no es viable (el
+       mundo es la simulación, no un valor; la retícula es 2D). El
+       contrato lo documenta el Javadoc: "lo dibuja la vista, no lo toca
+       nadie más" (un proceso, un hilo: decisión 8 de PROMPT-F1). -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.LocalSession" />
+    <Method name="world" />
+    <Bug pattern="EI_EXPOSE_REP" />
+  </Match>
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.LocalSession" />
+    <Method name="hero" />
+    <Bug pattern="EI_EXPOSE_REP" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP en MatchStart (grid, zonas).
+       Decisión: MatchStart es un mensaje de valor (snapshot de la partida)
+       y es inmutable en la práctica.
+       - grid: byte[] es la representación natural del alambre (un byte por
+         casilla). El acceso de un record es final: grid() no puede devolver
+         una copia defensiva. El compact constructor ya clona el array y el
+         único uso (MessageCodec) lo lee; modificar el contenido no rompe la
+         invariante de longitud (cols*rows), fijada en el constructor.
+       - zonas: la estructura es inmutable por diseño (lista externa
+         inmutable y listas internas List.copyOf); SpotBugs no sigue la
+         inmutabilidad de listas anidadas. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.net.MatchStart" />
+    <Bug pattern="EI_EXPOSE_REP" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2 en MatchSession (campo World).
+       Decisión: el World es la simulación VIVA de la partida: el Room la
+       pasa al constructor para que MatchSession la avance, y el GameLoop
+       la consulta para leer tickCount(). Copiar World por partida no es
+       viable (es el estado, no un valor), igual que en World.random (arriba)
+       y LocalSession.world(). Por la regla de hilos (doc 04 §3, "un hilo
+       por sala") el acceso es single-threaded: nadie más la toca. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.server.MatchSession" />
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP" />
+      <Bug pattern="EI_EXPOSE_REP2" />
+    </Or>
+  </Match>
+
+  <!-- AT_NONATOMIC_64BIT_PRIMITIVE en Room.countdownStartedAt.
+       Decisión: el campo lo escribe solo el hilo de la sala (handleReady)
+       y lo lee solo ese mismo hilo (runOnce); stop() no lo toca. Por la
+       regla de hilos (doc 04 §3, "un hilo por sala") el acceso es
+       single-threaded, así que la falta de atomicidad de una escritura de
+       64 bits no importa. Hacerlo volatile solo añadiría barreras de
+       memoria sin cambiar el comportamiento. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.server.Room" />
+    <Bug pattern="AT_NONATOMIC_64BIT_PRIMITIVE" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP2 en el constructor de ClientSocket (campo Socket).
+        Decisión: el Socket se INYECTA ya conectado (lo abre connect() o el
+        test) y es un recurso de E/S vivo, no un valor: no se puede clonar.
+        El acceso es single-threaded (lectura en el hilo de la NetSession,
+        escritura serializada por su propio candado writeLock), igual que
+        World.random (arriba). -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.ClientSocket" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP en NetSession.snapshotBuffer().
+        Decisión: el buffer de interpolación es estado VIVO compartido con el
+        hilo de render (el lector lo llena, la vista lo lee cada fotograma),
+        exactamente el caso de LocalSession.world() (arriba). Copiarlo por
+        fotograma no es viable: es el estado, no un valor. Un solo proceso,
+        y el acceso es read-only desde la vista. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.NetSession" />
+    <Method name="snapshotBuffer" />
+    <Bug pattern="EI_EXPOSE_REP" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP2 en el constructor de RoomMenuView (campo session).
+        Decisión: la NetSession es la sesión de red VIVA que OnlineView ya
+        comparte con el hilo de render; el menú de salas (ROOM_MENU) es una
+        vista de ESA sesión y necesita pedir salas (QuickPlay/CreateRoom/
+        JoinRoom/ListRooms/Rematch) y leer sus errores por la MISMA conexión.
+        No se puede clonar (es un socket con hilo lector propio), igual que
+        ClientSocket (Socket), LaggySocket (delegate) y MatchSession (World)
+        arriba. El acceso es el mismo contrato de NetSession: el hilo de
+        render escribe por send() (puerta atómica) y lee accesores volatile. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.RoomMenuView" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP2 en el constructor de LaggySocket (campos delegate y
+       random).
+       Decisión: el canal real delegado y el Random se INYECTAN (fase 5,
+       tarea 2.9), igual que en ClientSocket (Socket) y World.random. El
+       delegado es un recurso de E/S vivo que no se puede copiar, y la
+       semilla del Random ya quedó fijada al construirlo: copiarlo rompería
+       la simulación determinista de latencia y pérdida de snapshots. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.LaggySocket" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+
+  <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2 en el record SnapshotBuffer.Sample
+        (heroes, projectiles).
+        Decisión: Sample es un mensaje de valor (la muestra interpolada de un
+        fotograma) y sus listas se construyen nuevas en cada interpolación
+        (ArrayList local) y solo se leen, en el hilo de render. Los elementos
+        son records inmutables (InterpolatedHero / InterpolatedProjectile),
+        así que aunque la lista se devuelva por referencia el contenido no
+        puede mutar. Mismo razonamiento que MatchStart (arriba). -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.SnapshotBuffer$Sample" />
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP" />
+      <Bug pattern="EI_EXPOSE_REP2" />
+    </Or>
+  </Match>
+
+  <!-- EI_EXPOSE_REP2 en el constructor de GameAudio y en los setAudio de
+        GameView/OnlineView (campos mixer/audio).
+        Decisión: el GameAudio es el motor de audio VIVO y ÚNICO de la
+        ventana: MainView lo crea, lo comparte con las dos vistas (una sola
+        instancia para que la música no se duplique y el dispose ocurra una
+        sola vez) y el AudioMixer es su configuración inyectada (AGENTS.md:
+        «Sin Singleton. Pasa las dependencias por constructor»). No son
+        valores que se puedan copiar: son recursos de audio con estado
+        (loops, ducking, pistas sonando), igual que ClientSocket (Socket),
+        RoomMenuView (NetSession) y LaggySocket (delegate) arriba. El acceso
+        es single-threaded: solo el hilo de render reproduce y libera. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.GameAudio" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.GameView" />
+    <Method name="setAudio" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.OnlineView" />
+    <Method name="setAudio" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+
+  <!-- F4 fase 4 — ServerOffer (campo InetAddress).
+       Decisión: ServerOffer es un mensaje de valor (una partida descubierta por
+       el UDP de descubrimiento, doc 13 §4.4) y java.net.InetAddress es
+       inmutable, así que guardar la dirección en el record y devolverla con
+       address() no expone estado mutable. Mismo razonamiento que MatchStart
+       (grid/zonas) y SnapshotBuffer.Sample (arriba): mensajes de valor. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.ServerOffer" />
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP" />
+      <Bug pattern="EI_EXPOSE_REP2" />
+    </Or>
+  </Match>
+
+  <!-- F4 fase 4 — ConnectView.lanSelected.
+       Decisión: el descubrimiento LAN corre en un hilo daemon (startLanScan)
+       que SOLO escribe lanState y lanOffers (ambos volatile, con el
+       happens-before del scan vigente). lanSelected lo leen y escriben
+       únicamente el hilo de render (lanKeyDown y drawLanOverlay): es
+       single-threaded, igual que Room.countdownStartedAt (arriba), así que la
+       atomicidad de sus incrementos y decrementos no importa y no hay
+       escritura cruzada que pueda quedar obsoleta. -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.ConnectView" />
+    <Field name="lanSelected" />
+    <Or>
+      <Bug pattern="AT_NONATOMIC_OPERATIONS_ON_SHARED_VARIABLE" />
+      <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE" />
+    </Or>
+  </Match>
+
+  <!-- F4 fase 4 (A4) — la mezcla de audio compartida con el menú de ajustes.
+       Decisión: el AudioMixer es la configuración de audio VIVA y ÚNICA de la
+       ventana. MainView la carga de audio.properties, la pasa a GameAudio y a
+       OnlineView (setAudioMixer), y el menú de ajustes (SettingsView la guarda
+       al cerrar; SettingsForm la mueve por pasos) la edita sobre la MISMA
+       instancia para que los cambios se oigan y se persistan. No es un valor
+       que se pueda copiar (es el estado que se guarda), igual que GameAudio
+       (bloque de arriba). El acceso es single-threaded (hilo de render). -->
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.OnlineView" />
+    <Method name="setAudioMixer" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.SettingsForm" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+  <Match>
+    <Class name="ve.ucab.crystalheist.client.SettingsView" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+
+</FindBugsFilter>

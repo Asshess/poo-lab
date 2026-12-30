@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Capturas — F1 fase 3 (verificación en vivo)</title>
+<style>
+  body { background:#0a0e14; color:#e8f4ff; font-family:system-ui,sans-serif; margin:24px; }
+  h1 { color:#46e0ff; } h2 { color:#a8f3ff; margin-top:32px; border-bottom:1px solid #2c3e57; }
+  .grid { display:flex; flex-wrap:wrap; gap:16px; }
+  .card { background:#1c2940; padding:8px; border-radius:6px; width:384px; }
+  .card img { width:100%; display:block; image-rendering:pixelated; }
+  .card p { margin:6px 0 0; font-size:13px; color:#c8d8ea; }
+  .ok { color:#7ee0a0; font-weight:600; }
+</style>
+</head>
+<body>
+<h1>F1 · fase 3 — verificación en vivo (Xvfb + pixel scan)</h1>
+<p>Modo solo sobre <code>vault01</code>, semilla fija. Cada imagen es una captura de la
+ventana real (768×448) en el instante indicado; las flechas <code>→</code> señalan el estado
+inmediato después de un gesto. El análisis de píxeles confirma cada punto del DoD.</p>
+
+<h2>Tirador (Shooter)</h2>
+<div class="grid">
+  <div class="card"><img src="shooter/sel.png"><p><span class="ok">✓</span> Selección de clase: 3 tarjetas (Tirador/Tanque/Saboteador) con su color.</p></div>
+  <div class="card"><img src="shooter/spawn.png"><p><span class="ok">✓</span> Héroe cian en el spawn (15,1); mapa vault01 (muros, damado, cajas, zona).</p></div>
+  <div class="card"><img src="shooter/fire_lane.png"><p><span class="ok">✓</span> J dispara: proyectil blanco 6×6 en vuelo (383,194) por el carril libre col 15.</p></div>
+  <div class="card"><img src="shooter/pre.png"><p><span class="ok">✓</span> Antes: héroe en (11,1), caja en (11,2) debajo.</p></div>
+  <div class="card"><img src="shooter/post.png"><p><span class="ok">✓</span> Después: la caja (11,2) desapareció (1024 px marrón → piso).</p></div>
+  <div class="card"><img src="shooter/ability.png"><p><span class="ok">✓</span> K: disparo perforante 6×6 + cooldown de 6 s en el HUD.</p></div>
+  <div class="card"><img src="shooter/cooldown.png"><p><span class="ok">✓</span> ~900 ms después: la barra de cooldown se está rellenando.</p></div>
+  <div class="card"><img src="shooter/pause.png"><p><span class="ok">✓</span> Esc: overlay «PAUSA» con los controles (mover/disparar/habilidad/reanudar).</p></div>
+</div>
+
+<h2>Tanque (Tank)</h2>
+<div class="grid">
+  <div class="card"><img src="tank/tank_play.png"><p>Héroe naranja en el spawn (15,1), sin habilidad activa.</p></div>
+  <div class="card"><img src="tank/tank_shield.png"><p><span class="ok">✓</span> K: escudo — borde GLOW (168,243,255) de 28×32 cubre al héroe (732 px).</p></div>
+</div>
+
+<h2>Saboteador (Saboteur)</h2>
+<div class="grid">
+  <div class="card"><img src="sab/sab_play.png"><p>Héroe violeta en el spawn (15,1), sin muro.</p></div>
+  <div class="card"><img src="sab/sab_wall.png"><p><span class="ok">✓</span> K: muro artificial violeta 32 px aparece a la derecha del héroe.</p></div>
+</div>
+</body>
+</html>
